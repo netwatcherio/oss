@@ -129,6 +129,16 @@ export interface AgentMeshNode {
     link_count: number
 }
 
+export interface MeshProbeBreakdown {
+    type: string // PING, MTR, or TRAFFICSIM
+    metrics: {
+        avg_latency: number
+        packet_loss: number
+        jitter_avg: number
+        sample_count: number
+    }
+}
+
 export interface AgentMeshLink {
     source_agent_id: number
     source_agent_name: string
@@ -142,6 +152,9 @@ export interface AgentMeshLink {
         sample_count: number
     }
     probe_types: string[]
+    base_source: string   // probe type the health score is based on
+    mtr_penalty: number   // points subtracted due to MTR path quality (0-15)
+    probe_metrics: MeshProbeBreakdown[]
 }
 
 export interface WorkspaceHealthMesh {

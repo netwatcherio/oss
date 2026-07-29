@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import type { ConnectivityMatrix, ConnectivityMatrixEntry, ProbeStatusSummary, TargetLabel, AgentSummary } from '@/types'
 import MatrixCell from './MatrixCell.vue'
 import request from '@/services/request'
@@ -11,8 +11,25 @@ const props = defineProps<{
 const loading = ref(true)
 const error = ref<string | null>(null)
 const matrixData = ref<ConnectivityMatrix | null>(null)
-const selectedLookback = ref(15)
-const hideOfflineAgents = ref(false)
+
+// Persisted view preferences
+const STORAGE_KEY = 'connectivity-matrix-prefs'
+const savedPrefs = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')
+  } catch {
+    return {}
+  }
+})()
+const selectedLookback = ref<number>(savedPrefs.lookback ?? 15)
+const offlineExpanded = ref<boolean>(savedPrefs.offlineExpanded ?? false)
+watch([selectedLookback, offlineExpanded], () => {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({
+    lookback: selectedLookback.value,
+    offlineExpanded: offlineExpanded.value,
+  }))
+})
+
 const selectedCell = ref<{ entry: ConnectivityMatrixEntry; rect: DOMRect } | null>(null)
 const selectedTarget = ref<{ target: TargetLabel; rect: DOMRect } | null>(null)
 let refreshInterval: ReturnType<typeof setInterval> | null = null
@@ -34,11 +51,18 @@ async function fetchMatrix() {
   }
 }
 
+// Prebuilt lookup map: O(1) per cell instead of scanning all entries per render
+const entryMap = computed(() => {
+  const map = new Map<string, ConnectivityMatrixEntry>()
+  for (const e of matrixData.value?.entries ?? []) {
+    map.set(`${e.source_agent_id}:${e.target_id}`, e)
+  }
+  return map
+})
+
 // Get entry for a specific source-target pair
 function getEntry(sourceId: number, targetId: string): ConnectivityMatrixEntry | undefined {
-  return matrixData.value?.entries.find(
-    e => e.source_agent_id === sourceId && e.target_id === targetId
-  )
+  return entryMap.value.get(`${sourceId}:${targetId}`)
 }
 
 // Handle cell click for popover
@@ -113,9 +137,7 @@ function getReversePath(sourceAgentId: number, targetId: string): ConnectivityMa
   if (!matrixData.value || !targetId.startsWith('agent:')) return undefined
   const targetAgentId = parseInt(targetId.substring(6), 10)
   // Find entry where source is the target agent and target is the source agent
-  return matrixData.value.entries.find(
-    e => e.source_agent_id === targetAgentId && e.target_id === `agent:${sourceAgentId}`
-  )
+  return entryMap.value.get(`${targetAgentId}:agent:${sourceAgentId}`)
 }
 
 // Smart popup positioning to stay within viewport
@@ -249,14 +271,26 @@ const targetAgentMatch = computed(() => {
   return null
 })
 
-// Sort targets: agents first, then destinations
-const sortedTargets = computed(() => {
-  if (!matrixData.value) return []
-  return [...matrixData.value.target_labels].sort((a, b) => {
-    if (a.type === 'agent' && b.type !== 'agent') return -1
-    if (a.type !== 'agent' && b.type === 'agent') return 1
-    return a.name.localeCompare(b.name)
-  })
+// Status severity for problem-first ordering (higher = worse)
+const statusSeverity: Record<string, number> = { healthy: 0, unknown: 1, blocked: 1, degraded: 2, critical: 3 }
+
+function entrySeverity(e: ConnectivityMatrixEntry): number {
+  if (e.worst_status) return statusSeverity[e.worst_status] ?? 0
+  let worst = 0
+  for (const ps of e.probe_status) worst = Math.max(worst, statusSeverity[ps.status] ?? 0)
+  return worst
+}
+
+// Per-source stats: does the agent have any probe data, and how bad is its worst link
+const sourceStats = computed(() => {
+  const stats = new Map<number, { hasData: boolean; worst: number }>()
+  for (const e of matrixData.value?.entries ?? []) {
+    const s = stats.get(e.source_agent_id) ?? { hasData: false, worst: -1 }
+    s.hasData = true
+    s.worst = Math.max(s.worst, entrySeverity(e))
+    stats.set(e.source_agent_id, s)
+  }
+  return stats
 })
 
 // Set of offline agent IDs for quick lookup
@@ -269,23 +303,37 @@ const offlineAgentIds = computed(() => {
   return ids
 })
 
-// Filtered source agents based on hideOfflineAgents toggle
-const filteredSourceAgents = computed(() => {
+// Online source rows, problem-first: most severe links at the top, then agents
+// with data, then alphabetical. Backend already provides a stable base order.
+const onlineSources = computed(() => {
   if (!matrixData.value) return []
-  if (!hideOfflineAgents.value) return matrixData.value.source_agents
-  return matrixData.value.source_agents.filter(a => a.is_online)
+  return matrixData.value.source_agents
+    .filter(a => a.is_online)
+    .sort((a, b) => {
+      const wa = sourceStats.value.get(a.id)?.worst ?? -1
+      const wb = sourceStats.value.get(b.id)?.worst ?? -1
+      if (wa !== wb) return wb - wa
+      return a.name.localeCompare(b.name)
+    })
 })
 
-// Filtered target labels based on hideOfflineAgents toggle
-const filteredTargetLabels = computed(() => {
+// Offline sources collapse into a summary row at the bottom of the grid
+const offlineSources = computed(() =>
+  matrixData.value?.source_agents.filter(a => !a.is_online) ?? []
+)
+
+// Check whether an agent-type target column belongs to an offline agent
+function isOfflineTarget(target: TargetLabel): boolean {
+  const agentId = getAgentIdFromTarget(target)
+  return agentId !== null && offlineAgentIds.value.has(agentId)
+}
+
+// Visible target columns. Backend order is stable (agents first, alphabetical).
+// Offline-agent columns are hidden while the offline section is collapsed.
+const visibleTargets = computed(() => {
   if (!matrixData.value) return []
-  if (!hideOfflineAgents.value) return sortedTargets.value
-  return sortedTargets.value.filter(target => {
-    if (target.type !== 'agent') return true
-    const agentId = getAgentIdFromTarget(target)
-    if (agentId === null) return true
-    return !offlineAgentIds.value.has(agentId)
-  })
+  if (offlineExpanded.value) return matrixData.value.target_labels
+  return matrixData.value.target_labels.filter(t => !isOfflineTarget(t))
 })
 
 onMounted(() => {
@@ -307,14 +355,6 @@ onUnmounted(() => {
         Connectivity Matrix
       </h3>
       <div class="controls">
-        <label class="filter-toggle">
-          <input 
-            type="checkbox" 
-            v-model="hideOfflineAgents" 
-            class="filter-checkbox"
-          />
-          <span>Hide offline</span>
-        </label>
         <button @click="fetchMatrix" class="control-btn" :disabled="loading">
           <i class="bi bi-arrow-clockwise" :class="{ 'spin': loading }"></i>
           Refresh
@@ -341,15 +381,15 @@ onUnmounted(() => {
       <button @click="fetchMatrix" class="btn btn-outline-primary">Retry</button>
     </div>
 
-    <!-- Filtered Empty State -->
-    <div v-else-if="matrixData && filteredSourceAgents.length === 0" class="empty-state">
+    <!-- Empty State: no agents at all -->
+    <div v-else-if="!matrixData || (onlineSources.length === 0 && offlineSources.length === 0)" class="empty-state">
       <i class="bi bi-grid-3x3"></i>
-      <h5>No Online Agents</h5>
-      <p>All agents are currently offline. Disable "Hide offline" to see all agents.</p>
+      <h5>No Agents</h5>
+      <p>Add agents to this workspace to see connectivity status.</p>
     </div>
 
-    <!-- Empty State -->
-    <div v-else-if="!matrixData || matrixData.entries.length === 0" class="empty-state">
+    <!-- Empty State: no probe data -->
+    <div v-else-if="matrixData.entries.length === 0" class="empty-state">
       <i class="bi bi-grid-3x3"></i>
       <h5>No Connectivity Data</h5>
       <p>Configure MTR, PING, or TrafficSim probes to see connectivity status.</p>
@@ -357,16 +397,16 @@ onUnmounted(() => {
 
     <!-- Matrix Grid -->
     <div v-else class="matrix-wrapper">
-      <div class="matrix-grid" :style="{ '--num-cols': filteredTargetLabels.length + 1 }">
+      <div class="matrix-grid" :style="{ '--num-cols': visibleTargets.length + 1 }">
         <!-- Header Row: Empty corner + Target headers -->
         <div class="matrix-corner">
           <span class="corner-label">Source → Target</span>
         </div>
         <div 
-          v-for="target in filteredTargetLabels" 
+          v-for="target in visibleTargets" 
           :key="target.id" 
           class="matrix-header-cell"
-          :class="{ 'agent-target': target.type === 'agent', 'selected': selectedTarget?.target.id === target.id }"
+          :class="{ 'agent-target': target.type === 'agent', 'offline-target': isOfflineTarget(target), 'selected': selectedTarget?.target.id === target.id }"
           :title="target.name"
           @click="handleTargetClick(target, $event)"
         >
@@ -374,22 +414,22 @@ onUnmounted(() => {
             <i :class="target.type === 'agent' ? 'bi bi-server' : 'bi bi-geo-alt'"></i>
             <span class="header-label">{{ target.name }}</span>
           </div>
-          <div class="header-type-badge">{{ target.type === 'agent' ? 'Agent' : 'Dest' }}</div>
+          <div v-if="isOfflineTarget(target)" class="header-type-badge offline">offline</div>
+          <div v-else class="header-type-badge">{{ target.type === 'agent' ? 'Agent' : 'Dest' }}</div>
         </div>
 
-        <!-- Data Rows: Source agent + cells -->
-        <template v-for="source in filteredSourceAgents" :key="source.id">
+        <!-- Data Rows: Online source agents, problem-first -->
+        <template v-for="source in onlineSources" :key="source.id">
           <div 
             class="matrix-row-header" 
-            :class="{ 'offline': !source.is_online, 'selected': selectedSource?.source.id === source.id }"
+            :class="{ 'selected': selectedSource?.source.id === source.id }"
             @click="handleSourceClick(source, $event)"
           >
             <i class="bi bi-server"></i>
             <span>{{ source.name }}</span>
-            <span v-if="!source.is_online" class="offline-badge">offline</span>
           </div>
           <div 
-            v-for="target in filteredTargetLabels" 
+            v-for="target in visibleTargets" 
             :key="`${source.id}-${target.id}`"
             class="matrix-data-cell"
             :class="{ 
@@ -397,6 +437,7 @@ onUnmounted(() => {
               'agent-to-agent': isAgentToAgent(target.id) && `agent:${source.id}` !== target.id,
               'has-return-path': getReversePath(source.id, target.id) !== undefined
             }"
+            :title="getEntry(source.id, target.id) ? undefined : 'No data in selected time range'"
             @click="handleCellClick(getEntry(source.id, target.id), $event)"
           >
             <MatrixCell 
@@ -413,6 +454,61 @@ onUnmounted(() => {
               <i class="bi bi-arrow-left-right"></i>
             </span>
           </div>
+        </template>
+
+        <!-- Collapsed offline agents summary row -->
+        <template v-if="offlineSources.length > 0">
+          <div class="matrix-row-header offline-summary" @click="offlineExpanded = !offlineExpanded">
+            <i :class="offlineExpanded ? 'bi bi-chevron-down' : 'bi bi-chevron-right'"></i>
+            <span>{{ offlineSources.length }} offline agent{{ offlineSources.length === 1 ? '' : 's' }}</span>
+          </div>
+          <div 
+            class="offline-summary-cell" 
+            :style="{ gridColumn: `span ${Math.max(visibleTargets.length, 1)}` }"
+            @click="offlineExpanded = !offlineExpanded"
+          >
+            <span>{{ offlineExpanded ? 'Collapse' : 'Expand to show offline agents and their targets' }}</span>
+          </div>
+        </template>
+
+        <!-- Expanded offline source rows (dimmed) -->
+        <template v-if="offlineExpanded">
+          <template v-for="source in offlineSources" :key="source.id">
+            <div 
+              class="matrix-row-header offline" 
+              :class="{ 'selected': selectedSource?.source.id === source.id }"
+              @click="handleSourceClick(source, $event)"
+            >
+              <i class="bi bi-server"></i>
+              <span>{{ source.name }}</span>
+              <span class="offline-badge">offline</span>
+            </div>
+            <div 
+              v-for="target in visibleTargets" 
+              :key="`${source.id}-${target.id}`"
+              class="matrix-data-cell offline-cell"
+              :class="{ 
+                'self-cell': `agent:${source.id}` === target.id,
+                'agent-to-agent': isAgentToAgent(target.id) && `agent:${source.id}` !== target.id,
+                'has-return-path': getReversePath(source.id, target.id) !== undefined
+              }"
+              :title="getEntry(source.id, target.id) ? undefined : 'Agent offline — no recent data'"
+              @click="handleCellClick(getEntry(source.id, target.id), $event)"
+            >
+              <MatrixCell 
+                v-if="`agent:${source.id}` !== target.id"
+                :entry="getEntry(source.id, target.id)"
+              />
+              <span v-else class="self-indicator">—</span>
+              <span 
+                v-if="isAgentToAgent(target.id) && `agent:${source.id}` !== target.id && getReversePath(source.id, target.id)"
+                class="bidirectional-indicator"
+                title="Bidirectional: return path data available"
+              >
+                <i class="bi bi-arrow-left-right"></i>
+              </span>
+            </div>
+          </template>
         </template>
       </div>
 
@@ -713,34 +809,6 @@ onUnmounted(() => {
   min-height: 40px;
 }
 
-.filter-toggle {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.875rem;
-  color: var(--bs-body-color);
-  cursor: pointer;
-  user-select: none;
-  padding: 0.5rem 0.75rem;
-  background: var(--bs-tertiary-bg);
-  border: 1px solid var(--bs-border-color);
-  border-radius: 6px;
-  transition: all 0.2s;
-  min-height: 40px;
-}
-
-.filter-toggle:hover {
-  background: var(--bs-secondary-bg);
-  border-color: var(--bs-primary);
-}
-
-.filter-checkbox {
-  width: 16px;
-  height: 16px;
-  cursor: pointer;
-  accent-color: var(--bs-primary);
-}
-
 .spin {
   animation: spin 1s linear infinite;
 }
@@ -787,7 +855,7 @@ onUnmounted(() => {
 .matrix-grid {
   display: grid;
   /* Use explicit repeat value - --num-cols includes the row header column */
-  grid-template-columns: 180px repeat(calc(var(--num-cols) - 1), minmax(60px, 100px));
+  grid-template-columns: 180px repeat(calc(var(--num-cols) - 1), minmax(84px, 110px));
   gap: 0;
   background: var(--bs-body-bg);
   overflow: hidden;
@@ -902,6 +970,46 @@ onUnmounted(() => {
 
 .matrix-row-header.offline {
   opacity: 0.6;
+}
+
+/* Collapsed offline agents summary row */
+.matrix-row-header.offline-summary {
+  color: var(--bs-secondary-color);
+  font-weight: 600;
+  user-select: none;
+}
+
+.offline-summary-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-secondary-color);
+  font-size: 0.7rem;
+  cursor: pointer;
+  border-bottom: 1px solid var(--bs-border-color);
+  border-right: 1px solid var(--bs-border-color);
+  min-height: 36px;
+  transition: background-color 0.15s;
+}
+
+.offline-summary-cell:hover {
+  background: var(--bs-secondary-bg);
+}
+
+/* Offline agent target column headers */
+.matrix-header-cell.offline-target {
+  opacity: 0.6;
+}
+
+.header-type-badge.offline {
+  background: var(--bs-danger);
+  color: var(--bs-white);
+}
+
+/* Cells belonging to offline source agents */
+.matrix-data-cell.offline-cell {
+  opacity: 0.65;
 }
 
 .offline-badge {
@@ -1574,15 +1682,5 @@ onUnmounted(() => {
 [data-theme="dark"] .matrix-header-cell.selected,
 [data-theme="dark"] .matrix-row-header.selected {
   background: color-mix(in srgb, var(--bs-primary) 20%, var(--bs-body-bg)) !important;
-}
-
-[data-theme="dark"] .filter-toggle {
-  background: var(--bs-secondary-bg) !important;
-  border-color: var(--bs-border-color) !important;
-  color: var(--bs-body-color) !important;
-}
-
-[data-theme="dark"] .filter-toggle:hover {
-  background: var(--bs-tertiary-bg) !important;
 }
 </style>

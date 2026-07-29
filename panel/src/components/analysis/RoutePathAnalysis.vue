@@ -1,11 +1,15 @@
 <script lang="ts" setup>
-import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ProbeDataService } from '@/services/apiService'
-import type { WorkspaceRouteAnalysis, AgentRouteInfo, SharedHopInfo, RouteIncident } from './types'
+import type { WorkspaceRouteAnalysis, AgentRouteInfo, RouteIncident } from './types'
 
 const props = defineProps<{
   workspaceId: number | string
 }>()
+
+const route = useRoute()
+const router = useRouter()
 
 const analysis = ref<WorkspaceRouteAnalysis | null>(null)
 const loading = ref(true)
@@ -25,8 +29,75 @@ const currentPage = ref(1)
 const pageSize = ref(25)
 const compactMode = ref(false)
 
+// Time range (maps to the backend's lookback=<hours> param)
+const lookbackOptions = [
+  { hours: 1, label: '1h' },
+  { hours: 6, label: '6h' },
+  { hours: 24, label: '24h' },
+  { hours: 168, label: '7d' },
+]
+const lookbackHours = ref<number>(24)
+
+// Targets section view: shared (2+ agents) or all
+const targetView = ref<'shared' | 'all'>('shared')
+
+// Flash-highlight key for cross-linking incidents to routes ("<agentId>-<probeId>")
+const highlightedRouteKey = ref<string | null>(null)
+let highlightTimeout: ReturnType<typeof setTimeout> | null = null
+
+// Unified per-hop view model, precomputed per route and cached on the route
+// object (WeakMap so entries are released when analysis data is replaced).
+// Prefers the backend's enriched latest_hops_detail (latency/loss/is_rate_limited)
+// and falls back to intermediate_hops only when detail metrics are absent.
+interface HopView {
+  ip: string
+  label: string
+  isAgent: boolean
+  agentId?: number
+  latency: number | null
+  loss: number | null
+  isRateLimited: boolean
+}
+
+const routeHopViewsCache = new WeakMap<object, HopView[]>()
+
+function buildHopViews(r: any): HopView[] {
+  const hops: string[] = r.latest_hops || []
+  return hops.map((rawIp: string, idx: number) => {
+    const detail = r.latest_hops_detail?.[idx]
+    const ip = detail?.ip || rawIp
+    // detail omits zero values (omitempty), so ?? null treats absent as unknown
+    let latency: number | null = detail?.latency ?? null
+    let loss: number | null = detail?.loss ?? null
+    if ((latency == null || loss == null) && r.intermediate_hops) {
+      const m = r.intermediate_hops.find((h: any) => h.ip === ip)
+      if (m) {
+        if (latency == null) latency = m.latency
+        if (loss == null) loss = m.loss
+      }
+    }
+    return {
+      ip,
+      label: detail?.hostname || ip,
+      isAgent: !!detail?.is_agent,
+      agentId: detail?.agent_id || undefined,
+      latency,
+      loss,
+      isRateLimited: !!detail?.is_rate_limited,
+    }
+  })
+}
+
+function getRouteHopViews(r: any): HopView[] {
+  const cached = routeHopViewsCache.get(r)
+  if (cached) return cached
+  const views = buildHopViews(r)
+  routeHopViewsCache.set(r, views)
+  return views
+}
+
 // Selected hop for detail panel
-const selectedHop = ref<{ ip: string; label: string; metrics: { latency: number; loss: number } | null; sharedWith: string[] } | null>(null)
+const selectedHop = ref<(HopView & { sharedWith: string[] }) | null>(null)
 
 async function fetchAnalysis() {
   try {
@@ -35,10 +106,14 @@ async function fetchAnalysis() {
     } else {
       loading.value = true
     }
-    analysis.value = await ProbeDataService.workspaceRouteAnalysis(props.workspaceId)
+    analysis.value = await ProbeDataService.workspaceRouteAnalysis(props.workspaceId, { lookback: lookbackHours.value })
     error.value = ''
   } catch (e: any) {
-    error.value = e?.message || 'Failed to fetch route analysis'
+    if (e?.response?.status === 504) {
+      error.value = 'Route analysis timed out — try a shorter time range.'
+    } else {
+      error.value = e?.message || 'Failed to fetch route analysis'
+    }
   } finally {
     loading.value = false
     isRefreshing.value = false
@@ -46,10 +121,13 @@ async function fetchAnalysis() {
   }
 }
 
+function stopRefreshTimer() {
+  if (refreshInterval.value) { clearInterval(refreshInterval.value); refreshInterval.value = null }
+  if (countdownInterval.value) { clearInterval(countdownInterval.value); countdownInterval.value = null }
+}
+
 function startRefreshTimer() {
-  if (refreshInterval.value) clearInterval(refreshInterval.value)
-  if (countdownInterval.value) clearInterval(countdownInterval.value)
-  
+  stopRefreshTimer()
   refreshInterval.value = setInterval(fetchAnalysis, 60000)
   countdownInterval.value = setInterval(() => {
     if (secondsUntilRefresh.value > 0) {
@@ -58,12 +136,24 @@ function startRefreshTimer() {
   }, 1000)
 }
 
+// Pause the auto-refresh while the tab is hidden — no point burning a heavy
+// ClickHouse query nobody is looking at. Refresh immediately on return.
+function onVisibilityChange() {
+  if (document.hidden) {
+    stopRefreshTimer()
+  } else {
+    fetchAnalysis()
+    startRefreshTimer()
+  }
+}
+
 function toggleAgent(id: number) {
   if (expandedAgents.value.has(id)) {
     expandedAgents.value.delete(id)
   } else {
     expandedAgents.value.add(id)
   }
+  persistQuery()
 }
 
 function toggleIncident(id: string) {
@@ -71,6 +161,70 @@ function toggleIncident(id: string) {
     expandedIncidents.value.delete(id)
   } else {
     expandedIncidents.value.add(id)
+  }
+}
+
+// ── URL persistence ──────────────────────────────────────────────────────
+// Sync filter/sort/lookback/expanded state to the query string so a routes
+// view is deep-linkable (e.g. ?filter=issues&lookback=6) and survives
+// switching between workspace view tabs.
+function persistQuery() {
+  const query: Record<string, any> = { ...route.query }
+  const setOrDelete = (key: string, val: string | null) => {
+    if (val == null || val === '') delete query[key]
+    else query[key] = val
+  }
+  setOrDelete('q', searchQuery.value)
+  setOrDelete('filter', filterType.value === 'all' ? null : filterType.value)
+  setOrDelete('sort', sortBy.value === 'name' ? null : sortBy.value)
+  setOrDelete('lookback', lookbackHours.value === 24 ? null : String(lookbackHours.value))
+  setOrDelete('targets', targetView.value === 'shared' ? null : targetView.value)
+  setOrDelete('expanded', expandedAgents.value.size ? [...expandedAgents.value].join(',') : null)
+  router.replace({ query })
+}
+
+function restoreFromQuery() {
+  const q = route.query
+  if (typeof q.q === 'string') searchQuery.value = q.q
+  if (typeof q.filter === 'string' && ['all', 'issues', 'route_change', 'ip_change', 'isp_change'].includes(q.filter)) {
+    filterType.value = q.filter as typeof filterType.value
+  }
+  if (typeof q.sort === 'string' && ['name', 'issues', 'latency', 'routes'].includes(q.sort)) {
+    sortBy.value = q.sort as typeof sortBy.value
+  }
+  const lb = Number(q.lookback)
+  if (lookbackOptions.some(o => o.hours === lb)) lookbackHours.value = lb
+  if (q.targets === 'all') targetView.value = 'all'
+  if (typeof q.expanded === 'string' && q.expanded) {
+    expandedAgents.value = new Set(q.expanded.split(',').map(Number).filter(Number.isFinite))
+  }
+}
+
+// ── Incident → route cross-linking ───────────────────────────────────────
+// Scroll to the affected agent card, expand it, and flash-highlight the
+// specific route. Clears filters first if they'd hide the agent.
+async function goToAgentRoute(incident: RouteIncident) {
+  const agentId = incident.agent_id
+  if (!analysis.value?.agents?.some(a => a.agent_id === agentId)) return
+
+  if (!filteredAgents.value.some(a => a.agent_id === agentId)) {
+    searchQuery.value = ''
+    filterType.value = 'all'
+  }
+  const idx = filteredAgents.value.findIndex(a => a.agent_id === agentId)
+  if (idx >= 0) {
+    currentPage.value = Math.floor(idx / pageSize.value) + 1
+  }
+  if (!expandedAgents.value.has(agentId)) {
+    expandedAgents.value.add(agentId)
+    persistQuery()
+  }
+  await nextTick()
+  document.getElementById(`agent-card-${agentId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  if (incident.probe_id) {
+    highlightedRouteKey.value = `${agentId}-${incident.probe_id}`
+    if (highlightTimeout) clearTimeout(highlightTimeout)
+    highlightTimeout = setTimeout(() => { highlightedRouteKey.value = null }, 3500)
   }
 }
 
@@ -153,9 +307,11 @@ const filteredAgents = computed(() => {
         return bIssues - aIssues
       }
       case 'latency': {
-        const aLat = Math.min(...(a.routes?.map(r => r.avg_end_hop_latency || Infinity) || [Infinity]))
-        const bLat = Math.min(...(b.routes?.map(r => r.avg_end_hop_latency || Infinity) || [Infinity]))
-        return aLat - bLat
+        // Worst latency first: rank by each agent's slowest route so the
+        // agents needing attention surface at the top.
+        const worst = (a: AgentRouteInfo) =>
+          Math.max(0, ...(a.routes?.map(r => r.avg_end_hop_latency ?? 0) || [0]))
+        return worst(b) - worst(a)
       }
       case 'routes': return (b.routes?.length || 0) - (a.routes?.length || 0)
       default: return 0
@@ -183,6 +339,63 @@ const ipChangeCount = computed(() =>
 const ispChangeCount = computed(() =>
   analysis.value?.incidents?.filter(i => i.type === 'isp_change').length || 0
 )
+
+// ── Merged targets ───────────────────────────────────────────────────────
+// Common Targets (1+ agents) enriched with Shared Destinations data
+// (target_ip), rendered as one section with a shared/all toggle. The two
+// backend lists describe the same thing at different agent-count thresholds.
+interface TargetRow {
+  target: string
+  target_ip?: string
+  agent_count: number
+  probe_count: number
+  agent_names: string[]
+  avg_end_latency_ms?: number
+  avg_end_loss_pct?: number
+  has_issues: boolean
+}
+
+const allTargets = computed<TargetRow[]>(() => {
+  if (!analysis.value) return []
+  const destByTarget = new Map((analysis.value.shared_destinations || []).map(d => [d.target, d]))
+  const rows: TargetRow[] = (analysis.value.common_targets || []).map(t => {
+    const d = destByTarget.get(t.target)
+    return {
+      target: t.target,
+      target_ip: d?.target_ip,
+      agent_count: t.agent_count,
+      probe_count: t.probe_count,
+      agent_names: t.agent_names,
+      avg_end_latency_ms: t.avg_end_latency_ms ?? d?.avg_end_latency_ms,
+      avg_end_loss_pct: t.avg_end_loss_pct ?? d?.avg_end_loss_pct,
+      has_issues: t.has_issues || !!d?.has_issues,
+    }
+  })
+  // Defensive: include any shared destination missing from common_targets.
+  for (const d of analysis.value.shared_destinations || []) {
+    if (!rows.some(r => r.target === d.target)) {
+      rows.push({
+        target: d.target,
+        target_ip: d.target_ip,
+        agent_count: d.agent_count,
+        probe_count: d.agent_count,
+        agent_names: d.agent_names,
+        avg_end_latency_ms: d.avg_end_latency_ms,
+        avg_end_loss_pct: d.avg_end_loss_pct,
+        has_issues: d.has_issues,
+      })
+    }
+  }
+  return rows
+})
+
+const displayedTargets = computed(() =>
+  targetView.value === 'shared'
+    ? allTargets.value.filter(t => t.agent_count > 1)
+    : allTargets.value
+)
+
+const sharedTargetCount = computed(() => allTargets.value.filter(t => t.agent_count > 1).length)
 
 // Time ago helper
 function timeAgo(date: string): string {
@@ -250,40 +463,24 @@ function diffRouteHops(baselinePath: string | undefined, latestHops: string[] | 
   return out
 }
 
-// Hop display helpers
-function getHopDisplay(route: any, idx: number): { ip: string; label: string; isAgent: boolean } {
-  if (route.latest_hops_detail && route.latest_hops_detail[idx]) {
-    const detail = route.latest_hops_detail[idx]
-    return { ip: detail.ip, label: detail.hostname || detail.ip, isAgent: detail.is_agent }
-  }
-  return { ip: route.latest_hops[idx], label: route.latest_hops[idx], isAgent: false }
-}
-
-function getHopMetrics(route: any, ip: string): { latency: number; loss: number } | null {
-  if (!route.intermediate_hops) return null
-  const m = route.intermediate_hops.find((h: any) => h.ip === ip)
-  return m ? { latency: m.latency, loss: m.loss } : null
-}
-
 function hopHealthClass(latency: number, loss: number): string {
   if (latency > 150 || loss > 3) return 'poor'
   if (latency >= 50 || loss > 0) return 'degraded'
   return 'healthy'
 }
 
+// Stability uses the same health classes as hops so there's one color
+// language across the page (healthy/degraded/poor).
 function stabilityClass(pct: number | null): string {
   if (pct === null) return ''
   if (pct < 70) return 'poor'
-  if (pct < 90) return 'warning'
-  return 'good'
+  if (pct < 90) return 'degraded'
+  return 'healthy'
 }
 
 // Hop click handler
-function showHopDetail(route: any, idx: number) {
-  const hopInfo = getHopDisplay(route, idx)
-  const metrics = getHopMetrics(route, hopInfo.ip)
-  const sharedWith = sharedHopAgents.value[hopInfo.ip] || []
-  selectedHop.value = { ...hopInfo, metrics, sharedWith }
+function showHopDetail(hop: HopView) {
+  selectedHop.value = { ...hop, sharedWith: sharedHopAgents.value[hop.ip] || [] }
 }
 
 function closeHopDetail() {
@@ -293,10 +490,12 @@ function closeHopDetail() {
 // Expand/collapse all
 function expandAll() {
   filteredAgents.value.forEach(a => expandedAgents.value.add(a.agent_id))
+  persistQuery()
 }
 
 function collapseAll() {
   expandedAgents.value.clear()
+  persistQuery()
 }
 
 // Reset page on filter change
@@ -304,14 +503,27 @@ watch([searchQuery, filterType, sortBy], () => {
   currentPage.value = 1
 })
 
+// Persist view state to the URL on change
+watch([searchQuery, filterType, sortBy, lookbackHours, targetView], persistQuery)
+
+// Refetch when the time range changes. Guarded on analysis being loaded so
+// restoreFromQuery() on mount doesn't trigger a duplicate fetch — onMounted
+// already kicks off the initial one.
+watch(lookbackHours, () => {
+  if (analysis.value) fetchAnalysis()
+})
+
 onMounted(() => {
+  restoreFromQuery()
   fetchAnalysis()
   startRefreshTimer()
+  document.addEventListener('visibilitychange', onVisibilityChange)
 })
 
 onUnmounted(() => {
-  if (refreshInterval.value) clearInterval(refreshInterval.value)
-  if (countdownInterval.value) clearInterval(countdownInterval.value)
+  stopRefreshTimer()
+  if (highlightTimeout) clearTimeout(highlightTimeout)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 </script>
 
@@ -385,6 +597,11 @@ onUnmounted(() => {
             <option value="latency">Worst latency</option>
             <option value="routes">Most routes</option>
           </select>
+          <div class="seg-toggle" role="group" aria-label="Time range">
+            <button v-for="opt in lookbackOptions" :key="opt.hours"
+                    class="seg-btn" :class="{ active: lookbackHours === opt.hours }"
+                    @click="lookbackHours = opt.hours">{{ opt.label }}</button>
+          </div>
         </div>
 
         <!-- Stats bar -->
@@ -410,11 +627,11 @@ onUnmounted(() => {
               <span class="stat-label">shared hops</span>
             </div>
           </div>
-          <div v-if="analysis.shared_destinations?.length" class="stat-pill primary">
+          <div class="stat-pill primary">
             <div class="stat-inner">
               <i class="bi bi-geo-alt"></i>
-              <span class="stat-value">{{ analysis.shared_destinations.length }}</span>
-              <span class="stat-label">shared dests</span>
+              <span class="stat-value">{{ sharedTargetCount }}</span>
+              <span class="stat-label">shared targets</span>
             </div>
           </div>
           <div v-if="analysis.shared_asns?.length" class="stat-pill primary">
@@ -472,7 +689,7 @@ onUnmounted(() => {
                 <div class="incident-content">
                   <div class="incident-title">{{ incident.message }}</div>
                   <div class="incident-meta">
-                    <span class="meta-badge">{{ incident.agent_name }}</span>
+                    <span class="meta-badge agent-link" title="Jump to this agent's routes" @click.stop="goToAgentRoute(incident)">{{ incident.agent_name }}</span>
                     <span v-if="incident.target" class="meta-badge target">
                       <i class="bi bi-arrow-right"></i> {{ incident.target }}
                     </span>
@@ -553,21 +770,35 @@ onUnmounted(() => {
                     <i class="bi bi-check-circle"></i>{{ e }}
                   </div>
                 </div>
+
+                <!-- Cross-link to the affected agent route -->
+                <div class="incident-actions">
+                  <button class="btn btn-sm btn-outline-primary" @click.stop="goToAgentRoute(incident)">
+                    <i class="bi bi-crosshair me-1"></i>View affected route
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Common Targets — "what endpoints are agents MTR-ing in common?" -->
-      <div v-if="analysis.common_targets?.length" class="common-targets-section">
-        <h6 class="section-title">
-          <i class="bi bi-bullseye me-1"></i>Common MTR Targets
-          <span class="badge-count">{{ analysis.common_targets.length }}</span>
-        </h6>
-        <p class="section-subtitle">Endpoints that 1+ agents are MTR-ing. Targets shared by multiple agents are highlighted.</p>
-        <div class="common-targets-list">
-          <div v-for="t in analysis.common_targets" :key="t.target" class="target-row" :class="{ 'multi-agent': t.agent_count > 1, 'has-issues': t.has_issues }">
+      <!-- MTR Targets — merged view of common targets (1+ agents) and shared
+           destinations (2+ agents), with a shared/all toggle -->
+      <div v-if="allTargets.length" class="targets-section">
+        <div class="section-header targets-header">
+          <h6 class="section-title mb-0">
+            <i class="bi bi-bullseye me-1"></i>MTR Targets
+            <span class="badge-count">{{ displayedTargets.length }}</span>
+          </h6>
+          <div class="seg-toggle" role="group" aria-label="Target scope">
+            <button class="seg-btn" :class="{ active: targetView === 'shared' }" @click="targetView = 'shared'">Shared (2+ agents)</button>
+            <button class="seg-btn" :class="{ active: targetView === 'all' }" @click="targetView = 'all'">All</button>
+          </div>
+        </div>
+        <p class="section-subtitle">Endpoints agents are MTR-ing. Targets probed by multiple agents are highlighted — these routes are most likely to share common infrastructure.</p>
+        <div v-if="displayedTargets.length" class="common-targets-list">
+          <div v-for="t in displayedTargets" :key="t.target" class="target-row" :class="{ 'multi-agent': t.agent_count > 1, 'has-issues': t.has_issues }">
             <div class="target-main">
               <i class="bi bi-bullseye target-icon" :class="t.agent_count > 1 ? 'text-primary' : 'text-muted'"></i>
               <code class="target-name">{{ t.target }}</code>
@@ -591,44 +822,9 @@ onUnmounted(() => {
             </div>
           </div>
         </div>
-      </div>
-
-      <!-- Shared Destinations — endpoints reached by 2+ agents -->
-      <div v-if="analysis.shared_destinations?.length" class="shared-destinations-section">
-        <h6 class="section-title">
-          <i class="bi bi-geo-alt me-1"></i>Shared Destinations
-          <span class="badge-count">{{ analysis.shared_destinations.length }}</span>
-        </h6>
-        <p class="section-subtitle">Internet endpoints reached by 2+ agents — these are the routes most likely to share common infrastructure.</p>
-        <div class="shared-destinations-grid">
-          <div v-for="dest in analysis.shared_destinations" :key="dest.target" class="destination-card" :class="hopHealthClass(dest.avg_end_latency_ms || 0, dest.avg_end_loss_pct || 0)">
-            <div class="destination-header">
-              <div class="destination-icon">
-                <i class="bi bi-geo-alt-fill"></i>
-              </div>
-              <div class="destination-info">
-                <code class="destination-target">{{ dest.target }}</code>
-                <div v-if="dest.target_ip && dest.target_ip !== dest.target" class="destination-target-ip">{{ dest.target_ip }}</div>
-              </div>
-              <div class="destination-count">
-                <span class="count-badge">{{ dest.agent_count }}</span>
-                <span class="count-label">agents</span>
-              </div>
-            </div>
-            <div v-if="dest.avg_end_latency_ms != null || dest.avg_end_loss_pct != null" class="destination-metrics">
-              <span v-if="dest.avg_end_latency_ms != null" class="metric-badge" :class="hopHealthClass(dest.avg_end_latency_ms, dest.avg_end_loss_pct || 0)">
-                {{ dest.avg_end_latency_ms.toFixed(0) }}ms
-              </span>
-              <span v-if="dest.avg_end_loss_pct != null && dest.avg_end_loss_pct > 0" class="metric-badge loss" :class="hopHealthClass(dest.avg_end_latency_ms || 0, dest.avg_end_loss_pct)">
-                {{ dest.avg_end_loss_pct.toFixed(1) }}%
-              </span>
-            </div>
-            <div class="destination-agents">
-              <span v-for="name in dest.agent_names.slice(0, 4)" :key="name" class="agent-tag">{{ name }}</span>
-              <span v-if="dest.agent_names.length > 4" class="agent-tag more">+{{ dest.agent_names.length - 4 }}</span>
-            </div>
-          </div>
-        </div>
+        <p v-else class="section-subtitle empty-targets">
+          <i class="bi bi-info-circle me-1"></i>No shared targets — no two agents are MTR-ing the same endpoint. Switch to <strong>All</strong> to see every target.
+        </p>
       </div>
 
       <!-- Shared ASNs — common upstream networks traversed by 2+ agents -->
@@ -680,7 +876,7 @@ onUnmounted(() => {
           <span v-if="analysis.shared_hops?.length" class="badge-count">{{ analysis.shared_hops.length }}</span>
         </h6>
         <p v-if="!analysis.shared_hops?.length" class="section-subtitle">
-          <i class="bi bi-info-circle me-1"></i>No exact IP matches found across agent routes. Agents on different last-mile ISPs typically have different intermediate routers — check the <strong>Shared Destinations</strong> and <strong>Shared ASNs</strong> sections above for cross-agent patterns.
+          <i class="bi bi-info-circle me-1"></i>No exact IP matches found across agent routes. Agents on different last-mile ISPs typically have different intermediate routers — check the <strong>MTR Targets</strong> and <strong>Shared ASNs</strong> sections for cross-agent patterns.
         </p>
         <div v-else class="shared-hops-grid">
           <div v-for="hop in analysis.shared_hops" :key="hop.hop_ip" class="hop-card" :class="hopHealthClass(hop.avg_latency || 0, hop.avg_loss || 0)">
@@ -730,7 +926,7 @@ onUnmounted(() => {
         </div>
 
         <div v-else class="agent-list">
-          <div v-for="agent in paginatedAgents" :key="agent.agent_id" class="agent-card" :class="{ 'has-issues': agent.has_ip_change || agent.has_isp_change || agent.routes?.some(r => r.has_route_change) }">
+          <div v-for="agent in paginatedAgents" :key="agent.agent_id" :id="`agent-card-${agent.agent_id}`" class="agent-card" :class="{ 'has-issues': agent.has_ip_change || agent.has_isp_change || agent.routes?.some(r => r.has_route_change) }">
             <div class="agent-header" @click="toggleAgent(agent.agent_id)" :class="{ expanded: expandedAgents.has(agent.agent_id) }">
               <div class="agent-score" :class="agent.has_ip_change || agent.has_isp_change ? 'warning' : 'healthy'">
                 <i class="bi" :class="agent.has_ip_change || agent.has_isp_change ? 'bi-exclamation-triangle' : 'bi bi-hdd-network'"></i>
@@ -765,7 +961,7 @@ onUnmounted(() => {
               <div v-if="!agent.routes?.length" class="empty-routes">
                 <i class="bi bi-info-circle"></i> No MTR routes configured
               </div>
-              <div v-for="route in agent.routes" :key="route.probe_id" class="route-item" :class="{ 'has-issue': route.has_route_change }">
+              <div v-for="route in agent.routes" :key="route.probe_id" class="route-item" :class="{ 'has-issue': route.has_route_change, 'flash-highlight': highlightedRouteKey === `${agent.agent_id}-${route.probe_id}` }">
                 <div class="route-header">
                   <div class="route-target">
                     <i class="bi bi-bullseye"></i>
@@ -817,19 +1013,20 @@ onUnmounted(() => {
                       <i class="bi bi-pc-display"></i>
                       <span class="hop-label">{{ agent.agent_name }}</span>
                     </div>
-                    <template v-for="(hop, idx) in route.latest_hops" :key="idx">
+                    <template v-for="(hop, idx) in getRouteHopViews(route)" :key="`${hop.ip}-${idx}`">
                       <div class="hop-arrow"><i class="bi bi-arrow-right"></i></div>
-                      <div class="hop-node" 
-                           :class="[hopHealthClass(getHopMetrics(route, getHopDisplay(route, idx).ip)?.latency || 0, getHopMetrics(route, getHopDisplay(route, idx).ip)?.loss || 0), { shared: sharedHopAgents[getHopDisplay(route, idx).ip], 'agent-hop': getHopDisplay(route, idx).isAgent }]"
-                           @click="showHopDetail(route, idx)">
-                        <i :class="getHopDisplay(route, idx).isAgent ? 'bi bi-hdd-network' : 'bi bi-router'"></i>
-                        <span class="hop-label" :title="getHopDisplay(route, idx).ip">{{ getHopDisplay(route, idx).label }}</span>
-                        <span v-if="sharedHopAgents[getHopDisplay(route, idx).ip]" class="shared-badge">
-                          <i class="bi bi-share"></i>{{ sharedHopAgents[getHopDisplay(route, idx).ip].length }}
+                      <div class="hop-node"
+                           :class="[hop.latency != null || hop.loss != null ? hopHealthClass(hop.latency || 0, hop.loss || 0) : '', { shared: sharedHopAgents[hop.ip], 'agent-hop': hop.isAgent }]"
+                           @click="showHopDetail(hop)">
+                        <i :class="hop.isAgent ? 'bi bi-hdd-network' : 'bi bi-router'"></i>
+                        <span class="hop-label" :title="hop.ip">{{ hop.label }}</span>
+                        <i v-if="hop.isRateLimited" class="bi bi-cone-striped rate-limited-icon" title="ICMP rate-limiting detected — apparent loss on this hop may be a measurement artifact, not real packet loss"></i>
+                        <span v-if="sharedHopAgents[hop.ip]" class="shared-badge">
+                          <i class="bi bi-share"></i>{{ sharedHopAgents[hop.ip].length }}
                         </span>
-                        <div v-if="getHopMetrics(route, getHopDisplay(route, idx).ip)" class="hop-node-metrics">
-                          <span class="hop-metric-value">{{ getHopMetrics(route, getHopDisplay(route, idx).ip)!.latency.toFixed(0) }}ms</span>
-                          <span v-if="getHopMetrics(route, getHopDisplay(route, idx).ip)!.loss > 0" class="hop-metric-value loss">{{ getHopMetrics(route, getHopDisplay(route, idx).ip)!.loss.toFixed(1) }}%</span>
+                        <div v-if="hop.latency != null" class="hop-node-metrics">
+                          <span class="hop-metric-value">{{ hop.latency.toFixed(0) }}ms</span>
+                          <span v-if="hop.loss != null && hop.loss > 0" class="hop-metric-value loss">{{ hop.loss.toFixed(1) }}%</span>
                         </div>
                       </div>
                     </template>
@@ -891,15 +1088,28 @@ onUnmounted(() => {
             </button>
           </div>
           <div class="panel-body">
-            <div v-if="selectedHop.metrics" class="metrics-grid">
-              <div class="metric-card" :class="hopHealthClass(selectedHop.metrics.latency, selectedHop.metrics.loss)">
-                <span class="metric-value">{{ selectedHop.metrics.latency.toFixed(1) }}ms</span>
+            <div v-if="selectedHop.label && selectedHop.label !== selectedHop.ip" class="hop-hostname">
+              <i class="bi bi-hdd-rack"></i> {{ selectedHop.label }}
+            </div>
+            <div v-if="selectedHop.isRateLimited" class="rate-limit-notice">
+              <i class="bi bi-cone-striped"></i>
+              <span>This hop rate-limits ICMP replies. Apparent loss here may be a measurement artifact, not real packet loss.</span>
+            </div>
+            <div v-if="selectedHop.latency != null || selectedHop.loss != null" class="metrics-grid">
+              <div v-if="selectedHop.latency != null" class="metric-card" :class="hopHealthClass(selectedHop.latency, selectedHop.loss || 0)">
+                <span class="metric-value">{{ selectedHop.latency.toFixed(1) }}ms</span>
                 <span class="metric-label">Latency</span>
               </div>
-              <div v-if="selectedHop.metrics.loss > 0" class="metric-card" :class="hopHealthClass(selectedHop.metrics.latency, selectedHop.metrics.loss)">
-                <span class="metric-value">{{ selectedHop.metrics.loss.toFixed(2) }}%</span>
+              <div v-if="selectedHop.loss != null && selectedHop.loss > 0" class="metric-card" :class="hopHealthClass(selectedHop.latency || 0, selectedHop.loss)">
+                <span class="metric-value">{{ selectedHop.loss.toFixed(2) }}%</span>
                 <span class="metric-label">Loss</span>
               </div>
+            </div>
+            <p v-else class="text-muted small">No metrics available for this hop.</p>
+            <div v-if="selectedHop.isAgent && selectedHop.agentId" class="agent-link-section">
+              <router-link :to="`/workspaces/${workspaceId}/agents/${selectedHop.agentId}`" class="btn btn-sm btn-outline-primary">
+                <i class="bi bi-hdd-network me-1"></i>View agent
+              </router-link>
             </div>
             <div v-if="selectedHop.sharedWith.length" class="shared-section">
               <h6>Shared with {{ selectedHop.sharedWith.length }} agents</h6>
@@ -1018,9 +1228,9 @@ onUnmounted(() => {
 }
 
 .stat-pill.primary i { color: var(--bs-primary); }
-.stat-pill.warning i { color: #f59e0b; }
-.stat-pill.info i { color: #3b82f6; }
-.stat-pill.danger i { color: #ef4444; }
+.stat-pill.warning i { color: var(--bs-warning); }
+.stat-pill.info i { color: var(--bs-info); }
+.stat-pill.danger i { color: var(--bs-danger); }
 
 .stat-inner {
   display: flex;
@@ -1110,9 +1320,9 @@ onUnmounted(() => {
   padding: 0.25rem 0;
 }
 
-.severity-header.critical { color: #ef4444; }
-.severity-header.warning { color: #f59e0b; }
-.severity-header.info { color: #3b82f6; }
+.severity-header.critical { color: var(--bs-danger); }
+.severity-header.warning { color: var(--bs-warning); }
+.severity-header.info { color: var(--bs-info); }
 
 .incident-card {
   background: var(--bs-body-bg);
@@ -1128,9 +1338,9 @@ onUnmounted(() => {
   box-shadow: 0 2px 8px rgba(0,0,0,0.08);
 }
 
-.incident-card.critical { border-left: 3px solid #ef4444; }
-.incident-card.warning { border-left: 3px solid #f59e0b; }
-.incident-card.info { border-left: 3px solid #3b82f6; }
+.incident-card.critical { border-left: 3px solid var(--bs-danger); }
+.incident-card.warning { border-left: 3px solid var(--bs-warning); }
+.incident-card.info { border-left: 3px solid var(--bs-info); }
 
 .incident-card.expanded {
   margin-bottom: 8px;
@@ -1149,9 +1359,9 @@ onUnmounted(() => {
   text-align: center;
 }
 
-.incident-card.critical .incident-icon { color: #ef4444; }
-.incident-card.warning .incident-icon { color: #f59e0b; }
-.incident-card.info .incident-icon { color: #3b82f6; }
+.incident-card.critical .incident-icon { color: var(--bs-danger); }
+.incident-card.warning .incident-icon { color: var(--bs-warning); }
+.incident-card.info .incident-icon { color: var(--bs-info); }
 
 .incident-content { flex: 1; min-width: 0; }
 
@@ -1240,9 +1450,9 @@ onUnmounted(() => {
   box-shadow: 0 4px 12px rgba(0,0,0,0.08);
 }
 
-.hop-card.healthy { border-left: 3px solid #10b981; }
-.hop-card.degraded { border-left: 3px solid #f59e0b; }
-.hop-card.poor { border-left: 3px solid #ef4444; }
+.hop-card.healthy { border-left: 3px solid var(--bs-success); }
+.hop-card.degraded { border-left: 3px solid var(--bs-warning); }
+.hop-card.poor { border-left: 3px solid var(--bs-danger); }
 
 .hop-header {
   display: flex;
@@ -1282,23 +1492,23 @@ onUnmounted(() => {
 }
 
 .metric-badge.healthy {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
+  background: rgba(var(--bs-success-rgb), 0.15);
+  color: var(--bs-success);
 }
 
 .metric-badge.degraded {
-  background: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
+  background: rgba(var(--bs-warning-rgb), 0.15);
+  color: var(--bs-warning);
 }
 
 .metric-badge.poor {
-  background: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
+  background: rgba(var(--bs-danger-rgb), 0.15);
+  color: var(--bs-danger);
 }
 
 .metric-badge.loss {
-  background: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
+  background: rgba(var(--bs-danger-rgb), 0.15);
+  color: var(--bs-danger);
 }
 
 .hop-agents-count {
@@ -1352,7 +1562,7 @@ onUnmounted(() => {
 }
 
 .agent-card.has-issues {
-  border-left: 3px solid #f59e0b;
+  border-left: 3px solid var(--bs-warning);
 }
 
 .agent-header {
@@ -1383,13 +1593,13 @@ onUnmounted(() => {
 }
 
 .agent-score.healthy {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
+  background: rgba(var(--bs-success-rgb), 0.15);
+  color: var(--bs-success);
 }
 
 .agent-score.warning {
-  background: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
+  background: rgba(var(--bs-warning-rgb), 0.15);
+  color: var(--bs-warning);
 }
 
 .agent-info {
@@ -1434,18 +1644,18 @@ onUnmounted(() => {
 }
 
 .badge.ip-change {
-  background: rgba(59, 130, 246, 0.15);
-  color: #3b82f6;
+  background: rgba(var(--bs-info-rgb), 0.15);
+  color: var(--bs-info);
 }
 
 .badge.isp-change {
-  background: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
+  background: rgba(var(--bs-danger-rgb), 0.15);
+  color: var(--bs-danger);
 }
 
 .badge.route-change {
-  background: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
+  background: rgba(var(--bs-warning-rgb), 0.15);
+  color: var(--bs-warning);
 }
 
 .route-count {
@@ -1492,7 +1702,7 @@ onUnmounted(() => {
 }
 
 .route-item.has-issue {
-  border-left: 3px solid #f59e0b;
+  border-left: 3px solid var(--bs-warning);
 }
 
 .route-header {
@@ -1536,19 +1746,19 @@ onUnmounted(() => {
   gap: 3px;
 }
 
-.stability-badge.good {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
+.stability-badge.healthy {
+  background: rgba(var(--bs-success-rgb), 0.15);
+  color: var(--bs-success);
 }
 
-.stability-badge.warning {
-  background: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
+.stability-badge.degraded {
+  background: rgba(var(--bs-warning-rgb), 0.15);
+  color: var(--bs-warning);
 }
 
 .stability-badge.poor {
-  background: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
+  background: rgba(var(--bs-danger-rgb), 0.15);
+  color: var(--bs-danger);
 }
 
 .latency-badge {
@@ -1562,14 +1772,14 @@ onUnmounted(() => {
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 4px;
-  background: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
+  background: rgba(var(--bs-danger-rgb), 0.15);
+  color: var(--bs-danger);
 }
 
 .route-change-banner {
   font-size: 11px;
-  color: #f59e0b;
-  background: rgba(245, 158, 11, 0.1);
+  color: var(--bs-warning);
+  background: rgba(var(--bs-warning-rgb), 0.1);
   padding: 8px 10px;
   border-radius: 4px;
   margin-bottom: 8px;
@@ -1620,13 +1830,13 @@ onUnmounted(() => {
 }
 
 .diff-tag.added {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
+  background: rgba(var(--bs-success-rgb), 0.15);
+  color: var(--bs-success);
 }
 
 .diff-tag.removed {
-  background: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
+  background: rgba(var(--bs-danger-rgb), 0.15);
+  color: var(--bs-danger);
 }
 
 .diff-baseline {
@@ -1660,15 +1870,15 @@ onUnmounted(() => {
 }
 
 .diff-hop.added {
-  background: rgba(16, 185, 129, 0.18);
-  color: #10b981;
+  background: rgba(var(--bs-success-rgb), 0.18);
+  color: var(--bs-success);
   text-decoration: none;
   font-weight: 600;
 }
 
 .diff-hop.removed {
-  background: rgba(239, 68, 68, 0.18);
-  color: #ef4444;
+  background: rgba(var(--bs-danger-rgb), 0.18);
+  color: var(--bs-danger);
   text-decoration: line-through;
   text-decoration-thickness: 1px;
   font-weight: 600;
@@ -1756,16 +1966,16 @@ onUnmounted(() => {
 }
 
 .route-change-hop.added {
-  background: rgba(16, 185, 129, 0.18);
-  color: #10b981;
-  border-color: rgba(16, 185, 129, 0.4);
+  background: rgba(var(--bs-success-rgb), 0.18);
+  color: var(--bs-success);
+  border-color: rgba(var(--bs-success-rgb), 0.4);
   font-weight: 600;
 }
 
 .route-change-hop.removed {
-  background: rgba(239, 68, 68, 0.18);
-  color: #ef4444;
-  border-color: rgba(239, 68, 68, 0.4);
+  background: rgba(var(--bs-danger-rgb), 0.18);
+  color: var(--bs-danger);
+  border-color: rgba(var(--bs-danger-rgb), 0.4);
   text-decoration: line-through;
   text-decoration-thickness: 1px;
   font-weight: 600;
@@ -1819,15 +2029,15 @@ onUnmounted(() => {
 }
 
 .stat-pill.added {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
-  border-color: rgba(16, 185, 129, 0.35);
+  background: rgba(var(--bs-success-rgb), 0.15);
+  color: var(--bs-success);
+  border-color: rgba(var(--bs-success-rgb), 0.35);
 }
 
 .stat-pill.removed {
-  background: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
-  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(var(--bs-danger-rgb), 0.15);
+  color: var(--bs-danger);
+  border-color: rgba(var(--bs-danger-rgb), 0.35);
 }
 
 .stat-pill i {
@@ -1878,13 +2088,13 @@ onUnmounted(() => {
 }
 
 .hop-node.shared {
-  background: rgba(16, 185, 129, 0.1);
-  border-color: rgba(16, 185, 129, 0.3);
+  background: rgba(var(--bs-success-rgb), 0.1);
+  border-color: rgba(var(--bs-success-rgb), 0.3);
 }
 
-.hop-node.healthy { border-color: #10b981; }
-.hop-node.degraded { border-color: #f59e0b; }
-.hop-node.poor { border-color: #ef4444; }
+.hop-node.healthy { border-color: var(--bs-success); }
+.hop-node.degraded { border-color: var(--bs-warning); }
+.hop-node.poor { border-color: var(--bs-danger); }
 
 .hop-node i {
   font-size: 14px;
@@ -1892,7 +2102,7 @@ onUnmounted(() => {
 }
 
 .hop-node.source i, .hop-node.dest i { color: var(--bs-primary); }
-.hop-node.shared i { color: #10b981; }
+.hop-node.shared i { color: var(--bs-success); }
 
 .hop-label {
   font-size: 9px;
@@ -1925,8 +2135,8 @@ onUnmounted(() => {
 }
 
 .hop-metric-value.loss {
-  background: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
+  background: rgba(var(--bs-danger-rgb), 0.15);
+  color: var(--bs-danger);
 }
 
 .shared-badge {
@@ -1935,7 +2145,7 @@ onUnmounted(() => {
   right: -5px;
   font-size: 8px;
   font-weight: 600;
-  background: #10b981;
+  background: var(--bs-success);
   color: white;
   padding: 1px 4px;
   border-radius: 6px;
@@ -2057,9 +2267,9 @@ onUnmounted(() => {
   background: var(--bs-secondary-bg);
 }
 
-.metric-card.healthy { border-left: 3px solid #10b981; }
-.metric-card.degraded { border-left: 3px solid #f59e0b; }
-.metric-card.poor { border-left: 3px solid #ef4444; }
+.metric-card.healthy { border-left: 3px solid var(--bs-success); }
+.metric-card.degraded { border-left: 3px solid var(--bs-warning); }
+.metric-card.poor { border-left: 3px solid var(--bs-danger); }
 
 .metric-card .metric-value {
   font-size: 18px;
@@ -2180,11 +2390,20 @@ onUnmounted(() => {
   gap: 4px;
 }
 
-/* Common Targets — list of MTR targets across all agents */
-.common-targets-section,
-.shared-destinations-section,
+/* MTR Targets — merged list of common/shared targets across all agents */
+.targets-section,
 .shared-asns-section {
   margin-bottom: 1.5rem;
+}
+
+.targets-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.empty-targets {
+  margin-bottom: 0;
 }
 
 .common-targets-list {
@@ -2214,7 +2433,7 @@ onUnmounted(() => {
 }
 
 .target-row.has-issues {
-  border-left: 3px solid #f59e0b;
+  border-left: 3px solid var(--bs-warning);
 }
 
 .target-main {
@@ -2285,90 +2504,6 @@ onUnmounted(() => {
   padding-left: 22px;
 }
 
-/* Shared Destinations grid (cards) */
-.shared-destinations-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 0.75rem;
-}
-
-.destination-card {
-  background: var(--bs-body-bg);
-  border: 1px solid var(--bs-border-color);
-  border-radius: 10px;
-  padding: 12px;
-  transition: all 0.15s;
-}
-
-.destination-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(0,0,0,0.08);
-}
-
-.destination-card.healthy { border-left: 3px solid #10b981; }
-.destination-card.degraded { border-left: 3px solid #f59e0b; }
-.destination-card.poor { border-left: 3px solid #ef4444; }
-
-.destination-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.destination-icon {
-  font-size: 16px;
-  color: var(--bs-secondary-color);
-  flex-shrink: 0;
-}
-
-.destination-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.destination-target {
-  font-size: 12px;
-  font-weight: 600;
-  background: var(--bs-secondary-bg);
-  padding: 2px 6px;
-  border-radius: 4px;
-  word-break: break-all;
-}
-
-.destination-target-ip {
-  font-size: 10px;
-  color: var(--bs-secondary-color);
-  font-family: monospace;
-  margin-top: 2px;
-}
-
-.destination-count {
-  text-align: right;
-  flex-shrink: 0;
-}
-
-.destination-count .count-label {
-  font-size: 9px;
-  color: var(--bs-secondary-color);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  display: block;
-}
-
-.destination-metrics {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 8px;
-  flex-wrap: wrap;
-}
-
-.destination-agents {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
 /* Shared ASNs grid */
 .shared-asns-grid {
   display: grid;
@@ -2389,9 +2524,9 @@ onUnmounted(() => {
   box-shadow: 0 4px 12px rgba(0,0,0,0.08);
 }
 
-.asn-card.healthy { border-left: 3px solid #10b981; }
-.asn-card.degraded { border-left: 3px solid #f59e0b; }
-.asn-card.poor { border-left: 3px solid #ef4444; }
+.asn-card.healthy { border-left: 3px solid var(--bs-success); }
+.asn-card.degraded { border-left: 3px solid var(--bs-warning); }
+.asn-card.poor { border-left: 3px solid var(--bs-danger); }
 
 .asn-header {
   display: flex;
@@ -2494,8 +2629,108 @@ onUnmounted(() => {
   background: rgba(var(--bs-primary-rgb), 0.08);
 }
 
-[data-theme="dark"] .destination-card,
 [data-theme="dark"] .asn-card {
   background: var(--bs-tertiary-bg);
+}
+
+/* Segmented toggle (time range, target scope) */
+.seg-toggle {
+  display: inline-flex;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bs-body-bg);
+}
+
+.seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--bs-secondary-color);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.35rem 0.7rem;
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.seg-btn + .seg-btn {
+  border-left: 1px solid var(--bs-border-color);
+}
+
+.seg-btn:hover {
+  color: var(--bs-body-color);
+  background: var(--bs-secondary-bg);
+}
+
+.seg-btn.active {
+  background: var(--bs-primary);
+  color: #fff;
+}
+
+/* Incident cross-linking */
+.meta-badge.agent-link {
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.meta-badge.agent-link:hover {
+  background: rgba(var(--bs-primary-rgb), 0.15);
+  color: var(--bs-primary);
+}
+
+.incident-actions {
+  padding: 8px 4px 4px;
+}
+
+/* Route flash-highlight when jumping from an incident */
+.route-item.flash-highlight {
+  border-color: var(--bs-primary);
+  animation: routeFlash 3.5s ease-out;
+}
+
+@keyframes routeFlash {
+  0% { box-shadow: 0 0 0 3px rgba(var(--bs-primary-rgb), 0.5); }
+  100% { box-shadow: 0 0 0 0 rgba(var(--bs-primary-rgb), 0); }
+}
+
+/* Rate-limited hop indicators */
+.rate-limited-icon {
+  font-size: 10px;
+  color: var(--bs-warning);
+  cursor: help;
+}
+
+.rate-limit-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--bs-warning);
+  background: rgba(var(--bs-warning-rgb), 0.1);
+  border: 1px solid rgba(var(--bs-warning-rgb), 0.35);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+}
+
+.rate-limit-notice i {
+  margin-top: 1px;
+  flex-shrink: 0;
+}
+
+/* Hop detail modal extras */
+.hop-hostname {
+  font-size: 12px;
+  color: var(--bs-secondary-color);
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  word-break: break-all;
+}
+
+.agent-link-section {
+  margin-bottom: 12px;
 }
 </style>

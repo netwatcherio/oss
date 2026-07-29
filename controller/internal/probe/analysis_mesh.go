@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -15,11 +16,15 @@ import (
 //
 // Pairwise agent↔agent health for the workspace, computed from every
 // probe running between two agents (PING, MTR, TRAFFICSIM — both
-// directions). Each directed link carries its own health vector so
-// asymmetric paths render asymmetric ribbons; node health follows the
-// same all-probes-both-directions policy the voice report and the
-// per-agent analysis use. The output shape feeds a chord diagram
-// directly: nodes are the arc segments, links are the ribbons.
+// directions). Link health is based on TRAFFICSIM when available
+// (falling back to PING, then MTR as sole signal); MTR never enters the
+// base score directly — it applies a bounded penalty instead, so noisy
+// last-hop loss readings influence rather than dominate health. Each
+// directed link carries its own health vector so asymmetric paths
+// render asymmetric ribbons; node health follows the same
+// all-probes-both-directions policy the voice report and the per-agent
+// analysis use. The output shape feeds a chord diagram directly: nodes
+// are the arc segments, links are the ribbons.
 
 // AgentMeshNode is one agent (one chord arc).
 type AgentMeshNode struct {
@@ -31,15 +36,24 @@ type AgentMeshNode struct {
 	LinkCount int          `json:"link_count"`
 }
 
+// MeshProbeBreakdown is one probe type's contribution to a mesh link.
+type MeshProbeBreakdown struct {
+	Type    string       `json:"type"` // PING, MTR, or TRAFFICSIM
+	Metrics ProbeMetrics `json:"metrics"`
+}
+
 // AgentMeshLink is one directed agent→agent path (one chord ribbon).
 type AgentMeshLink struct {
-	SourceAgentID   uint         `json:"source_agent_id"`
-	SourceAgentName string       `json:"source_agent_name"`
-	TargetAgentID   uint         `json:"target_agent_id"`
-	TargetAgentName string       `json:"target_agent_name"`
-	Health          HealthVector `json:"health"`
-	Metrics         ProbeMetrics `json:"metrics"`
-	ProbeTypes      []string     `json:"probe_types"`
+	SourceAgentID   uint                 `json:"source_agent_id"`
+	SourceAgentName string               `json:"source_agent_name"`
+	TargetAgentID   uint                 `json:"target_agent_id"`
+	TargetAgentName string               `json:"target_agent_name"`
+	Health          HealthVector         `json:"health"`
+	Metrics         ProbeMetrics         `json:"metrics"`
+	ProbeTypes      []string             `json:"probe_types"`
+	BaseSource      string               `json:"base_source"`   // probe type the health score is based on
+	MtrPenalty      float64              `json:"mtr_penalty"`   // points subtracted due to MTR path quality (0-15)
+	ProbeMetrics    []MeshProbeBreakdown `json:"probe_metrics"` // per-probe-type metric breakdown
 }
 
 // WorkspaceHealthMesh is the full chord-diagram payload.
@@ -84,13 +98,59 @@ type meshPairKey struct {
 	dst uint
 }
 
-// meshPairAccum accumulates sample-weighted metrics for one pair.
-type meshPairAccum struct {
+// meshTypeAccum accumulates sample-weighted metrics for one probe type
+// within one pair. Metrics are never blended across probe types — each
+// type keeps its own fidelity.
+type meshTypeAccum struct {
 	latencySum float64 // Σ latency × samples
 	lossSum    float64
 	jitterSum  float64
 	samples    int
-	probeTypes map[string]bool
+}
+
+// meshPairAccum holds the per-probe-type buckets for one pair.
+type meshPairAccum struct {
+	byType map[string]*meshTypeAccum
+}
+
+func (a *meshTypeAccum) metrics() ProbeMetrics {
+	return ProbeMetrics{
+		AvgLatency:  a.latencySum / float64(a.samples),
+		PacketLoss:  a.lossSum / float64(a.samples),
+		JitterAvg:   a.jitterSum / float64(a.samples),
+		SampleCount: a.samples,
+	}
+}
+
+// MTR influence tuning. MTR loss/jitter never enters the base score
+// directly — it applies a bounded penalty on top of the TrafficSim (or
+// PING fallback) base, scaled by how many MTR samples back it up.
+const (
+	mtrMaxPenalty      = 15.0 // hard cap on points MTR can subtract
+	mtrPenaltyScale    = 0.15 // pressure → points
+	mtrFullConfidenceN = 20   // samples needed for full-strength influence
+	mtrLossWeight      = 0.7  // loss dominates the pressure signal
+	mtrJitterWeight    = 0.3
+)
+
+// mtrInfluencePenalty converts MTR path-quality metrics into a bounded
+// score penalty (0–mtrMaxPenalty). A few MTR runs barely move the score;
+// sustained bad MTR readings subtract up to the cap. Never negative.
+func mtrInfluencePenalty(m ProbeMetrics) float64 {
+	if m.SampleCount <= 0 {
+		return 0
+	}
+	pressure := (100-scorePacketLoss(m.PacketLoss))*mtrLossWeight +
+		(100-jitterToScore(m.JitterAvg))*mtrJitterWeight
+	confidence := math.Min(1, float64(m.SampleCount)/mtrFullConfidenceN)
+	penalty := pressure * mtrPenaltyScale * confidence
+	if penalty > mtrMaxPenalty {
+		penalty = mtrMaxPenalty
+	}
+	if penalty < 0 {
+		penalty = 0
+	}
+	return math.Round(penalty*10) / 10
 }
 
 // buildHealthMesh is the pure aggregation step — separated from the
@@ -131,15 +191,19 @@ func buildHealthMesh(
 		pk := meshPairKey{src: src, dst: targetAgent}
 		acc, ok := pairs[pk]
 		if !ok {
-			acc = &meshPairAccum{probeTypes: make(map[string]bool)}
+			acc = &meshPairAccum{byType: make(map[string]*meshTypeAccum)}
 			pairs[pk] = acc
 		}
+		ta, ok := acc.byType[probeType]
+		if !ok {
+			ta = &meshTypeAccum{}
+			acc.byType[probeType] = ta
+		}
 		w := float64(samples)
-		acc.latencySum += latency * w
-		acc.lossSum += loss * w
-		acc.jitterSum += jitter * w
-		acc.samples += samples
-		acc.probeTypes[probeType] = true
+		ta.latencySum += latency * w
+		ta.lossSum += loss * w
+		ta.jitterSum += jitter * w
+		ta.samples += samples
 	}
 
 	for key, s := range pingMetrics {
@@ -163,19 +227,51 @@ func buildHealthMesh(
 	nodeLinks := make(map[uint]int)
 
 	for pk, acc := range pairs {
-		m := ProbeMetrics{
-			AvgLatency:  acc.latencySum / float64(acc.samples),
-			PacketLoss:  acc.lossSum / float64(acc.samples),
-			JitterAvg:   acc.jitterSum / float64(acc.samples),
-			SampleCount: acc.samples,
+		// Base source priority: TRAFFICSIM is the highest-fidelity signal
+		// (real UDP flow with loss/jitter), PING is the fallback base,
+		// MTR is only the base when it's the sole signal — otherwise it
+		// influences the score via a bounded penalty below.
+		baseSource := ""
+		for _, candidate := range []string{"TRAFFICSIM", "PING", "MTR"} {
+			if _, ok := acc.byType[candidate]; ok {
+				baseSource = candidate
+				break
+			}
 		}
+		if baseSource == "" {
+			continue
+		}
+
+		m := acc.byType[baseSource].metrics()
 		h := computeHealthVector(m, 100)
 
-		types := make([]string, 0, len(acc.probeTypes))
-		for t := range acc.probeTypes {
+		// MTR influence: bounded penalty on top of the base score when
+		// MTR isn't itself the base. Keeps noisy last-hop MTR loss out
+		// of the score while still letting sustained path problems show.
+		var penalty float64
+		if baseSource != "MTR" {
+			if mtr, ok := acc.byType["MTR"]; ok {
+				penalty = mtrInfluencePenalty(mtr.metrics())
+			}
+		}
+		if penalty > 0 {
+			h.OverallHealth = clampScore(h.OverallHealth - penalty)
+			h.Grade = gradeFromScore(h.OverallHealth)
+		}
+
+		types := make([]string, 0, len(acc.byType))
+		breakdown := make([]MeshProbeBreakdown, 0, len(acc.byType))
+		totalSamples := 0
+		for t, ta := range acc.byType {
 			types = append(types, t)
+			breakdown = append(breakdown, MeshProbeBreakdown{Type: t, Metrics: ta.metrics()})
+			totalSamples += ta.samples
 		}
 		sort.Strings(types)
+		sort.Slice(breakdown, func(i, j int) bool { return breakdown[i].Type < breakdown[j].Type })
+		// Total samples across every probe type on this path — used for
+		// ribbon width and node weighting.
+		m.SampleCount = totalSamples
 
 		links = append(links, AgentMeshLink{
 			SourceAgentID:   pk.src,
@@ -185,9 +281,12 @@ func buildHealthMesh(
 			Health:          h,
 			Metrics:         m,
 			ProbeTypes:      types,
+			BaseSource:      baseSource,
+			MtrPenalty:      penalty,
+			ProbeMetrics:    breakdown,
 		})
 
-		w := float64(acc.samples)
+		w := float64(totalSamples)
 		for _, id := range []uint{pk.src, pk.dst} {
 			nodeScoreSum[id] += h.OverallHealth * w
 			nodeWeight[id] += w

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -33,6 +34,9 @@ type ConnectivityMatrixEntry struct {
 	TargetName      string               `json:"target_name"`
 	TargetType      string               `json:"target_type"` // "agent" or "destination"
 	ProbeStatus     []ProbeStatusSummary `json:"probe_status"`
+	WorstStatus     string               `json:"worst_status"` // worst status across all probes
+	BestLatency     float64              `json:"best_latency"` // latency of the worst-status probe (ms)
+	WorstLoss       float64              `json:"worst_loss"`   // packet loss of the worst-status probe (%)
 }
 
 // AgentSummary is a lightweight agent representation for the matrix
@@ -154,6 +158,36 @@ func GetWorkspaceConnectivityMatrix(ctx context.Context, ch *sql.DB, pg *gorm.DB
 	for _, e := range entriesMap {
 		entries = append(entries, *e)
 	}
+
+	// Enrich entries with summary metrics and sort probe statuses for stable display
+	for i := range entries {
+		summarizeEntry(&entries[i])
+	}
+
+	// Sort everything deterministically so the matrix layout is stable across refreshes
+	// Source agents: online first, then alphabetical by name
+	sort.SliceStable(sourceAgents, func(i, j int) bool {
+		if sourceAgents[i].IsOnline != sourceAgents[j].IsOnline {
+			return sourceAgents[i].IsOnline
+		}
+		return strings.ToLower(sourceAgents[i].Name) < strings.ToLower(sourceAgents[j].Name)
+	})
+
+	// Target labels: agents first, then destinations; alphabetical within each group
+	sort.SliceStable(targetLabels, func(i, j int) bool {
+		if targetLabels[i].Type != targetLabels[j].Type {
+			return targetLabels[i].Type == "agent"
+		}
+		return strings.ToLower(targetLabels[i].Name) < strings.ToLower(targetLabels[j].Name)
+	})
+
+	// Entries: by source agent, then target
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].SourceAgentID != entries[j].SourceAgentID {
+			return entries[i].SourceAgentID < entries[j].SourceAgentID
+		}
+		return entries[i].TargetID < entries[j].TargetID
+	})
 
 	return &ConnectivityMatrix{
 		SourceAgents: sourceAgents,
@@ -403,6 +437,34 @@ func processProbeMetrics[T any](
 			})
 		}
 	}
+}
+
+// probeTypeOrder defines the stable display order of probe bubbles
+var probeTypeOrder = map[string]int{"PING": 0, "MTR": 1, "TRAFFICSIM": 2}
+
+// statusSeverity ranks statuses so the worst can be selected (higher = worse)
+var statusSeverity = map[string]int{"healthy": 0, "unknown": 1, "blocked": 1, "degraded": 2, "critical": 3}
+
+// summarizeEntry computes the worst-status summary fields and orders probe statuses
+func summarizeEntry(e *ConnectivityMatrixEntry) {
+	if len(e.ProbeStatus) == 0 {
+		e.WorstStatus = "unknown"
+		return
+	}
+
+	worst := e.ProbeStatus[0]
+	for _, ps := range e.ProbeStatus[1:] {
+		if statusSeverity[ps.Status] > statusSeverity[worst.Status] {
+			worst = ps
+		}
+	}
+	e.WorstStatus = worst.Status
+	e.BestLatency = worst.AvgLatency
+	e.WorstLoss = worst.PacketLoss
+
+	sort.SliceStable(e.ProbeStatus, func(i, j int) bool {
+		return probeTypeOrder[e.ProbeStatus[i].Type] < probeTypeOrder[e.ProbeStatus[j].Type]
+	})
 }
 
 // calculateProbeStatus determines health status based on latency and packet loss

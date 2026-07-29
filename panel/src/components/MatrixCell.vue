@@ -1,9 +1,35 @@
 <script lang="ts" setup>
-import type { ConnectivityMatrixEntry, ProbeStatusSummary } from '@/types'
+import { computed } from 'vue'
+import type { ConnectivityMatrixEntry } from '@/types'
 
-defineProps<{
+const props = defineProps<{
   entry?: ConnectivityMatrixEntry
 }>()
+
+// Status severity (higher = worse) for picking the headline probe
+const severity: Record<string, number> = { healthy: 0, unknown: 1, blocked: 1, degraded: 2, critical: 3 }
+
+// The worst-status probe drives the at-a-glance readout and cell tint.
+// Prefer the backend-computed summary fields; fall back to deriving them.
+const worstProbe = computed(() => {
+  const probes = props.entry?.probe_status
+  if (!probes || probes.length === 0) return null
+  if (props.entry?.worst_status) {
+    return probes.find(p => p.status === props.entry?.worst_status) ?? probes[0]
+  }
+  return probes.reduce((a, b) => (severity[b.status] ?? 0) > (severity[a.status] ?? 0) ? b : a)
+})
+
+const cellStatus = computed(() => props.entry?.worst_status ?? worstProbe.value?.status ?? '')
+
+// Compact readout shown under the bubbles, e.g. "42ms · 3%"
+const metricText = computed(() => {
+  const p = worstProbe.value
+  if (!p) return ''
+  const latency = props.entry?.best_latency ?? p.avg_latency ?? 0
+  const loss = props.entry?.worst_loss ?? p.packet_loss ?? 0
+  return `${Math.round(latency)}ms · ${Math.round(loss)}%`
+})
 
 // Get status class for a probe
 function getStatusClass(status: string): string {
@@ -22,7 +48,7 @@ function getProbeAbbrev(type: string): string {
 </script>
 
 <template>
-  <div class="matrix-cell-content" v-if="entry && entry.probe_status.length > 0">
+  <div class="matrix-cell-content" v-if="entry && entry.probe_status.length > 0" :class="`tint-${cellStatus}`">
     <div class="status-bubbles">
       <span 
         v-for="probe in entry.probe_status" 
@@ -34,6 +60,7 @@ function getProbeAbbrev(type: string): string {
         {{ getProbeAbbrev(probe.type) }}
       </span>
     </div>
+    <div class="cell-metrics" :class="`metric-${cellStatus}`">{{ metricText }}</div>
   </div>
   <div class="matrix-cell-empty" v-else>
     <span class="no-data">—</span>
@@ -43,8 +70,23 @@ function getProbeAbbrev(type: string): string {
 <style scoped>
 .matrix-cell-content {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  padding: 0.125rem;
+  border-radius: 6px;
+}
+
+/* Problem-first tinting: issues stand out in a large grid */
+.tint-critical {
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.tint-degraded {
+  background: rgba(245, 158, 11, 0.10);
 }
 
 .status-bubbles {
@@ -90,6 +132,20 @@ function getProbeAbbrev(type: string): string {
 .bubble-blocked {
   background: linear-gradient(135deg, #9ca3af, #6b7280);
 }
+
+/* At-a-glance metric line: latency · loss of the worst probe */
+.cell-metrics {
+  font-size: 0.6rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  letter-spacing: -0.1px;
+}
+
+.metric-healthy { color: var(--bs-success, #059669); }
+.metric-degraded { color: var(--bs-warning, #d97706); }
+.metric-critical { color: var(--bs-danger, #dc2626); }
+.metric-unknown, .metric-blocked { color: var(--bs-secondary-color, #6b7280); }
 
 .matrix-cell-empty {
   display: flex;

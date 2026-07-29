@@ -5,6 +5,14 @@ import type { WorkspaceHealthMesh, AgentMeshLink } from './types'
 
 const props = defineProps<{
   mesh: WorkspaceHealthMesh | null
+  // Currently selected link ("<srcAgentId>-<targetAgentId>"); its ribbon
+  // stays highlighted and others dim.
+  selectedLink?: string | null
+}>()
+
+const emit = defineEmits<{
+  (e: 'select-link', link: AgentMeshLink): void
+  (e: 'select-node', agentId: number): void
 }>()
 
 const svgRef = ref<SVGSVGElement | null>(null)
@@ -89,6 +97,10 @@ function render() {
       return gradeFill[l?.health.grade ?? 'unknown']
     })
     .attr('cursor', 'pointer')
+    .on('click', (_evt, d) => {
+      const l = linkByPair.get(`${d.source.index}-${d.target.index}`)
+      if (l) emit('select-link', l)
+    })
 
   ribbons.append('title').text((d) => {
     const l = linkByPair.get(`${d.source.index}-${d.target.index}`)
@@ -133,15 +145,32 @@ function render() {
     .attr('class', 'chord-label')
     .text((d) => nodes[d.index].agent_name)
 
+  // Selection: keep the chosen ribbon lit, dim the rest.
+  function applySelection() {
+    if (!props.selectedLink) {
+      ribbons.attr('fill-opacity', 0.72)
+      return
+    }
+    ribbons.attr('fill-opacity', (d) => {
+      const l = linkByPair.get(`${d.source.index}-${d.target.index}`)
+      return l && `${l.source_agent_id}-${l.target_agent_id}` === props.selectedLink ? 0.95 : 0.12
+    })
+  }
+  applySelection()
+
   // Hover: isolate the ribbons touching an agent's arc.
   group
+    .style('cursor', 'pointer')
+    .on('click', (_evt, d) => {
+      emit('select-node', nodes[d.index].agent_id)
+    })
     .on('mouseover', (_evt, d) => {
       ribbons.attr('fill-opacity', (c) =>
         c.source.index === d.index || c.target.index === d.index ? 0.9 : 0.12
       )
     })
     .on('mouseout', () => {
-      ribbons.attr('fill-opacity', 0.72)
+      applySelection()
     })
   ribbons
     .on('mouseover', function () {
@@ -149,12 +178,13 @@ function render() {
       d3.select(this).attr('fill-opacity', 0.95)
     })
     .on('mouseout', () => {
-      ribbons.attr('fill-opacity', 0.72)
+      applySelection()
     })
 }
 
 onMounted(render)
 watch(() => props.mesh, render, { deep: true })
+watch(() => props.selectedLink, render)
 </script>
 
 <template>
@@ -163,7 +193,7 @@ watch(() => props.mesh, render, { deep: true })
       <span class="chord-title">Agent Health Mesh</span>
       <span v-if="mesh && !empty" class="chord-sub">
         {{ mesh.links.length }} paths across {{ mesh.nodes.filter((n) => n.link_count > 0).length }} agents
-        — ribbon width = traffic volume, color = path health
+        — ribbon width = traffic volume, color = path health · click a ribbon for details
       </span>
     </div>
     <div v-if="empty" class="chord-empty">

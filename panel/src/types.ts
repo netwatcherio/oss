@@ -511,6 +511,9 @@ export interface ConnectivityMatrixEntry {
     target_name: string;
     target_type: 'agent' | 'destination';
     probe_status: ProbeStatusSummary[];
+    worst_status?: 'healthy' | 'degraded' | 'critical' | 'blocked' | 'unknown';
+    best_latency?: number;
+    worst_loss?: number;
 }
 
 export interface AgentSummary {
