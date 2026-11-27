@@ -304,18 +304,12 @@ func getAgentWebsocketEvents(db *gorm.DB, ch *sql.DB) neffos.Namespaces {
 				}
 				pp.ReceivedAt = time.Now()
 
-				// Validate timestamp drift - if agent time differs too much from backend time,
-				// the agent's clock is wrong and we should use backend time instead
-				/*drift := pp.ReceivedAt.Sub(pp.CreatedAt)
-				if drift < 0 {
-					drift = -drift
-				}
-				const maxDrift = 5 * time.Minute
-				if drift > maxDrift {
-					log.Warnf("[probe_post] agent %d clock drift %.1f minutes exceeds threshold, using backend time",
-						aid, drift.Minutes())
-					pp.CreatedAt = pp.ReceivedAt
-				}*/
+				// Agents with a fast clock (e.g. an hour ahead after a missed
+				// DST change) stamp data in the future, which puts it outside
+				// every "last N minutes" graph window. Data can legitimately
+				// arrive late (backlogs, retry queues) but never early, so
+				// only future timestamps are corrected.
+				pp.CreatedAt = clampFutureCreatedAt(pp.CreatedAt, pp.ReceivedAt, aid)
 
 				targetInfo := pp.Target
 				if pp.TargetAgent > 0 {
@@ -624,4 +618,18 @@ func buildProbeGetPayload(ctx context.Context, db *gorm.DB, ch *sql.DB, aid uint
 	log.Infof("[probe_get] agent %d: sending %d probes %v (IDs: %v, built in %v)", a.ID, len(ownedP), typeCounts, probeIDs, took.Round(time.Millisecond))
 
 	return json.Marshal(ownedP)
+}
+
+// maxFutureSkew is how far ahead of the controller's clock an agent timestamp
+// may be before it is replaced with the receive time.
+const maxFutureSkew = 2 * time.Minute
+
+// clampFutureCreatedAt returns createdAt, or receivedAt if createdAt is more
+// than maxFutureSkew in the future.
+func clampFutureCreatedAt(createdAt, receivedAt time.Time, agentID uint) time.Time {
+	if createdAt.After(receivedAt.Add(maxFutureSkew)) {
+		log.Debugf("[probe_post] agent=%d clock ahead by %v, using receive time", agentID, createdAt.Sub(receivedAt).Round(time.Second))
+		return receivedAt
+	}
+	return createdAt
 }

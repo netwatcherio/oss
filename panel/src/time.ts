@@ -19,8 +19,17 @@ function pluralize(value: number, unit: string, suffix: boolean): string {
 
 export function since(date: string, suffix: boolean = true): string {
     let event = new Date(date).valueOf()
+    if (Number.isNaN(event)) {
+        return "unknown"
+    }
     let now = Date.now()
     let value = now - event
+
+    // A timestamp in the future means the reporting agent's clock is ahead
+    // of this browser's. Don't render it as a raw negative number.
+    if (value < 0) {
+        return "just now"
+    }
 
     let miliseconds = value % 1000
     let seconds = Math.round(value / 1000 % 60)
