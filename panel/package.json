@@ -19,14 +19,19 @@
     "esbuild": "^0.25.6",
     "neffos.js": "^0.1.29",
     "sass": "^1.57.1",
+    "three": "^0.187.0",
+    "topojson-client": "^3.1.0",
     "uuid": "^9.0.0",
     "vue": "^3.2.31",
-    "vue-router": "^4.0.12"
+    "vue-router": "^4.0.12",
+    "world-atlas": "^2.0.2"
   },
   "devDependencies": {
     "@types/d3": "^7.4.3",
     "@types/jsdom": "^16.2.14",
     "@types/node": "^22.16.0",
+    "@types/three": "^0.187.0",
+    "@types/topojson-client": "^3.1.5",
     "@types/uuid": "^9.0.0",
     "@vitejs/plugin-vue": "^6.0.0",
     "@vue/test-utils": "^2.0.0-rc.18",

@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { ConnectivityMatrixEntry } from '@/types'
 import { severityOf, STATUS_ICON, STATUS_LABEL, type LinkStatus } from '@/utils/status'
+import HistoryStrip from './HistoryStrip.vue'
 
 const props = defineProps<{
   entry?: ConnectivityMatrixEntry
@@ -80,6 +81,7 @@ function getProbeAbbrev(type: string): string {
       <span class="sep">·</span>
       <span>{{ loss }}%</span>
     </div>
+    <HistoryStrip v-if="entry.history?.length" :history="entry.history" size="cell" class="cell-history" />
   </div>
 
   <div v-else class="matrix-cell-empty" :class="{ compact }">
@@ -147,6 +149,11 @@ function getProbeAbbrev(type: string): string {
 
 .cell-metrics i { font-size: 0.6rem; }
 .cell-metrics .sep { opacity: 0.5; }
+
+.cell-history {
+  width: calc(100% - 8px);
+  margin-top: 1px;
+}
 
 .metric-degraded { color: var(--nw-status-degraded-fg); }
 .metric-critical { color: var(--nw-status-critical-fg); }

@@ -37,6 +37,9 @@ type ConnectivityMatrixEntry struct {
 	WorstStatus     string               `json:"worst_status"` // worst status across all probes
 	BestLatency     float64              `json:"best_latency"` // latency of the worst-status probe (ms)
 	WorstLoss       float64              `json:"worst_loss"`   // packet loss of the worst-status probe (%)
+	// History is the cell's status over the lookback window, oldest first
+	// (PING + TrafficSim only). Omitted when no bucketed samples exist.
+	History []HistoryBucket `json:"history,omitempty"`
 }
 
 // AgentSummary is a lightweight agent representation for the matrix
@@ -44,6 +47,45 @@ type AgentSummary struct {
 	ID       uint   `json:"id"`
 	Name     string `json:"name"`
 	IsOnline bool   `json:"is_online"`
+	// Location from the agent's latest NETINFO report (GeoIP of its public IP).
+	// Nil when the agent has not reported coordinates.
+	Geo *AgentGeo `json:"geo,omitempty"`
+}
+
+// AgentGeo is the subset of an agent's GeoIP data the panel needs to place it on a map.
+type AgentGeo struct {
+	Lat     float64 `json:"lat"`
+	Lon     float64 `json:"lon"`
+	City    string  `json:"city,omitempty"`
+	Country string  `json:"country,omitempty"`
+	ASN     uint    `json:"asn,omitempty"`
+	ASNOrg  string  `json:"asn_org,omitempty"`
+}
+
+// agentGeoLookback bounds the NETINFO scan for agent locations. Agents report
+// NETINFO infrequently, and location rarely changes, so look back a week.
+const agentGeoLookback = 7 * 24 * time.Hour
+
+// agentGeoFromNetInfo extracts usable coordinates; (0,0) means "unknown".
+func agentGeoFromNetInfo(p *netInfoPayload) *AgentGeo {
+	if p == nil || p.Geo == nil {
+		return nil
+	}
+	g := p.Geo
+	if g.Latitude == 0 && g.Longitude == 0 {
+		return nil
+	}
+	if math.IsNaN(g.Latitude) || math.IsNaN(g.Longitude) || math.Abs(g.Latitude) > 90 || math.Abs(g.Longitude) > 180 {
+		return nil
+	}
+	return &AgentGeo{
+		Lat:     g.Latitude,
+		Lon:     g.Longitude,
+		City:    g.City,
+		Country: g.Country,
+		ASN:     g.ASN,
+		ASNOrg:  g.ASNOrg,
+	}
 }
 
 // TargetLabel represents a column header in the matrix
@@ -60,6 +102,9 @@ type ConnectivityMatrix struct {
 	Entries      []ConnectivityMatrixEntry `json:"entries"`
 	GeneratedAt  time.Time                 `json:"generated_at"`
 	WorkspaceID  uint                      `json:"workspace_id"`
+	// History layout shared by every entry's History strip
+	HistoryStart     time.Time `json:"history_start"`
+	HistoryBucketSec int       `json:"history_bucket_sec"`
 }
 
 // GetWorkspaceConnectivityMatrix builds the connectivity matrix from probe data
@@ -94,13 +139,15 @@ func GetWorkspaceConnectivityMatrix(ctx context.Context, ch *sql.DB, pg *gorm.DB
 		agentByID[a.ID] = a
 	}
 
-	// Build source agents list
+	// Build source agents list, with locations from their latest NETINFO
+	netInfo := getLatestNetInfoForAgents(ctx, ch, agentIDs, time.Now().UTC().Add(-agentGeoLookback))
 	sourceAgents := make([]AgentSummary, len(agents))
 	for i, a := range agents {
 		sourceAgents[i] = AgentSummary{
 			ID:       a.ID,
 			Name:     a.Name,
 			IsOnline: time.Since(a.UpdatedAt) < time.Minute,
+			Geo:      agentGeoFromNetInfo(netInfo[a.ID]),
 		}
 	}
 
@@ -148,6 +195,14 @@ func GetWorkspaceConnectivityMatrix(ctx context.Context, ch *sql.DB, pg *gorm.DB
 	// Detect ICMP firewall blocking
 	detectICMPFirewallBlocking(entriesMap)
 
+	// 6. Per-cell status history (best-effort: the matrix still renders without it)
+	historyBuckets, historyBucketSec := historyLayout(lookbackMinutes)
+	historyRows, err := getConnectivityHistory(ctx, ch, agentIDs, from, historyBucketSec)
+	if err != nil {
+		log.Printf("[ConnectivityMatrix] history query error: %v", err)
+		historyRows = nil
+	}
+
 	// Convert maps to slices
 	targetLabels := make([]TargetLabel, 0, len(targetSet))
 	for _, t := range targetSet {
@@ -163,6 +218,7 @@ func GetWorkspaceConnectivityMatrix(ctx context.Context, ch *sql.DB, pg *gorm.DB
 	for i := range entries {
 		summarizeEntry(&entries[i])
 	}
+	applyHistory(historyRows, historyBuckets, agentByID, entries)
 
 	// Sort everything deterministically so the matrix layout is stable across refreshes
 	// Source agents: online first, then alphabetical by name
@@ -195,6 +251,9 @@ func GetWorkspaceConnectivityMatrix(ctx context.Context, ch *sql.DB, pg *gorm.DB
 		Entries:      entries,
 		GeneratedAt:  time.Now().UTC(),
 		WorkspaceID:  workspaceID,
+
+		HistoryStart:     from,
+		HistoryBucketSec: historyBucketSec,
 	}, nil
 }
 
@@ -356,31 +415,7 @@ func processProbeMetrics[T any](
 		// Get metrics including target agent info
 		latency, loss, jitter, lastUpdated, targetAgentID := getMetrics(key)
 
-		// Determine if target is another agent
-		targetID := target
-		targetName := target
-		targetType := "destination"
-
-		// First check if probe has explicit target_agent
-		if targetAgentID > 0 {
-			if agent, exists := agentByID[targetAgentID]; exists {
-				targetID = fmt.Sprintf("agent:%d", targetAgentID)
-				targetName = agent.Name
-				targetType = "agent"
-			}
-		}
-
-		// Fallback: check if target matches any agent's public IP
-		if targetType == "destination" {
-			for _, agent := range agentByID {
-				if agent.PublicIPOverride == target {
-					targetID = fmt.Sprintf("agent:%d", agent.ID)
-					targetName = agent.Name
-					targetType = "agent"
-					break
-				}
-			}
-		}
+		targetID, targetName, targetType := resolveMatrixTarget(target, targetAgentID, agentByID)
 
 		// Add to target set
 		if _, exists := targetSet[targetID]; !exists {
@@ -437,6 +472,23 @@ func processProbeMetrics[T any](
 			})
 		}
 	}
+}
+
+// resolveMatrixTarget maps a raw probe target to its matrix column: an agent
+// column when the probe names a target agent (or the target is an agent's
+// public IP), otherwise a destination column keyed by the target itself.
+func resolveMatrixTarget(target string, targetAgentID uint, agentByID map[uint]agentInfo) (id, name, typ string) {
+	if targetAgentID > 0 {
+		if agent, exists := agentByID[targetAgentID]; exists {
+			return fmt.Sprintf("agent:%d", targetAgentID), agent.Name, "agent"
+		}
+	}
+	for _, agent := range agentByID {
+		if agent.PublicIPOverride != "" && agent.PublicIPOverride == target {
+			return fmt.Sprintf("agent:%d", agent.ID), agent.Name, "agent"
+		}
+	}
+	return target, target, "destination"
 }
 
 // probeTypeOrder defines the stable display order of probe bubbles

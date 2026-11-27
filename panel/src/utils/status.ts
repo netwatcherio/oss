@@ -45,3 +45,19 @@ export function statusColor(status: LinkStatus, variant: '' | 'soft' | 'fg' = ''
     const name = `--nw-status-${status}${variant ? `-${variant}` : ''}`;
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
+
+/**
+ * How many times a history strip switches between "fine" and "has issues",
+ * ignoring empty buckets. Two or more in one window reads as flapping.
+ */
+export function countFlaps(history: { s: string }[] | undefined): number {
+    let flaps = 0;
+    let prev: boolean | null = null;
+    for (const b of history ?? []) {
+        if (!b.s) continue;
+        const bad = isIssue(b.s);
+        if (prev !== null && bad !== prev) flaps++;
+        prev = bad;
+    }
+    return flaps;
+}

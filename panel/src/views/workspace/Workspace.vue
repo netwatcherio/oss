@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import {computed, onMounted, onUnmounted, reactive, ref} from "vue";
+import {computed, defineAsyncComponent, onMounted, onUnmounted, reactive, ref} from "vue";
 import core from "@/core";
 import Title from "@/components/Title.vue";
 import Loader from "@/components/Loader.vue";
@@ -10,6 +10,8 @@ import ConnectivityMatrix from "@/components/ConnectivityMatrix.vue";
 import WorkspaceHealthView from "@/components/analysis/WorkspaceHealthView.vue";
 import RoutePathAnalysis from "@/components/analysis/RoutePathAnalysis.vue";
 import HealthMeshView from "@/components/analysis/HealthMeshView.vue";
+// Lazy: keeps three.js out of the main bundle until the Globe view is opened
+const NetworkGlobe = defineAsyncComponent(() => import("@/components/globe/NetworkGlobe.vue"));
 import {AgentService, ProbeService, WorkspaceService} from "@/services/apiService";
 import type {Agent, NetInfoPayload, Workspace, Role} from "@/types"
 import {usePermissions} from "@/composables/usePermissions";
@@ -31,7 +33,7 @@ const state = reactive({
   loadingNetInfo: false,
   searchQuery: '',
   sortBy: 'status' as 'status' | 'name' | 'description' | 'updated',
-  currentView: 'grid' as 'grid' | 'network' | 'matrix' | 'status' | 'routes' | 'mesh'
+  currentView: 'grid' as 'grid' | 'network' | 'globe' | 'matrix' | 'status' | 'routes' | 'mesh'
 })
 
 // Permissions based on user's role in this workspace
@@ -269,6 +271,13 @@ onUnmounted(() => {
       >
         <i class="bi bi-diagram-3"></i> Network Map
       </button>
+      <button
+        @click="state.currentView = 'globe'"
+        class="btn"
+        :class="state.currentView === 'globe' ? 'btn-primary' : 'btn-outline-secondary'"
+      >
+        <i class="bi bi-globe2"></i> Globe
+      </button>
       <button 
         @click="state.currentView = 'matrix'" 
         class="btn" 
@@ -305,6 +314,11 @@ onUnmounted(() => {
         :workspace-id="state.workspace.id"
         @node-select="(node) => console.log('Selected node:', node)"
       />
+    </div>
+
+    <!-- Globe View (three.js, lazy-loaded) -->
+    <div v-if="state.currentView === 'globe' && !state.loading && state.workspace.id" class="mb-4">
+      <NetworkGlobe :workspace-id="state.workspace.id" />
     </div>
 
     <!-- Connectivity Matrix View -->

@@ -514,12 +514,32 @@ export interface ConnectivityMatrixEntry {
     worst_status?: 'healthy' | 'degraded' | 'critical' | 'blocked' | 'unknown';
     best_latency?: number;
     worst_loss?: number;
+    /** Status per time bucket over the lookback window, oldest first (PING + TrafficSim) */
+    history?: MatrixHistoryBucket[];
+}
+
+/** One time slice of a matrix cell's history; `s` is empty when no samples landed in it */
+export interface MatrixHistoryBucket {
+    s: '' | 'healthy' | 'degraded' | 'critical' | 'blocked' | 'unknown';
+    l: number; // latency ms
+    p: number; // packet loss %
 }
 
 export interface AgentSummary {
     id: number;
     name: string;
     is_online: boolean;
+    /** From the agent's latest NETINFO (GeoIP of its public IP); absent when unknown */
+    geo?: AgentGeo;
+}
+
+export interface AgentGeo {
+    lat: number;
+    lon: number;
+    city?: string;
+    country?: string;
+    asn?: number;
+    asn_org?: string;
 }
 
 export interface TargetLabel {
@@ -534,6 +554,8 @@ export interface ConnectivityMatrix {
     entries: ConnectivityMatrixEntry[];
     generated_at: string;
     workspace_id: number;
+    history_start?: string;
+    history_bucket_sec?: number;
 }
 
 export interface ProbeDataRequest {

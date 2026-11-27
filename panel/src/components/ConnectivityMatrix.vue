@@ -2,8 +2,9 @@
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import type { ConnectivityMatrix, ConnectivityMatrixEntry, ProbeStatusSummary, TargetLabel, AgentSummary } from '@/types'
 import MatrixCell from './MatrixCell.vue'
+import HistoryStrip from './HistoryStrip.vue'
 import request from '@/services/request'
-import { severityOf, isIssue, STATUSES, STATUS_LABEL, STATUS_ICON, type LinkStatus } from '@/utils/status'
+import { severityOf, isIssue, countFlaps, STATUSES, STATUS_LABEL, STATUS_ICON, type LinkStatus } from '@/utils/status'
 
 const props = defineProps<{
   workspaceId: number
@@ -220,7 +221,9 @@ const cellPopoverStyle = computed(() => {
   if (!selectedCell.value) return {}
   const rect = selectedCell.value.rect
   const popupWidth = 320
-  const popupHeight = 200
+  // Header + footer + one block per probe, plus the history strip when present
+  const popupHeight = 120 + selectedCell.value.entry.probe_status.length * 90
+    + (selectedCell.value.entry.history?.length ? 70 : 0)
   const padding = 16
   
   // Center horizontally relative to the cell
@@ -747,6 +750,20 @@ onUnmounted(() => {
             <i class="bi bi-x"></i>
           </button>
         </div>
+        <div v-if="selectedCell.entry.history?.length" class="popover-history">
+          <div class="history-head">
+            <span>Status over time</span>
+            <span v-if="countFlaps(selectedCell.entry.history) >= 2" class="flap-badge">
+              <i class="bi bi-activity"></i> Flapping · {{ countFlaps(selectedCell.entry.history) }} changes
+            </span>
+          </div>
+          <HistoryStrip
+            :history="selectedCell.entry.history"
+            size="large"
+            :start="matrixData?.history_start"
+            :bucket-sec="matrixData?.history_bucket_sec"
+          />
+        </div>
         <div class="popover-body">
           <div 
             v-for="probe in selectedCell.entry.probe_status" 
@@ -1238,7 +1255,7 @@ onUnmounted(() => {
 .matrix-grid {
   --row-head: 200px;
   --col: minmax(88px, 112px);
-  --cell-h: 52px;
+  --cell-h: 60px;
   display: grid;
   grid-template-columns: var(--row-head) repeat(calc(var(--num-cols) - 1), var(--col));
   min-width: max-content;
@@ -1860,6 +1877,36 @@ onUnmounted(() => {
 
 .source-popover .target-entry { flex-wrap: wrap; }
 .source-popover .entry-source { flex: 1; min-width: 140px; }
+
+/* Cell history strip inside the popover */
+.popover-history {
+  padding: 0.75rem 1rem 0.25rem;
+}
+
+.history-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--nw-text-muted);
+}
+
+.flap-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--nw-status-degraded-soft);
+  color: var(--nw-status-degraded-fg);
+}
 
 /* ---------- Legend ---------- */
 .matrix-legend {
