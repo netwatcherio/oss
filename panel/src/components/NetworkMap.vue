@@ -84,9 +84,16 @@ export default {
       visualization?.destroy();
     });
 
-    watch([() => props.mtrResults, colorMode], () => {
+    // Callers pass a freshly mapped array on every parent render, so a
+    // deep / identity watch rebuilt the whole force layout on unrelated
+    // page updates. Rebuild only when the traces themselves change.
+    const traceSignature = () =>
+      (props.mtrResults ?? [])
+        .map((r: any) => `${r?.stop_timestamp ?? ''}:${r?.report?.hops?.length ?? 0}`)
+        .join('|');
+    watch([traceSignature, colorMode], () => {
       createVisualization();
-    }, { deep: true });
+    });
 
     return {
       containerRef,

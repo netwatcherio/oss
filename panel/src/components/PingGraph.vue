@@ -113,6 +113,52 @@ function ts(d: PingResult): number {
   return new Date(d.stop_timestamp).getTime();
 }
 
+/** Maximum points drawn per series; more than this is bucketed. */
+const MAX_CHART_POINTS = 500;
+
+/**
+ * Downsample to at most `maxPoints` time buckets while preserving the
+ * envelope: each bucket keeps the lowest min RTT, the mean avg RTT, the
+ * highest max RTT and the highest packet loss. Taking every Nth row (the
+ * previous approach) silently dropped latency spikes and loss events.
+ * `sorted` must be in ascending time order.
+ */
+function bucketPingResults(sorted: PingResult[], maxPoints: number): PingResult[] {
+  if (sorted.length <= maxPoints) return sorted;
+  const t0 = ts(sorted[0]);
+  const span = Math.max(1, ts(sorted[sorted.length - 1]) - t0);
+  const width = span / maxPoints;
+  const out: PingResult[] = [];
+  let cur: PingResult | null = null;
+  let curIdx = -1;
+  let avgSum = 0;
+  let n = 0;
+  const flush = () => {
+    if (cur && n > 0) out.push({ ...cur, avg_rtt: avgSum / n });
+  };
+  for (const d of sorted) {
+    const idx = Math.min(maxPoints - 1, Math.floor((ts(d) - t0) / width));
+    if (idx !== curIdx) {
+      flush();
+      curIdx = idx;
+      cur = { ...d };
+      avgSum = 0;
+      n = 0;
+    }
+    const c = cur!;
+    if (d.min_rtt > 0 && (c.min_rtt <= 0 || d.min_rtt < c.min_rtt)) c.min_rtt = d.min_rtt;
+    if (d.max_rtt > c.max_rtt) c.max_rtt = d.max_rtt;
+    const loss = Number(d.packet_loss) || 0;
+    if (loss > (Number(c.packet_loss) || 0)) c.packet_loss = loss;
+    // Keep the bucket's latest timestamp so the x position tracks real data.
+    c.stop_timestamp = d.stop_timestamp;
+    avgSum += d.avg_rtt;
+    n++;
+  }
+  flush();
+  return out;
+}
+
 export default defineComponent({
   name: 'LatencyGraph',
   props: {
@@ -172,16 +218,25 @@ export default defineComponent({
       const rows = props.pingResults ?? [];
       if (rows.length === 0) return null;
 
-      // Find the most recent entry by timestamp first
-      const sortedByTime = [...rows].sort((a, b) => 
-        new Date(b.stop_timestamp).getTime() - new Date(a.stop_timestamp).getTime()
-      );
-      const mostRecent = sortedByTime[0];
+      // Most recent entry by timestamp (linear scan, no sort)
+      let mostRecent = rows[0];
+      let mostRecentTs = ts(rows[0]);
+      for (const r of rows) {
+        const t = ts(r);
+        if (t > mostRecentTs) { mostRecent = r; mostRecentTs = t; }
+      }
       const currentLatency = mostRecent ? toMs(mostRecent.avg_rtt) : 0;
 
       const avgRtts = rows.map(d => toMs(d.avg_rtt)).sort((a, b) => a - b);
-      const minRtts = rows.map(d => toMs(d.min_rtt));
-      const maxRtts = rows.map(d => toMs(d.max_rtt));
+      // Loop rather than Math.min(...arr): spreading large arrays overflows the call stack
+      let minRtt = Infinity;
+      let maxRtt = -Infinity;
+      for (const d of rows) {
+        const lo = toMs(d.min_rtt);
+        const hi = toMs(d.max_rtt);
+        if (lo < minRtt) minRtt = lo;
+        if (hi > maxRtt) maxRtt = hi;
+      }
       const packetLosses = rows.map(d => Number(d.packet_loss) || 0);
       const jitter = rows.reduce((sum, d) => sum + toMs(d.std_dev_rtt), 0) / rows.length;
       
@@ -204,8 +259,8 @@ export default defineComponent({
       return {
         current: currentLatency,
         average: avgLatency,
-        min: Math.min(...minRtts),
-        max: Math.max(...maxRtts),
+        min: minRtt,
+        max: maxRtt,
         p50: avgRtts[p50Idx] || 0,
         p95: avgRtts[p95Idx] || 0,
         p99: avgRtts[p99Idx] || 0,
@@ -303,12 +358,21 @@ export default defineComponent({
         axisBorder: '#e5e7eb',
         tooltipTheme: 'light' as const
       };
-      const sortedData = [...data].sort((a, b) => ts(a) - ts(b));
+      // Sort once with precomputed timestamps (not a Date parse per comparison)
+      const sortedData = data
+        .map(d => ({ d, t: ts(d) }))
+        .sort((a, b) => a.t - b.t)
+        .map(x => x.d);
 
-      // Decimate if too many points
-      const maxPoints = 500;
-      const step = Math.max(1, Math.ceil(sortedData.length / maxPoints));
-      const decimated = sortedData.filter((_, i) => i % step === 0);
+      // Downsample without losing spikes / loss events
+      const decimated = bucketPingResults(sortedData, MAX_CHART_POINTS);
+      // When bucketed, adjacent points can be a whole bucket apart; don't
+      // mistake that spacing for a data gap.
+      let gapThreshold = maxAllowedGap.value;
+      if (decimated.length < sortedData.length && sortedData.length > 1) {
+        const span = ts(sortedData[sortedData.length - 1]) - ts(sortedData[0]);
+        gapThreshold = Math.max(gapThreshold, 3 * span / MAX_CHART_POINTS);
+      }
 
       // Build series with gap detection - insert nulls to break lines at gaps
       const buildSeriesData = (getValue: (d: PingResult) => number) => {
@@ -316,7 +380,7 @@ export default defineComponent({
         decimated.forEach((d, i) => {
           if (i > 0) {
             const gap = ts(d) - ts(decimated[i - 1]);
-            if (gap > maxAllowedGap.value) {
+            if (gap > gapThreshold) {
               // Insert null to break the line
               result.push({ x: ts(decimated[i - 1]) + 1, y: null });
             }
@@ -429,10 +493,13 @@ export default defineComponent({
           foreColor: colors.foreColor,
           fontFamily: 'Inter, system-ui, sans-serif',
           animations: {
-            enabled: true,
+            // Animating hundreds of points per series is the slowest part of
+            // a redraw; only animate small series, and never on data updates.
+            enabled: decimated.length <= 150,
             easing: 'easeinout',
             speed: 400,
-            animateGradually: { enabled: true, delay: 100 }
+            animateGradually: { enabled: false },
+            dynamicAnimation: { enabled: false }
           },
           zoom: { type: 'x', enabled: true, autoScaleYaxis: false, allowMouseWheelZoom: false },
           toolbar: {
@@ -577,10 +644,23 @@ export default defineComponent({
       }
     };
 
+    // Coalesce redraw requests (live updates, theme, range) into one per frame
+    let drawFrame = 0;
+    const scheduleDraw = () => {
+      if (drawFrame) return;
+      drawFrame = requestAnimationFrame(() => {
+        drawFrame = 0;
+        drawGraph();
+      });
+    };
+
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
     const resizeListener = () => {
-      if (chart.value) {
-        chart.value.updateOptions({}, false, true);
-      }
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        resizeTimer = null;
+        if (chart.value) chart.value.updateOptions({}, false, true);
+      }, 150);
     };
 
     onMounted(() => {
@@ -594,6 +674,8 @@ export default defineComponent({
     });
 
     onUnmounted(() => {
+      cancelAnimationFrame(drawFrame);
+      if (resizeTimer) clearTimeout(resizeTimer);
       window.removeEventListener('resize', resizeListener);
       if (themeUnsubscribe) themeUnsubscribe();
       if (chart.value) {
@@ -602,7 +684,10 @@ export default defineComponent({
       }
     });
 
-    watch(() => props.pingResults, () => drawGraph(), { deep: true });
+    // Rows are appended or the array is replaced; they aren't edited in
+    // place. Watching identity + length avoids deep-traversing every row on
+    // each change, and redraws are coalesced to one per frame.
+    watch(() => [props.pingResults, props.pingResults?.length], scheduleDraw);
 
     return {
       latencyGraph,

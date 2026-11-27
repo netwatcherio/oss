@@ -1,6 +1,11 @@
 import request from "./request";
 import type { Agent, Probe, ProbeCreateInput, ProbeData, ReverseProbeView, Workspace, Member, Role, ListResponse } from "@/types";
 
+// Report builds scan days of probe data and can take well over the
+// client's default 15s timeout on larger workspaces. The controller
+// bounds a build at 4 minutes, so wait a little longer than that.
+const REPORT_TIMEOUT_MS = 270_000;
+
 /** ===== Auth ===== */
 export const AuthService = {
     async login(email: string, password: string) {
@@ -115,7 +120,7 @@ export const WorkspaceService = {
             params.push(`to=${options.to.toISOString()}`);
         }
         const url = `/workspaces/${workspaceId}/reports/voice/data?${params.join('&')}`;
-        const { data } = await request.get<import('@/components/voice-report/types').VoiceReportData>(url);
+        const { data } = await request.get<import('@/components/voice-report/types').VoiceReportData>(url, { timeout: REPORT_TIMEOUT_MS });
         return data;
     },
 
@@ -271,7 +276,7 @@ export const AgentService = {
             params.push(`sections=${encodeURIComponent(sections)}`);
         }
         url += `?${params.join('&')}`;
-        const { data } = await request.get<Blob>(url, { responseType: 'blob' });
+        const { data } = await request.get<Blob>(url, { responseType: 'blob', timeout: REPORT_TIMEOUT_MS });
         return data;
     },
 
@@ -293,7 +298,7 @@ export const AgentService = {
             params.push(`to=${options.to.toISOString()}`);
         }
         const url = `/agents/${agentId}/reports/agent_detail/data?${params.join('&')}`;
-        const { data } = await request.get<import('@/components/voice-report/types').VoiceReportData>(url);
+        const { data } = await request.get<import('@/components/voice-report/types').VoiceReportData>(url, { timeout: REPORT_TIMEOUT_MS });
         return data;
     },
 };
@@ -724,7 +729,7 @@ export const ProbeService = {
             params.push(`to=${options.to.toISOString()}`);
         }
         const url = `/probes/${probeId}/reports/voice/data?${params.join('&')}`;
-        const { data } = await request.get<import('@/components/voice-report/types').VoiceReportData>(url);
+        const { data } = await request.get<import('@/components/voice-report/types').VoiceReportData>(url, { timeout: REPORT_TIMEOUT_MS });
         return data;
     },
 };

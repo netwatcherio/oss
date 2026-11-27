@@ -1,5 +1,6 @@
 <script lang="ts" setup>
-import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { usePolling } from '@/composables/usePolling'
 import type { ConnectivityMatrix, ConnectivityMatrixEntry, ProbeStatusSummary, TargetLabel, AgentSummary } from '@/types'
 import MatrixCell from './MatrixCell.vue'
 import HistoryStrip from './HistoryStrip.vue'
@@ -39,22 +40,27 @@ watch([selectedLookback, offlineExpanded, viewMode, issuesOnly], () => {
 
 const selectedCell = ref<{ entry: ConnectivityMatrixEntry; rect: DOMRect } | null>(null)
 const selectedTarget = ref<{ target: TargetLabel; rect: DOMRect } | null>(null)
-let refreshInterval: ReturnType<typeof setInterval> | null = null
+let fetchSeq = 0
 
 // Fetch matrix data from backend
 async function fetchMatrix() {
+  // Only the newest request may land: a lookback change while an older
+  // request is in flight must not be overwritten by the stale response.
+  const seq = ++fetchSeq
   try {
     loading.value = true
     error.value = null
     const response = await request.get<ConnectivityMatrix>(
       `/workspaces/${props.workspaceId}/connectivity-matrix?lookback=${selectedLookback.value}`
     )
+    if (seq !== fetchSeq) return
     matrixData.value = response.data
   } catch (e) {
+    if (seq !== fetchSeq) return
     error.value = e instanceof Error ? e.message : 'Unknown error'
     console.error('Failed to fetch matrix:', e)
   } finally {
-    loading.value = false
+    if (seq === fetchSeq) loading.value = false
   }
 }
 
@@ -477,15 +483,8 @@ function clearFilters() {
   search.value = ''
 }
 
-onMounted(() => {
-  fetchMatrix()
-  // Auto-refresh every 30 seconds
-  refreshInterval = setInterval(fetchMatrix, 30000)
-})
-
-onUnmounted(() => {
-  if (refreshInterval) clearInterval(refreshInterval)
-})
+// Auto-refresh every 30 seconds while the tab is visible
+usePolling(fetchMatrix, 30000)
 </script>
 
 <template>

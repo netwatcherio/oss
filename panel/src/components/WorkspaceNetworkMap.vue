@@ -93,7 +93,63 @@
     </div>
     
     <div v-else class="map-content">
-      <div ref="containerRef" class="network-map"></div>
+      <div class="map-stage">
+        <div class="map-overlay">
+          <div class="map-search">
+            <i class="bi bi-search"></i>
+            <input
+              ref="searchInputRef"
+              v-model="mapSearch"
+              type="search"
+              placeholder="Find agent, hop or destination…  ( / )"
+              aria-label="Find a node on the map"
+              @keydown.enter.prevent="focusNextMatch"
+              @keydown.escape="mapSearch = ''"
+            />
+            <span v-if="mapSearch" class="match-count">{{ searchMatches.length ? `${searchIndex + 1}/${searchMatches.length}` : 'No match' }}</span>
+            <ul v-if="mapSearch && searchMatches.length && showSuggestions" class="search-suggestions" role="listbox">
+              <li
+                v-for="(n, i) in searchMatches.slice(0, 8)"
+                :key="n.id"
+                role="option"
+                :class="{ active: i === searchIndex }"
+                @mousedown.prevent="focusMatch(i)"
+              >
+                <i :class="n.type === 'agent' ? 'bi bi-hdd-network' : n.type === 'destination' ? 'bi bi-geo-alt' : 'bi bi-circle'"></i>
+                <span class="sugg-name">{{ n.hostname || n.label || n.ip }}</span>
+                <span v-if="n.ip && (n.hostname || n.label) !== n.ip" class="sugg-ip">{{ n.ip }}</span>
+              </li>
+            </ul>
+          </div>
+          <button
+            class="overlay-toggle"
+            :class="{ active: issuesOnly }"
+            :disabled="!hasIssues && !issuesOnly"
+            :title="hasIssues ? 'Show only paths through degraded or critical nodes' : 'No degraded or critical nodes in this window'"
+            @click="issuesOnly = !issuesOnly"
+          >
+            <i class="bi bi-exclamation-triangle"></i> Issues only
+            <span v-if="hasIssues" class="issue-count">{{ issueNodeCount }}</span>
+          </button>
+        </div>
+        <div ref="containerRef" class="network-map"></div>
+        <div class="map-hint">Scroll to zoom · drag to pan · click a node to trace its paths · zoom in for hop labels</div>
+      </div>
+      <div class="map-legend" aria-label="Map legend">
+        <span class="legend-group">
+          <span class="legend-item"><span class="lg-dot" style="background:#3b82f6"></span>Agent</span>
+          <span class="legend-item"><span class="lg-dot" style="background:#9ca3af"></span>Agent offline</span>
+          <span class="legend-item"><span class="lg-square" style="background:var(--bs-secondary-color)"></span>Destination</span>
+          <span class="legend-item"><span class="lg-dot small"></span>Hop</span>
+          <span class="legend-item"><span class="lg-dot small shared"></span>Shared hop</span>
+        </span>
+        <span class="legend-group">
+          <span class="legend-title">{{ colorMode === 'latency' ? 'Latency' : colorMode === 'packetLoss' ? 'Packet loss' : 'Health' }}</span>
+          <span v-for="item in legendItems" :key="item.label" class="legend-item">
+            <span class="lg-swatch" :style="{ background: item.color }"></span>{{ item.label }}
+          </span>
+        </span>
+      </div>
       
       <!-- Destination Summary Panel -->
       <div v-if="mapData?.destinations?.length" class="destinations-panel">
@@ -182,6 +238,12 @@
                 </td>
                 <td class="text-center">
                   {{ dest.expanded_endpoints?.length || 0 }}
+                  <button
+                    class="locate-btn"
+                    title="Show on map"
+                    aria-label="Show on map"
+                    @click.stop="highlightDestination(dest.target)"
+                  ><i class="bi bi-crosshair"></i></button>
                 </td>
               </tr>
               <!-- Expanded endpoint details row -->
@@ -320,11 +382,12 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, onMounted, watch, onUnmounted, computed, nextTick } from 'vue';
+import { ref, shallowRef, onMounted, watch, onUnmounted, computed } from 'vue';
 import * as d3 from 'd3';
 import type { NetworkMapNode, NetworkMapEdge, NetworkMapData, DestinationSummary, EndpointInfo } from '@/types';
 import { useWebSocket } from '@/composables/useWebSocket';
 import request from '@/services/request';
+import { statusColor as themeStatusColor, type LinkStatus } from '@/utils/status';
 
 const props = defineProps<{
   workspaceId: number;
@@ -342,7 +405,9 @@ const layoutMode = ref<'force' | 'hierarchical' | 'concentric'>('hierarchical');
 const selectedLookback = ref<number>(60);
 const loading = ref(false);
 const statusFilter = ref<'all' | 'healthy' | 'degraded' | 'critical'>('all');
-const mapData = ref<NetworkMapData | null>(props.initialData || null);
+// shallowRef: the payload is replaced wholesale, never edited in place, and
+// can hold thousands of hop nodes that don't need deep reactivity.
+const mapData = shallowRef<NetworkMapData | null>(props.initialData || null);
 const selectedNode = ref<NetworkMapNode | null>(null);
 const isPulsing = ref(false);
 const isLive = ref(false);
@@ -351,6 +416,46 @@ const panelMinimized = ref(false);
 const expandedDest = ref<string | null>(null);
 const isFullscreen = ref(false);
 const destinationSearch = ref('');
+const mapSearch = ref('');
+const searchIndex = ref(0);
+const showSuggestions = ref(true);
+const searchInputRef = ref<HTMLInputElement | null>(null);
+const issuesOnly = ref(false);
+
+const legendItems = computed(() => legendFor(colorMode.value));
+
+const issueNodeCount = computed(() =>
+  (mapData.value?.nodes ?? []).filter(n => n.status === 'degraded' || n.status === 'critical').length
+);
+const hasIssues = computed(() => issueNodeCount.value > 0);
+
+// Same matching as the visualization: name, hostname or IP, agents first.
+const searchMatches = computed(() => {
+  const q = mapSearch.value.trim().toLowerCase();
+  if (!q) return [];
+  const rank = { agent: 0, destination: 1, hop: 2 } as const;
+  return (mapData.value?.nodes ?? [])
+    .filter(n => [n.label, n.hostname, n.ip].some(v => v && v.toLowerCase().includes(q)))
+    .sort((a, b) => rank[a.type] - rank[b.type]);
+});
+watch(mapSearch, () => { searchIndex.value = 0; showSuggestions.value = true; });
+
+const focusMatch = (i: number) => {
+  const node = searchMatches.value[i];
+  if (!node || !visualization) return;
+  searchIndex.value = i;
+  showSuggestions.value = false;
+  panelLocked.value = false;
+  visualization.focusNode(node.id);
+};
+const focusNextMatch = () => {
+  if (!searchMatches.value.length) return;
+  // First Enter focuses the highlighted suggestion; later ones cycle
+  const next = showSuggestions.value ? searchIndex.value : (searchIndex.value + 1) % searchMatches.value.length;
+  focusMatch(next);
+};
+
+watch(issuesOnly, on => visualization?.setIssuesOnly(on));
 
 let visualization: WorkspaceNetworkVisualization | null = null;
 
@@ -373,10 +478,8 @@ const fetchMapData = async () => {
     const response = await request.get<NetworkMapData>(
       `/workspaces/${props.workspaceId}/network-map?lookback=${selectedLookback.value}`
     );
+    // The mapData watcher (flush: 'post') renders once the DOM is updated
     mapData.value = response.data;
-    // Wait for Vue to update the DOM before creating visualization
-    await nextTick();
-    createVisualization();
   } catch (err) {
     console.error('[WorkspaceNetworkMap] Fetch error:', err);
   } finally {
@@ -389,13 +492,22 @@ const refreshData = () => {
   emit('refresh');
 };
 
+// Live updates can arrive in bursts (one per agent report); apply at most
+// one per second, always the latest.
+let pendingUpdate: NetworkMapData | null = null;
+let updateTimer: ReturnType<typeof setTimeout> | null = null;
 const handleNetworkMapUpdate = (data: NetworkMapData) => {
-  if (data.workspace_id === props.workspaceId) {
-    mapData.value = data;
+  if (data.workspace_id !== props.workspaceId) return;
+  pendingUpdate = data;
+  if (updateTimer) return;
+  updateTimer = setTimeout(() => {
+    updateTimer = null;
+    if (!pendingUpdate) return;
+    mapData.value = pendingUpdate;
+    pendingUpdate = null;
     isPulsing.value = true;
     setTimeout(() => { isPulsing.value = false; }, 500);
-    createVisualization();
-  }
+  }, 1000);
 };
 
 const resetView = () => {
@@ -445,6 +557,9 @@ const updateLayout = () => {
 const createVisualization = () => {
   if (!containerRef.value || !mapData.value || mapData.value.nodes.length === 0) return;
 
+  // Carry node positions and the zoom/pan transform over to the new
+  // visualization so a data refresh doesn't reset the user's view.
+  const snapshot = visualization?.snapshot();
   if (visualization) {
     visualization.destroy();
   }
@@ -464,8 +579,33 @@ const createVisualization = () => {
       if (visualization) {
         visualization.highlightPath(node.id);
       }
-    }
+    },
+    snapshot
   );
+  renderedColorMode = colorMode.value;
+  if (issuesOnly.value) visualization.setIssuesOnly(true);
+  if (selectedNode.value) visualization.highlightPath(selectedNode.value.id);
+};
+
+let renderedColorMode: string | null = null;
+
+// Re-render when data or colour mode change. When only metric values
+// changed (same nodes, edges and statuses), patch the data in place
+// instead of tearing down and re-running the force layout.
+const renderMap = () => {
+  const data = mapData.value;
+  if (
+    visualization && data &&
+    visualization.isMountedIn(containerRef.value) &&
+    visualization.canUpdateInPlace(data)
+  ) {
+    visualization.updateInPlace(data);
+    // Metric colours may have moved even when structure didn't
+    visualization.setColorMode(colorMode.value);
+    renderedColorMode = colorMode.value;
+    return;
+  }
+  createVisualization();
 };
 
 const getLatencyClass = (latency: number) => {
@@ -490,17 +630,11 @@ const getStatusIcon = (status: string) => {
 };
 
 const highlightDestination = (target: string) => {
-  // Find the destination node and select it
-  const destNode = mapData.value?.nodes.find(n => n.id === target || n.ip === target);
-  if (destNode) {
-    selectedNode.value = destNode;
-    emit('node-select', destNode);
-    
-    // Highlight the path in the visualization
-    if (visualization) {
-      visualization.highlightPath(target);
-    }
-  }
+  const destNode = mapData.value?.nodes.find(n => n.id === target || n.ip === target || n.label === target || n.hostname === target);
+  if (!destNode || !visualization) return;
+  panelLocked.value = false;
+  visualization.focusNode(destNode.id);
+  containerRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 };
 
 // Debounce function for resize
@@ -515,6 +649,8 @@ const handleResize = () => {
 };
 
 onMounted(async () => {
+  // Draw any initial data straight away instead of waiting on the fetch
+  if (mapData.value) renderMap();
   await fetchMapData();
   
   // Add resize listener for responsive visualization
@@ -543,6 +679,11 @@ const handleKeydown = (e: KeyboardEvent) => {
   // Ignore if user is typing in an input
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   
+  if (e.key === '/' && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    searchInputRef.value?.focus();
+    return;
+  }
   switch (e.key.toLowerCase()) {
     case 'r':
       if (!e.ctrlKey && !e.metaKey) {
@@ -574,12 +715,14 @@ onUnmounted(() => {
   window.removeEventListener('resize', handleResize);
   window.removeEventListener('keydown', handleKeydown);
   if (resizeTimeout) clearTimeout(resizeTimeout);
+  if (updateTimer) clearTimeout(updateTimer);
   visualization?.destroy();
 });
 
-watch([colorMode, () => mapData.value], () => {
-  createVisualization();
-}, { deep: true });
+// flush: 'post' so the container exists before rendering; one render per
+// change (previously each update rendered twice: once explicitly and once
+// from a deep watcher).
+watch([colorMode, mapData], renderMap, { flush: 'post' });
 
 watch(connected, (val) => {
   isLive.value = val;
@@ -731,6 +874,66 @@ defineExpose({
   refresh: fetchMapData
 });
 
+// ---- Map colour scales -----------------------------------------------------
+// Five-step grades shared by nodes, links and the HTML legend. Thresholds
+// are for round-trip latency (ms) and packet loss (%); loss bands are tight
+// because a few percent loss is already audible on voice.
+const GRADE_COLORS = ['#22c55e', '#84cc16', '#eab308', '#f97316', '#ef4444'];
+const LATENCY_STEPS = [30, 80, 150, 250];
+const LOSS_STEPS = [0.5, 2, 5, 10];
+const UNKNOWN_COLOR = '#94a3b8';
+const STATUS_FALLBACK: Record<string, string> = {
+  healthy: '#22c55e', degraded: '#f59e0b', critical: '#ef4444', unknown: UNKNOWN_COLOR,
+};
+
+function gradeIndex(value: number | undefined, steps: number[]): number {
+  const v = value || 0;
+  const i = steps.findIndex(s => v < s);
+  return i === -1 ? steps.length : i;
+}
+function latencyColor(ms: number | undefined) { return GRADE_COLORS[gradeIndex(ms, LATENCY_STEPS)]!; }
+function lossColor(pct: number | undefined) { return GRADE_COLORS[gradeIndex(pct, LOSS_STEPS)]!; }
+/** Theme status tokens (same colours as the matrix / globe), with fallbacks. */
+function statusColor(status: string | undefined): string {
+  const key = status && status in STATUS_FALLBACK ? status : 'unknown';
+  return themeStatusColor(key as LinkStatus) || STATUS_FALLBACK[key]!;
+}
+
+function fmtBand(lo: number | null, hi: number | null, unit: string) {
+  if (lo === null) return `< ${hi}${unit}`;
+  if (hi === null) return `≥ ${lo}${unit}`;
+  return `${lo}–${hi}${unit}`;
+}
+/** Legend rows for the current colour mode (rendered as HTML by the component). */
+function legendFor(mode: 'combined' | 'latency' | 'packetLoss'): { color: string; label: string }[] {
+  if (mode === 'combined') {
+    return [
+      { color: statusColor('healthy'), label: 'Healthy' },
+      { color: statusColor('degraded'), label: 'Degraded' },
+      { color: statusColor('critical'), label: 'Critical' },
+      { color: statusColor('unknown'), label: 'No data' },
+    ];
+  }
+  const steps = mode === 'latency' ? LATENCY_STEPS : LOSS_STEPS;
+  const unit = mode === 'latency' ? 'ms' : '%';
+  return GRADE_COLORS.map((color, i) => ({
+    color,
+    label: fmtBand(i === 0 ? null : steps[i - 1]!, i === steps.length ? null : steps[i]!, unit),
+  }));
+}
+
+function truncate(text: string, max: number) {
+  return text.length > max ? text.slice(0, max - 1) + '…' : text;
+}
+function escapeHtml(text: string) {
+  return String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+}
+
+interface MapSnapshot {
+  positions: Map<string, { x: number; y: number }>;
+  transform: d3.ZoomTransform;
+}
+
 // D3 Visualization Class
 class WorkspaceNetworkVisualization {
   private container: HTMLElement;
@@ -746,13 +949,22 @@ class WorkspaceNetworkVisualization {
   private nodeRadius = 14;
   private margin = { top: 30, right: 20, bottom: 50, left: 20 };
   private onNodeClick?: (node: NetworkMapNode) => void;
+  private signature = '';
+  private linkSelection?: d3.Selection<SVGLineElement, D3Link, SVGGElement, unknown>;
+  private nodeSelection?: d3.Selection<SVGGElement, D3Node, SVGGElement, unknown>;
+  /** Nodes/edges on the highlighted paths; null = nothing highlighted */
+  private highlight: { nodes: Set<string>; edges: Set<string> } | null = null;
+  /** When set, only paths touching a degraded/critical node are shown */
+  private issuesOnly = false;
+  private zoomedIn = false;
 
   constructor(
     container: HTMLElement,
     data: NetworkMapData,
     private colorMode: 'combined' | 'latency' | 'packetLoss',
     private layoutMode: 'force' | 'hierarchical' | 'concentric',
-    onNodeClick?: (node: NetworkMapNode) => void
+    onNodeClick?: (node: NetworkMapNode) => void,
+    snapshot?: MapSnapshot
   ) {
     this.container = container;
     this.onNodeClick = onNodeClick;
@@ -761,8 +973,79 @@ class WorkspaceNetworkVisualization {
     this.height = 550 - this.margin.top - this.margin.bottom;
 
     this.processData(data);
+    this.signature = WorkspaceNetworkVisualization.renderSignature(data);
+    // Start force-layout nodes where they were last time so a refresh
+    // settles quickly instead of re-exploding from the centre.
+    if (snapshot) {
+      for (const n of this.nodes) {
+        const pos = snapshot.positions.get(n.id);
+        if (pos) { n.x = pos.x; n.y = pos.y; }
+      }
+    }
     this.initializeSVG();
     this.createVisualization();
+    if (snapshot) {
+      this.svg.call(this.zoom.transform as any, snapshot.transform);
+      if (this.layoutMode === 'force' && snapshot.positions.size > 0) {
+        this.simulation.alpha(0.15);
+      }
+    } else if (this.isFixedLayout) {
+      // First render: frame the whole graph
+      this.fitToScreen(0);
+    } else {
+      this.simulation.on('end.fit', () => {
+        this.simulation.on('end.fit', null);
+        this.fitToScreen();
+      });
+    }
+  }
+
+  /** Everything that affects what is drawn (not tooltip-only metrics). */
+  static renderSignature(data: NetworkMapData): string {
+    const nodes = data.nodes.map(n =>
+      `${n.id}|${n.type}|${n.status}|${n.is_online}|${n.shared_agents?.length ?? 0}|${n.label ?? ''}|${n.hostname ?? ''}|${n.ip ?? ''}`
+    );
+    const edges = data.edges.map(e => `${e.source}>${e.target}`);
+    return nodes.join(';') + '#' + edges.join(';');
+  }
+
+  /** False once the container element has been re-created by Vue. */
+  isMountedIn(el: HTMLElement | null): boolean {
+    return !!el && el === this.container && el.isConnected;
+  }
+
+  canUpdateInPlace(data: NetworkMapData): boolean {
+    return WorkspaceNetworkVisualization.renderSignature(data) === this.signature;
+  }
+
+  /** Swap in fresh metrics (read by tooltips / panels) without re-rendering. */
+  updateInPlace(data: NetworkMapData) {
+    const byId = new Map(data.nodes.map(n => [n.id, n]));
+    for (const n of this.nodes) {
+      const next = byId.get(n.id);
+      if (!next) continue;
+      const { x, y, vx, vy, fx, fy } = n;
+      Object.assign(n, next, { x, y, vx, vy, fx, fy });
+    }
+    const edgeKey = (s: unknown, t: unknown) =>
+      `${typeof s === 'string' ? s : (s as D3Node).id}>${typeof t === 'string' ? t : (t as D3Node).id}`;
+    const edgeByKey = new Map(data.edges.map(e => [edgeKey(e.source, e.target), e]));
+    for (const l of this.links) {
+      const next = edgeByKey.get(edgeKey(l.source, l.target));
+      if (!next) continue;
+      const { source, target } = l;
+      Object.assign(l, next, { source, target });
+    }
+  }
+
+  /** Current node positions and zoom transform, for carrying across rebuilds. */
+  snapshot(): MapSnapshot {
+    const positions = new Map<string, { x: number; y: number }>();
+    for (const n of this.nodes) {
+      if (n.x !== undefined && n.y !== undefined) positions.set(n.id, { x: n.x, y: n.y });
+    }
+    const svgNode = this.svg?.node();
+    return { positions, transform: svgNode ? d3.zoomTransform(svgNode) : d3.zoomIdentity };
   }
 
   private processData(data: NetworkMapData) {
@@ -831,20 +1114,26 @@ class WorkspaceNetworkVisualization {
       .scaleExtent([0.3, 4])
       .on('zoom', (event) => {
         this.g.attr('transform', event.transform);
+        // Semantic zoom: hop labels appear once there's room for them
+        const zoomedIn = event.transform.k >= 1.6;
+        if (zoomedIn !== this.zoomedIn) {
+          this.zoomedIn = zoomedIn;
+          this.reapplyEmphasis();
+        }
       });
 
     this.svg.call(this.zoom);
   }
 
   private createVisualization() {
-    // Create simulation with tighter parameters
     this.simulation = d3.forceSimulation<D3Node>(this.nodes)
       .force('link', d3.forceLink<D3Node, D3Link>(this.links)
         .id(d => d.id)
         .distance(50))
       .force('charge', d3.forceManyBody().strength(-120))
       .force('collision', d3.forceCollide(this.nodeRadius + 4))
-      .force('center', d3.forceCenter(this.width / 2, this.height / 2));
+      .force('center', d3.forceCenter(this.width / 2, this.height / 2))
+      .stop();
 
     if (this.layoutMode === 'hierarchical') {
       this.applyHierarchicalLayout();
@@ -852,133 +1141,127 @@ class WorkspaceNetworkVisualization {
       this.applyConcentricLayout();
     }
 
-    // Links - teal color like reference
-    const linkSelection = this.g.append('g')
+    // Links: colour follows the selected metric, width the number of paths
+    this.linkSelection = this.g.append('g')
       .attr('class', 'links')
-      .selectAll('line')
+      .selectAll<SVGLineElement, D3Link>('line')
       .data(this.links)
       .enter()
       .append('line')
-      .attr('stroke', 'var(--bs-info)')
-      .attr('stroke-opacity', 0.35)
-      .attr('stroke-width', 1);
+      .attr('stroke-linecap', 'round');
+    this.styleLinks();
 
     // Nodes
     const nodeSelection = this.g.append('g')
       .attr('class', 'nodes')
-      .selectAll('g')
+      .selectAll<SVGGElement, D3Node>('g')
       .data(this.nodes)
       .enter()
       .append('g')
       .attr('class', 'node')
+      .attr('tabindex', 0)
+      .attr('role', 'button')
+      .attr('aria-label', d => `${d.type} ${d.hostname || d.label || d.ip || ''}`.trim())
       .call(this.createDragBehavior());
+    this.nodeSelection = nodeSelection;
 
-    // Render different shapes based on node type
+    // Shapes by node type. Every node gets a .shape element so recolouring
+    // (colour mode) can update it in place.
     nodeSelection.each((d, i, nodes) => {
       const nodeEl = nodes[i];
       if (!nodeEl) return;
       const node = d3.select(nodeEl);
-      
+
       if (d.type === 'agent') {
-        const color = this.getNodeColor(d);
         node.append('circle')
+          .attr('class', 'shape')
           .attr('r', 10)
-          .attr('fill', color)
           .attr('stroke', d.is_online ? '#1e40af' : '#374151')
-          .attr('stroke-width', 2)
-          .style('cursor', 'pointer');
+          .attr('stroke-width', 2);
+        node.append('text')
+          .attr('class', 'agent-label')
+          .attr('dy', 24)
+          .attr('text-anchor', 'middle')
+          .attr('fill', 'var(--bs-body-color)')
+          .style('font-size', '10px')
+          .style('font-weight', '600')
+          .style('pointer-events', 'none')
+          .text(d.label || 'Agent');
+        if (d.ip) {
+          node.append('text')
+            .attr('class', 'agent-ip')
+            .attr('dy', 36)
+            .attr('text-anchor', 'middle')
+            .attr('fill', 'var(--bs-secondary-color)')
+            .style('font-size', '8px')
+            .style('pointer-events', 'none')
+            .text(d.ip.length > 15 ? d.ip.slice(0, 15) + '…' : d.ip);
+        }
       } else if (d.type === 'destination') {
-        // Destination: Square/rect, colored by status
-        const color = d.status === 'critical' ? '#ef4444' :
-                      d.status === 'degraded' ? '#f59e0b' :
-                      d.status === 'unknown' || d.is_online === false ? '#9ca3af' : '#22c55e';
-        const strokeColor = d.status === 'critical' ? '#dc2626' :
-                            d.status === 'degraded' ? '#d97706' :
-                            d.status === 'unknown' || d.is_online === false ? '#6b7280' : '#15803d';
         node.append('rect')
+          .attr('class', 'shape')
           .attr('width', 14)
           .attr('height', 14)
           .attr('x', -7)
           .attr('y', -7)
           .attr('rx', 2)
-          .attr('fill', color)
-          .attr('stroke', strokeColor)
-          .attr('stroke-width', 2)
-          .style('cursor', 'pointer');
-        // Add label to the right
+          .attr('stroke-width', 2);
         node.append('text')
           .attr('x', 14)
           .attr('dy', 4)
           .attr('text-anchor', 'start')
-          .attr('fill', '#64748b')
+          .attr('fill', 'var(--bs-body-color)')
           .style('font-size', '11px')
           .style('pointer-events', 'none')
-          .text((d.hostname || d.label || d.ip || '').slice(0, 25));
-        // IP below label
+          .text(truncate(d.hostname || d.label || d.ip || '', 28));
         if (d.ip && d.hostname && d.hostname !== d.ip) {
           node.append('text')
             .attr('x', 14)
             .attr('dy', 16)
             .attr('text-anchor', 'start')
-            .attr('fill', '#94a3b8')
+            .attr('fill', 'var(--bs-secondary-color)')
             .style('font-size', '9px')
             .style('pointer-events', 'none')
             .text(d.ip);
         }
       } else {
-        // Hop: Small circle, colored by status/health
-        const color = d.status === 'critical' ? '#ef4444' : 
-                      d.status === 'degraded' ? '#f59e0b' : 
-                      d.status === 'unknown' ? '#94a3b8' : '#22c55e';
         const isShared = (d.shared_agents?.length || 0) > 1;
         node.append('circle')
+          .attr('class', 'shape')
           .attr('r', isShared ? 7 : 5)
-          .attr('fill', color)
-          .attr('stroke', isShared ? '#3b82f6' : color)
-          .attr('stroke-width', isShared ? 2 : 1)
-          .style('cursor', 'pointer');
-      }
-    });
-
-    // Agent labels - below the node
-    nodeSelection.filter(d => d.type === 'agent').each((d, i, nodes) => {
-      if (!d) return;
-      const nodeEl = nodes[i];
-      if (!nodeEl) return;
-      const agentGroup = d3.select(nodeEl);
-      
-      // Label (agent name)
-      agentGroup.append('text')
-        .attr('class', 'agent-label')
-        .attr('dy', 24)
-        .attr('text-anchor', 'middle')
-        .attr('fill', '#475569')
-        .style('font-size', '10px')
-        .style('font-weight', '500')
-        .style('pointer-events', 'none')
-        .text(d.label || 'Agent');
-      
-      // IP address below label (if available)
-      if (d.ip) {
-        agentGroup.append('text')
-          .attr('class', 'agent-ip')
-          .attr('dy', 36)
+          .attr('stroke-width', isShared ? 2 : 1);
+        // Hop label: hidden until zoomed in (or the hop is highlighted)
+        // Alternate above/below by hop number so neighbouring labels in a
+        // chain don't run into each other
+        node.append('text')
+          .attr('class', 'hop-label')
+          .attr('dy', (d.hop_number || 0) % 2 ? -10 : 18)
           .attr('text-anchor', 'middle')
-          .attr('fill', '#94a3b8')
-          .style('font-size', '8px')
+          .attr('fill', 'var(--bs-secondary-color)')
+          .style('font-size', '9px')
           .style('pointer-events', 'none')
-          .text(d.ip.length > 15 ? d.ip.slice(0, 15) + '...' : d.ip);
+          .style('display', 'none')
+          .text(truncate(d.hostname || d.ip || (d.hop_number ? `hop ${d.hop_number}` : '?'), 20));
       }
     });
+    this.styleNodes();
 
     // Interactions
     nodeSelection
+      .style('cursor', 'pointer')
       .on('mouseenter', (event, d) => this.showTooltip(event, d))
       .on('mousemove', (event) => this.moveTooltip(event))
       .on('mouseleave', () => this.hideTooltip())
       .on('click', (event, d) => {
         event.stopPropagation();
         if (this.onNodeClick) this.onNodeClick(d as NetworkMapNode);
+      })
+      .on('keydown', (event: KeyboardEvent, d) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          event.stopPropagation();
+          if (this.onNodeClick) this.onNodeClick(d as NetworkMapNode);
+        }
       })
       .on('dblclick', (event, d) => {
         event.stopPropagation();
@@ -990,20 +1273,58 @@ class WorkspaceNetworkVisualization {
       this.onNodeClick?.(null as any);
     });
 
-    // Tick
-    this.simulation.on('tick', () => {
-      linkSelection
-        .attr('x1', d => (d.source as D3Node).x!)
-        .attr('y1', d => (d.source as D3Node).y!)
-        .attr('x2', d => (d.target as D3Node).x!)
-        .attr('y2', d => (d.target as D3Node).y!);
+    // Force layout is the only one that needs the simulation; the
+    // hierarchical and concentric layouts pin every node, so running the
+    // simulation there just rewrote every element ~300 times for nothing.
+    this.simulation.on('tick', () => this.renderPositions());
+    if (this.layoutMode === 'force') {
+      this.simulation.alpha(1).restart();
+    } else {
+      this.renderPositions();
+    }
+  }
 
-      nodeSelection
-        .attr('transform', d => `translate(${d.x},${d.y})`);
-    });
+  /** Write current node/link positions to the DOM. */
+  private renderPositions() {
+    this.linkSelection
+      ?.attr('x1', d => (d.source as D3Node).x ?? 0)
+      .attr('y1', d => (d.source as D3Node).y ?? 0)
+      .attr('x2', d => (d.target as D3Node).x ?? 0)
+      .attr('y2', d => (d.target as D3Node).y ?? 0);
+    this.nodeSelection?.attr('transform', d => `translate(${d.x ?? 0},${d.y ?? 0})`);
+  }
 
-    // Legend
-    this.createLegend();
+  private get isFixedLayout() {
+    return this.layoutMode !== 'force';
+  }
+
+  private baseLinkWidth(d: D3Link) {
+    return Math.min(6, 1 + Math.sqrt(d.path_count || 1));
+  }
+
+  private styleLinks() {
+    this.linkSelection
+      ?.attr('stroke', d => this.getEdgeColor(d))
+      .attr('stroke-opacity', 0.55)
+      .attr('stroke-width', d => this.baseLinkWidth(d));
+  }
+
+  private styleNodes() {
+    this.nodeSelection?.select<SVGElement>('.shape')
+      .attr('fill', d => this.getNodeColor(d))
+      .attr('stroke', d => {
+        if (d.type === 'agent') return d.is_online ? '#1e40af' : '#374151';
+        if (d.type === 'hop') return (d.shared_agents?.length || 0) > 1 ? '#3b82f6' : this.getNodeColor(d);
+        return d3.color(this.getNodeColor(d))?.darker(0.6).formatHex() ?? '#374151';
+      });
+  }
+
+  /** Recolour for a new colour mode without rebuilding. */
+  public setColorMode(mode: 'combined' | 'latency' | 'packetLoss') {
+    this.colorMode = mode;
+    this.styleNodes();
+    this.styleLinks();
+    this.reapplyEmphasis();
   }
 
   private applyHierarchicalLayout() {
@@ -1059,25 +1380,47 @@ class WorkspaceNetworkVisualization {
       nodesByLayer.get(depth)!.push(node);
     });
 
-    // Position all nodes with fixed positions (rigid layout)
+    // Order each layer by the average position of its neighbours in the
+    // previous layer (one barycentre pass) to cut down on crossing lines.
+    const orderIndex = new Map<string, number>();
+    const depths = Array.from(nodesByLayer.keys()).sort((a, b) => a - b);
+    for (const depth of depths) {
+      const layer = nodesByLayer.get(depth)!;
+      if (depth === depths[0]) {
+        layer.sort((a, b) => (a.label || '').localeCompare(b.label || ''));
+      } else {
+        const bary = new Map<string, number>();
+        for (const n of layer) {
+          const ns = Array.from(adjacency.get(n.id) || []).map(id => orderIndex.get(id)).filter((v): v is number => v !== undefined);
+          bary.set(n.id, ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : Number.MAX_SAFE_INTEGER);
+        }
+        layer.sort((a, b) => bary.get(a.id)! - bary.get(b.id)!);
+      }
+      layer.forEach((n, i) => orderIndex.set(n.id, i / Math.max(1, layer.length - 1)));
+    }
+
+    // Position all nodes with fixed positions (rigid layout). Layers with
+    // many hops get at least MIN_ROW px per node and overflow vertically;
+    // fit-to-screen / zoom handle the rest instead of stacking nodes.
+    const MIN_ROW = 26;
     nodesByLayer.forEach((layerNodes, depth) => {
       const xPos = 50 + layerWidth * depth;
-      const ySpacing = this.height / (layerNodes.length + 1);
+      const ySpacing = Math.max(MIN_ROW, this.height / (layerNodes.length + 1));
+      const yOffset = (this.height - ySpacing * (layerNodes.length + 1)) / 2;
       
       layerNodes.forEach((node, i) => {
         node.fx = xPos;
-        node.fy = ySpacing * (i + 1);
-        node.x = xPos;
-        node.y = ySpacing * (i + 1);
+        node.fy = yOffset + ySpacing * (i + 1);
+        node.x = node.fx;
+        node.y = node.fy;
       });
     });
 
-    // Destinations get extra right margin for labels
-    destNodes.forEach((node, i) => {
+    // Destinations get extra right margin for labels. x must follow fx:
+    // fixed layouts render positions directly (no simulation tick).
+    destNodes.forEach(node => {
       node.fx = this.width - 120;
-      if (!nodesByLayer.get(maxDepth)?.includes(node)) {
-        node.fy = (this.height / (destNodes.length + 1)) * (i + 1);
-      }
+      node.x = node.fx;
     });
 
     // Minimal simulation forces - nodes are fixed, just need links to render
@@ -1198,16 +1541,22 @@ class WorkspaceNetworkVisualization {
   private createDragBehavior() {
     return d3.drag<SVGGElement, D3Node>()
       .on('start', (event, d) => {
-        if (!event.active) this.simulation.alphaTarget(0.3).restart();
+        if (!this.isFixedLayout && !event.active) this.simulation.alphaTarget(0.3).restart();
         d.fx = d.x;
         d.fy = d.y;
       })
       .on('drag', (event, d) => {
         d.fx = event.x;
         d.fy = event.y;
+        if (this.isFixedLayout) {
+          // Pinned layouts: move the node directly, no simulation needed
+          d.x = event.x;
+          d.y = event.y;
+          this.renderPositions();
+        }
       })
       .on('end', (event, d) => {
-        if (!event.active) this.simulation.alphaTarget(0);
+        if (!this.isFixedLayout && !event.active) this.simulation.alphaTarget(0);
         if (this.layoutMode === 'force') {
           d.fx = null;
           d.fy = null;
@@ -1230,35 +1579,32 @@ class WorkspaceNetworkVisualization {
     if (node.type === 'agent') {
       return node.is_online ? '#3b82f6' : '#9ca3af';
     }
-    if (node.type === 'destination') {
-      return node.status === 'critical' ? '#ef4444' :
-             node.status === 'degraded' ? '#f59e0b' :
-             node.status === 'unknown' || node.is_online === false ? '#9ca3af' : '#22c55e';
-    }
-
-    const colors = ['#22c55e', '#84cc16', '#eab308', '#f97316', '#ef4444'];
-    let index = 0;
-
+    if (node.type === 'destination' && node.is_online === false) return '#9ca3af';
+    // Combined uses the backend's health status; the metric modes grade the
+    // node's own latency / loss so the selector actually changes the map.
     switch (this.colorMode) {
-      case 'packetLoss':
-        index = Math.min(Math.floor((node.packet_loss || 0) / 20), 4);
-        break;
       case 'latency':
-        index = Math.min(Math.floor((node.avg_latency || 0) / 40), 4);
-        break;
+        return node.ip || node.type === 'destination' ? latencyColor(node.avg_latency) : UNKNOWN_COLOR;
+      case 'packetLoss':
+        return node.ip || node.type === 'destination' ? lossColor(node.packet_loss) : UNKNOWN_COLOR;
       default:
-        const plIdx = Math.min(Math.floor((node.packet_loss || 0) / 20), 4);
-        const latIdx = Math.min(Math.floor((node.avg_latency || 0) / 40), 4);
-        index = Math.round((plIdx + latIdx) / 2);
+        return statusColor(node.status);
     }
-
-    return colors[index];
   }
 
   private getEdgeColor(edge: D3Link): string {
-    const colors = ['#22c55e', '#84cc16', '#eab308', '#f97316', '#ef4444'];
-    const latIdx = Math.min(Math.floor((edge.avg_latency || 0) / 40), 4);
-    return colors[latIdx];
+    switch (this.colorMode) {
+      case 'latency':
+        return latencyColor(edge.avg_latency);
+      case 'packetLoss':
+        return lossColor(edge.packet_loss);
+      default: {
+        // Combined: the worse of the two grades
+        const li = gradeIndex(edge.avg_latency, LATENCY_STEPS);
+        const pi = gradeIndex(edge.packet_loss, LOSS_STEPS);
+        return GRADE_COLORS[Math.max(li, pi)]!;
+      }
+    }
   }
 
   private showTooltip(event: MouseEvent, d: D3Node) {
@@ -1268,11 +1614,14 @@ class WorkspaceNetworkVisualization {
       destination: '🎯 Destination',
     };
 
+    // Hostnames come from reverse DNS, which a remote network controls:
+    // escape everything interpolated into the tooltip HTML.
     const html = `
       <strong>${typeLabels[d.type || 'hop']}</strong><br/>
-      ${d.label ? `<span style="color:var(--bs-secondary-color)">Label:</span> ${d.label}<br/>` : ''}
-      ${d.ip ? `<span style="color:var(--bs-secondary-color)">IP:</span> ${d.ip}<br/>` : ''}
-      ${d.hostname ? `<span style="color:var(--bs-secondary-color)">Host:</span> ${d.hostname}<br/>` : ''}
+      ${d.label ? `<span style="color:var(--bs-secondary-color)">Label:</span> ${escapeHtml(d.label)}<br/>` : ''}
+      ${d.ip ? `<span style="color:var(--bs-secondary-color)">IP:</span> ${escapeHtml(d.ip)}<br/>` : ''}
+      ${d.hostname ? `<span style="color:var(--bs-secondary-color)">Host:</span> ${escapeHtml(d.hostname)}<br/>` : ''}
+      ${d.status ? `<span style="color:var(--bs-secondary-color)">Status:</span> ${escapeHtml(d.status)}<br/>` : ''}
       ${d.hop_number ? `<span style="color:var(--bs-secondary-color)">Hop:</span> #${d.hop_number}<br/>` : ''}
       <span style="color:var(--bs-secondary-color)">Latency:</span> ${(d.avg_latency || 0).toFixed(2)} ms<br/>
       <span style="color:var(--bs-secondary-color)">Packet Loss:</span> ${(d.packet_loss || 0).toFixed(1)}%<br/>
@@ -1294,106 +1643,37 @@ class WorkspaceNetworkVisualization {
     this.tooltip.style('visibility', 'hidden');
   }
 
-  private createLegend() {
-    const healthColors = ['#22c55e', '#84cc16', '#eab308', '#f97316', '#ef4444'];
-
-    let legendData: Array<{ color: string; label: string; shape: 'circle' | 'rect'; stroke?: string }> = [];
-
-    // Node type legend (always shown)
-    legendData.push(
-      { color: '#3b82f6', label: 'Agent (Online)', shape: 'circle' },
-      { color: '#9ca3af', label: 'Agent (Offline)', shape: 'circle' },
-      { color: '#22c55e', label: 'Dest (Healthy)', shape: 'rect' },
-      { color: '#f59e0b', label: 'Dest (Degraded)', shape: 'rect' },
-      { color: '#ef4444', label: 'Dest (Critical)', shape: 'rect' },
-      { color: '#9ca3af', label: 'Dest (Offline)', shape: 'rect' },
-      { color: '#94a3b8', label: 'Hop (Shared)', shape: 'circle', stroke: '#3b82f6' }
-    );
-
-    // Health scale legend (changes based on color mode)
-    if (this.colorMode === 'latency') {
-      legendData.push(
-        { color: healthColors[0], label: '< 40ms', shape: 'rect' },
-        { color: healthColors[1], label: '40-80ms', shape: 'rect' },
-        { color: healthColors[2], label: '80-120ms', shape: 'rect' },
-        { color: healthColors[3], label: '120-160ms', shape: 'rect' },
-        { color: healthColors[4], label: '> 160ms', shape: 'rect' }
-      );
-    } else if (this.colorMode === 'packetLoss') {
-      legendData.push(
-        { color: healthColors[0], label: '< 20%', shape: 'rect' },
-        { color: healthColors[1], label: '20-40%', shape: 'rect' },
-        { color: healthColors[2], label: '40-60%', shape: 'rect' },
-        { color: healthColors[3], label: '60-80%', shape: 'rect' },
-        { color: healthColors[4], label: '> 80%', shape: 'rect' }
-      );
-    } else {
-      legendData.push(
-        { color: healthColors[0], label: 'Excellent', shape: 'rect' },
-        { color: healthColors[1], label: 'Good', shape: 'rect' },
-        { color: healthColors[2], label: 'Fair', shape: 'rect' },
-        { color: healthColors[3], label: 'Poor', shape: 'rect' },
-        { color: healthColors[4], label: 'Critical', shape: 'rect' }
-      );
-    }
-
-    // Remove old legend if exists
-    this.svg.select('.legend').remove();
-
-    const legend = this.svg.append('g')
-      .attr('class', 'legend')
-      .attr('transform', `translate(${this.margin.left},${this.height + this.margin.top + 25})`);
-
-    const itemWidth = 88;
-    const items = legend.selectAll('.legend-item')
-      .data(legendData)
-      .enter()
-      .append('g')
-      .attr('transform', (_, i) => `translate(${i * itemWidth},0)`);
-
-    items.each(function(d) {
-      const sel = d3.select(this);
-      if (d.shape === 'circle') {
-        sel.append('circle')
-          .attr('r', 7)
-          .attr('cx', 7)
-          .attr('cy', 7)
-          .attr('fill', d.color)
-          .attr('stroke', d.stroke || 'none')
-          .attr('stroke-width', d.stroke ? 2 : 0);
-      } else {
-        sel.append('rect')
-          .attr('width', 14)
-          .attr('height', 14)
-          .attr('rx', 2)
-          .attr('fill', d.color);
-      }
-    });
-
-    items.append('text')
-      .attr('x', 18)
-      .attr('y', 11)
-      .style('font-size', '10px')
-      .style('fill', 'var(--bs-secondary-color)')
-      .text(d => d.label);
-  }
-
   public setLayout(mode: 'force' | 'hierarchical' | 'concentric') {
     this.layoutMode = mode;
-    if (mode === 'hierarchical') {
-      this.applyHierarchicalLayout();
-    } else if (mode === 'concentric') {
-      this.applyConcentricLayout();
-    } else {
+    if (mode === 'force') {
       this.nodes.forEach(node => {
-        if (node.type !== 'agent' && node.type !== 'destination') {
-          node.fx = null;
-          node.fy = null;
-        }
+        node.fx = null;
+        node.fy = null;
       });
-      this.simulation.force('center', d3.forceCenter(this.width / 2, this.height / 2));
+      this.simulation
+        .force('link', d3.forceLink<D3Node, D3Link>(this.links).id(d => d.id).distance(50))
+        .force('charge', d3.forceManyBody().strength(-120))
+        .force('collision', d3.forceCollide(this.nodeRadius + 4))
+        .force('center', d3.forceCenter(this.width / 2, this.height / 2));
+      this.simulation.on('end.fit', () => {
+        this.simulation.on('end.fit', null);
+        this.fitToScreen();
+      });
+      this.simulation.alpha(1).restart();
+      return;
     }
-    this.simulation.alpha(1).restart();
+    this.simulation.stop();
+    if (mode === 'hierarchical') this.applyHierarchicalLayout();
+    else this.applyConcentricLayout();
+    // Animate nodes to their new pinned positions
+    this.linkSelection?.transition().duration(450)
+      .attr('x1', d => (d.source as D3Node).x ?? 0)
+      .attr('y1', d => (d.source as D3Node).y ?? 0)
+      .attr('x2', d => (d.target as D3Node).x ?? 0)
+      .attr('y2', d => (d.target as D3Node).y ?? 0);
+    this.nodeSelection?.transition().duration(450)
+      .attr('transform', d => `translate(${d.x ?? 0},${d.y ?? 0})`);
+    this.fitToScreen();
   }
 
   public resetZoom() {
@@ -1414,42 +1694,57 @@ class WorkspaceNetworkVisualization {
       .call(this.zoom.scaleBy, 0.7);
   }
 
-  public fitToScreen() {
+  public fitToScreen(duration = 750) {
     if (this.nodes.length === 0) return;
-    
-    const padding = 40;
-    const nodes = this.nodes.filter(n => n.x !== undefined && n.y !== undefined);
-    if (nodes.length === 0) return;
-    
+
+    // Frame what is actually drawn (labels included), not just node
+    // centres — centre-based bounds clipped agent and destination labels.
+    const padding = 24;
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    nodes.forEach(n => {
-      minX = Math.min(minX, n.x!);
-      maxX = Math.max(maxX, n.x!);
-      minY = Math.min(minY, n.y!);
-      maxY = Math.max(maxY, n.y!);
-    });
-    
+    const content = this.g.select<SVGGElement>('.nodes').node();
+    const linksEl = this.g.select<SVGGElement>('.links').node();
+    try {
+      for (const el of [content, linksEl]) {
+        if (!el) continue;
+        const bb = el.getBBox();
+        if (!bb.width && !bb.height) continue;
+        minX = Math.min(minX, bb.x); maxX = Math.max(maxX, bb.x + bb.width);
+        minY = Math.min(minY, bb.y); maxY = Math.max(maxY, bb.y + bb.height);
+      }
+    } catch {
+      // getBBox throws when not rendered (e.g. hidden tab); fall back below
+    }
+    if (!isFinite(minX)) {
+      const placed = this.nodes.filter(n => n.x !== undefined && n.y !== undefined);
+      if (placed.length === 0) return;
+      for (const n of placed) {
+        minX = Math.min(minX, n.x!); maxX = Math.max(maxX, n.x!);
+        minY = Math.min(minY, n.y!); maxY = Math.max(maxY, n.y!);
+      }
+    }
+
     const graphWidth = maxX - minX + padding * 2;
     const graphHeight = maxY - minY + padding * 2;
     const viewWidth = this.width + this.margin.left + this.margin.right;
     const viewHeight = this.height + this.margin.top + this.margin.bottom;
-    
-    const scaleX = viewWidth / graphWidth;
-    const scaleY = viewHeight / graphHeight;
-    const scale = Math.min(scaleX, scaleY, 2);
-    
-    const centerX = (minX + maxX) / 2 + this.margin.left;
-    const centerY = (minY + maxY) / 2 + this.margin.top;
-    
+
+    // Keep clear of the search/filter overlay along the top edge
+    const topInset = 48;
+    const usableHeight = viewHeight - topInset;
+    const scale = Math.min(viewWidth / graphWidth, usableHeight / graphHeight, 2);
+    // The zoom transform applies to this.g, whose own content coordinates
+    // are what getBBox reports.
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
     const tx = viewWidth / 2 - scale * centerX;
-    const ty = viewHeight / 2 - scale * centerY;
-    
-    this.svg.transition()
-      .duration(750)
-      .call(
-        this.zoom.transform,
-        d3.zoomIdentity.translate(tx, ty).scale(scale)
-      );
+    const ty = topInset + usableHeight / 2 - scale * centerY;
+
+    const t = d3.zoomIdentity.translate(tx, ty).scale(scale);
+    if (duration > 0) {
+      this.svg.transition().duration(duration).call(this.zoom.transform, t);
+    } else {
+      this.svg.call(this.zoom.transform as any, t);
+    }
   }
 
   public centerOnNode(node: D3Node) {
@@ -1458,14 +1753,16 @@ class WorkspaceNetworkVisualization {
     const viewWidth = this.width + this.margin.left + this.margin.right;
     const viewHeight = this.height + this.margin.top + this.margin.bottom;
     
-    const tx = viewWidth / 2 - node.x * 1;
-    const ty = viewHeight / 2 - node.y * 1;
-    
+    // Keep the user's zoom if they're already zoomed in further
+    const scale = Math.max(1.5, d3.zoomTransform(this.svg.node()!).k);
+    const tx = viewWidth / 2 - node.x * scale;
+    const ty = viewHeight / 2 - node.y * scale;
+
     this.svg.transition()
       .duration(500)
       .call(
         this.zoom.transform,
-        d3.zoomIdentity.translate(tx, ty).scale(1.5)
+        d3.zoomIdentity.translate(tx, ty).scale(scale)
       );
   }
 
@@ -1545,11 +1842,13 @@ class WorkspaceNetworkVisualization {
     // Re-apply layout if hierarchical or concentric
     if (this.layoutMode === 'hierarchical') {
       this.applyHierarchicalLayout();
+      this.renderPositions();
     } else if (this.layoutMode === 'concentric') {
       this.applyConcentricLayout();
+      this.renderPositions();
+    } else {
+      this.simulation.alpha(0.3).restart();
     }
-    
-    this.simulation.alpha(0.3).restart();
   }
 
   public highlightPath(targetId: string) {
@@ -1625,12 +1924,8 @@ class WorkspaceNetworkVisualization {
         }
       });
       
-      this.g.selectAll('.nodes g')
-        .style('opacity', (d: any) => connectedNodeIds.has(d.id) ? 1 : 0.2);
-      
-      this.g.selectAll('.links line')
-        .style('opacity', (d: any) => connectedEdgeIds.has(d.id) ? 1 : 0.1)
-        .style('stroke-width', (d: any) => connectedEdgeIds.has(d.id) ? 4 : 2);
+      this.highlight = { nodes: connectedNodeIds, edges: connectedEdgeIds };
+      this.reapplyEmphasis();
       return;
     }
     
@@ -1659,20 +1954,75 @@ class WorkspaceNetworkVisualization {
       }
     });
 
-    // Dim non-connected elements
-    this.g.selectAll('.nodes g')
-      .style('opacity', (d: any) => connectedNodeIds.has(d.id) ? 1 : 0.2);
-    
-    this.g.selectAll('.links line')
-      .style('opacity', (d: any) => connectedEdgeIds.has(d.id) ? 1 : 0.1)
-      .style('stroke-width', (d: any) => connectedEdgeIds.has(d.id) ? 4 : 2);
+    this.highlight = { nodes: connectedNodeIds, edges: connectedEdgeIds };
+    this.reapplyEmphasis();
   }
 
   public clearHighlight() {
-    this.g.selectAll('.nodes g').style('opacity', 1);
-    this.g.selectAll('.links line')
-      .style('opacity', 0.7)
-      .style('stroke-width', (d: any) => Math.max(2, Math.sqrt(d.path_count || 1) * 1.5));
+    this.highlight = null;
+    this.reapplyEmphasis();
+  }
+
+  /**
+   * Apply highlight, issues-only filter and semantic-zoom labels together,
+   * so each feature doesn't undo the others' styling.
+   */
+  private reapplyEmphasis() {
+    const hl = this.highlight;
+    const visible = this.issuesOnly ? this.issueSubgraph() : null;
+    this.nodeSelection
+      ?.style('display', d => (visible && !visible.nodes.has(d.id) ? 'none' : null))
+      .style('opacity', d => (hl && !hl.nodes.has(d.id) ? 0.15 : 1));
+    this.nodeSelection?.select<SVGTextElement>('.hop-label')
+      .style('display', d => (this.zoomedIn || (hl && hl.nodes.has(d.id)) ? null : 'none'));
+    this.linkSelection
+      ?.style('display', d => (visible && !visible.edges.has(d.id) ? 'none' : null))
+      .attr('stroke-opacity', d => (hl ? (hl.edges.has(d.id) ? 0.95 : 0.08) : 0.55))
+      .attr('stroke-width', d => (hl && hl.edges.has(d.id) ? this.baseLinkWidth(d) + 2 : this.baseLinkWidth(d)));
+  }
+
+  /** Nodes and edges on any path that passes through a degraded/critical node. */
+  private issueSubgraph(): { nodes: Set<string>; edges: Set<string> } {
+    const issuePaths = new Set<string>();
+    const nodes = new Set<string>();
+    for (const n of this.nodes) {
+      if (n.status === 'degraded' || n.status === 'critical') {
+        nodes.add(n.id);
+        (n.path_ids || []).forEach(p => issuePaths.add(p));
+      }
+    }
+    const edges = new Set<string>();
+    for (const l of this.links) {
+      if ((l.path_ids || []).some(p => issuePaths.has(p))) {
+        edges.add(l.id);
+        nodes.add(typeof l.source === 'string' ? l.source : (l.source as D3Node).id);
+        nodes.add(typeof l.target === 'string' ? l.target : (l.target as D3Node).id);
+      }
+    }
+    return { nodes, edges };
+  }
+
+  public setIssuesOnly(on: boolean) {
+    this.issuesOnly = on;
+    this.reapplyEmphasis();
+  }
+
+  /** Nodes whose name, hostname or IP contains the query (case-insensitive). */
+  public findNodes(query: string): D3Node[] {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const rank = { agent: 0, destination: 1, hop: 2 } as const;
+    return this.nodes
+      .filter(n => [n.label, n.hostname, n.ip].some(v => v && v.toLowerCase().includes(q)))
+      .sort((a, b) => rank[a.type] - rank[b.type]);
+  }
+
+  /** Select, highlight and centre a node by id. */
+  public focusNode(id: string) {
+    const node = this.nodes.find(n => n.id === id);
+    if (!node) return;
+    this.onNodeClick?.(node as NetworkMapNode);
+    this.centerOnNode(node);
   }
 }
 
@@ -2138,6 +2488,197 @@ interface D3Link extends d3.SimulationLinkDatum<D3Node> {
 .map-content {
   display: flex;
   flex-direction: column;
+}
+
+/* Map stage: overlay controls sit on top of the SVG */
+.map-stage {
+  position: relative;
+}
+
+.map-overlay {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 5;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  pointer-events: none; /* let pan/zoom through the gaps */
+}
+.map-overlay > * { pointer-events: auto; }
+
+.map-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 280px;
+  padding: 6px 10px;
+  background: var(--map-control-bg);
+  border: 1px solid var(--map-control-border);
+  border-radius: 6px;
+  color: var(--map-control-text);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+.map-search input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  min-width: 0;
+}
+.map-search:focus-within {
+  border-color: var(--bs-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bs-primary) 20%, transparent);
+}
+.match-count {
+  font-size: 11px;
+  color: var(--bs-secondary-color);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.search-suggestions {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 6px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
+  max-height: 260px;
+  overflow-y: auto;
+}
+.search-suggestions li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.search-suggestions li:hover,
+.search-suggestions li.active {
+  background: var(--bs-tertiary-bg);
+}
+.sugg-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sugg-ip {
+  font-family: var(--bs-font-monospace);
+  font-size: 11px;
+  color: var(--bs-secondary-color);
+}
+
+.overlay-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  background: var(--map-control-bg);
+  color: var(--map-control-text);
+  border: 1px solid var(--map-control-border);
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+.overlay-toggle.active {
+  background: color-mix(in srgb, #f59e0b 18%, var(--map-control-bg));
+  border-color: #f59e0b;
+}
+.overlay-toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.issue-count {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: #f59e0b;
+  color: #111;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-hint {
+  position: absolute;
+  bottom: 8px;
+  right: 12px;
+  font-size: 11px;
+  color: var(--bs-secondary-color);
+  pointer-events: none;
+}
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--bs-border-color);
+  font-size: 12px;
+  color: var(--bs-secondary-color);
+}
+.legend-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.legend-title {
+  font-weight: 600;
+  color: var(--bs-body-color);
+}
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.lg-dot, .lg-square, .lg-swatch {
+  display: inline-block;
+  flex-shrink: 0;
+}
+.lg-dot { width: 12px; height: 12px; border-radius: 50%; }
+.lg-dot.small { width: 9px; height: 9px; background: #94a3b8; }
+.lg-dot.small.shared { border: 2px solid #3b82f6; width: 11px; height: 11px; }
+.lg-square { width: 11px; height: 11px; border-radius: 2px; }
+.lg-swatch { width: 18px; height: 8px; border-radius: 4px; }
+
+.locate-btn {
+  margin-left: 6px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--bs-secondary-color);
+  cursor: pointer;
+}
+.locate-btn:hover {
+  color: var(--bs-primary);
+  border-color: var(--bs-border-color);
+}
+
+/* Keyboard focus on map nodes (d3-created, so not scoped) */
+.network-map :deep(.node:focus-visible) {
+  outline: none;
+}
+.network-map :deep(.node:focus-visible .shape) {
+  stroke: var(--bs-primary);
+  stroke-width: 3px;
+}
+
+@media (max-width: 640px) {
+  .map-search { min-width: 0; width: 60vw; }
+  .map-hint { display: none; }
 }
 
 /* Destinations Panel */

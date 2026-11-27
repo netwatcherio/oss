@@ -297,7 +297,11 @@ func buildWorkspaceIncidentContext(ctx context.Context, db *gorm.DB, ch *sql.DB,
 	if err := db.WithContext(ctx).Table("agents").Select("workspace_id").Where("id = ?", agentID).Scan(&wsID).Error; err != nil || wsID == 0 {
 		return nil
 	}
-	wa, err := ComputeWorkspaceAnalysis(ctx, ch, db, wsID, int(time.Since(from).Minutes()))
+	// Round the lookback up to 10 minutes so every agent in one
+	// workspace report shares a single cached analysis.
+	lookback := int(time.Since(from).Minutes())
+	lookback = ((lookback + 9) / 10) * 10
+	wa, err := ComputeWorkspaceAnalysisCached(ctx, ch, db, wsID, lookback)
 	if err != nil || wa == nil {
 		return nil
 	}

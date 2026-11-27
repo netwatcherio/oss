@@ -36,7 +36,7 @@ func panelAnalysis(api fiber.Router, pg *gorm.DB, ch *sql.DB, geoStore *geoip.St
 		wID := uintParam(c, "id")
 		lookback := intOrDefault(c.Query("lookback"), 60)
 
-		analysis, err := probe.ComputeWorkspaceAnalysis(c.UserContext(), ch, pg, wID, lookback)
+		analysis, err := probe.ComputeWorkspaceAnalysisCached(c.UserContext(), ch, pg, wID, lookback)
 		if err != nil {
 			log.Printf("[analysis] workspace=%d error: %v", wID, err)
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -144,7 +144,7 @@ func panelAnalysis(api fiber.Router, pg *gorm.DB, ch *sql.DB, geoStore *geoip.St
 		wID := uintParam(c, "id")
 		lookback := intOrDefault(c.Query("lookback"), 60)
 
-		mesh, err := probe.ComputeWorkspaceHealthMesh(c.UserContext(), ch, pg, wID, lookback)
+		mesh, err := probe.ComputeWorkspaceHealthMeshCached(c.UserContext(), ch, pg, wID, lookback)
 		if err != nil {
 			log.Printf("[analysis] mesh workspace=%d error: %v", wID, err)
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})

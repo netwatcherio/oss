@@ -1,5 +1,6 @@
 <script lang="ts" setup>
-import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue'
+import { ref, computed, nextTick } from 'vue'
+import { usePolling } from '@/composables/usePolling'
 import { ProbeDataService } from '@/services/apiService'
 import type { WorkspaceHealthMesh, AgentMeshLink, AgentMeshNode } from './types'
 import { gradeColors } from './types'
@@ -23,16 +24,21 @@ const sortKey = ref<'health' | 'latency' | 'loss' | 'jitter' | 'samples' | 'path
 const sortDir = ref<'asc' | 'desc'>('asc')
 const expandedKey = ref<string | null>(null)
 const selectedNodeId = ref<number | null>(null)
-let refreshInterval: ReturnType<typeof setInterval> | null = null
+let fetchSeq = 0
 
 async function fetchMesh() {
+  // Only the newest request may land (lookback can change mid-flight).
+  const seq = ++fetchSeq
   try {
-    mesh.value = await ProbeDataService.healthMesh(props.workspaceId, { lookback: lookback.value })
+    const next = await ProbeDataService.healthMesh(props.workspaceId, { lookback: lookback.value })
+    if (seq !== fetchSeq) return
+    mesh.value = next
     error.value = ''
   } catch (e: any) {
+    if (seq !== fetchSeq) return
     error.value = e?.message || 'Failed to fetch health mesh'
   } finally {
-    loading.value = false
+    if (seq === fetchSeq) loading.value = false
   }
 }
 
@@ -95,12 +101,21 @@ const nodeCards = computed(() =>
   [...gradedNodes.value].sort((a, b) => a.health.overall_health - b.health.overall_health)
 )
 
+// Worst path per agent, computed once per mesh rather than scanning every
+// link for every node card on each render.
+const worstPathByAgent = computed(() => {
+  const out = new Map<number, AgentMeshLink>()
+  for (const l of mesh.value?.links ?? []) {
+    for (const id of [l.source_agent_id, l.target_agent_id]) {
+      const cur = out.get(id)
+      if (!cur || l.health.overall_health < cur.health.overall_health) out.set(id, l)
+    }
+  }
+  return out
+})
+
 function worstPathFor(node: AgentMeshNode): AgentMeshLink | null {
-  const links = (mesh.value?.links ?? []).filter(
-    (l) => l.source_agent_id === node.agent_id || l.target_agent_id === node.agent_id
-  )
-  if (links.length === 0) return null
-  return links.reduce((worst, l) => (l.health.overall_health < worst.health.overall_health ? l : worst))
+  return worstPathByAgent.value.get(node.agent_id) ?? null
 }
 
 function toggleNode(nodeId: number) {
@@ -140,14 +155,8 @@ function baseSourceLabel(source: string) {
   }
 }
 
-onMounted(() => {
-  fetchMesh()
-  refreshInterval = setInterval(fetchMesh, 60000)
-})
-
-onUnmounted(() => {
-  if (refreshInterval) clearInterval(refreshInterval)
-})
+// Refresh every 60s while the tab is visible
+usePolling(fetchMesh, 60000)
 </script>
 
 <template>

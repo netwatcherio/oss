@@ -184,12 +184,19 @@ func main() {
 
 	listen := getenv("LISTEN", "0.0.0.0:8080")
 
+	// WriteTimeout bounds the whole response, including the handler's
+	// run time. 30s killed PDF / voice report generation for larger
+	// workspaces mid-response; slow handlers are bounded by their own
+	// contexts instead (see web.reportTimeout and the analysis
+	// handlers), so this is only a backstop. ReadHeaderTimeout keeps
+	// slow-header clients from holding connections open.
 	srv := &http.Server{
-		Addr:         listen,
-		Handler:      mux,
-		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 30 * time.Second,
-		IdleTimeout:  120 * time.Second,
+		Addr:              listen,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      5 * time.Minute,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	// ---- Graceful Shutdown ----

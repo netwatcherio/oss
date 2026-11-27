@@ -15,7 +15,7 @@ import '@vuepic/vue-datepicker/dist/main.css';
 import { themeService, type Theme } from '@/services/themeService';
 import type { PingResult, MtrResult, TrafficSimResult, ProbeData, Probe } from '@/types';
 import { findProbesByInitialTarget } from '@/utils/probeGrouping';
-import { addProbeDataUnique } from '@/utils/probeData';
+import { addProbeDataUnique, memoByRows } from '@/utils/probeData';
 import { SharedWebSocketService } from '@/services/sharedWebSocketService';
 import type { ProbeDataPayload } from '@/composables/useSharedWebSocket';
 
@@ -166,9 +166,10 @@ const goToMtrPage = (page: number) => {
 };
 
 // Transform MTR data for NetworkMap component
-function transformMtrDataMulti(rows: ProbeData[]): MtrResult[] {
+function transformMtrDataMultiRaw(rows: ProbeData[]): MtrResult[] {
     return rows.map((r) => r.payload as MtrResult).filter(Boolean);
 }
+const transformMtrDataMulti = memoByRows(transformMtrDataMultiRaw);
 
 // Helper: format date to RFC3339
 function toRFC3339(v?: Date | string | number): string {
@@ -176,7 +177,7 @@ function toRFC3339(v?: Date | string | number): string {
 }
 
 // Transform PING data for graph
-function transformPingDataMulti(rows: ProbeData[]): PingResult[] {
+function transformPingDataMultiRaw(rows: ProbeData[]): PingResult[] {
     return rows.map((r) => {
         const p = r.payload as any;
         if (!p) return null;
@@ -203,6 +204,7 @@ function transformPingDataMulti(rows: ProbeData[]): PingResult[] {
         }
     }).filter(Boolean) as PingResult[];
 }
+const transformPingDataMulti = memoByRows(transformPingDataMultiRaw);
 
 // Transform MTR data
 function transformMtrData(data: ProbeData): MtrResult {
@@ -214,7 +216,7 @@ function transformMtrData(data: ProbeData): MtrResult {
 // aggregated buckets emit "mos"/"rFactor"/"reportTime"/"outOfSequence".
 // Legacy (non-VoIP) rows omit the VoIP fields — left undefined so the graph
 // falls back to its client-side MOS estimate.
-function transformToTrafficSimResult(rows: ProbeData[]): TrafficSimResult[] {
+function transformToTrafficSimResultRaw(rows: ProbeData[]): TrafficSimResult[] {
     return rows.map((r) => {
         const p = r.payload as any;
         return {
@@ -261,6 +263,7 @@ function transformToTrafficSimResult(rows: ProbeData[]): TrafficSimResult[] {
         };
     }).sort((a, b) => new Date(a.reportTime).getTime() - new Date(b.reportTime).getTime());
 }
+const transformToTrafficSimResult = memoByRows(transformToTrafficSimResultRaw);
 
 // Calculate aggregation bucket size based on time range (matching Probe.vue logic)
 // Goal: aim for ~500 data points regardless of time range

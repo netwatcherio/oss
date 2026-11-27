@@ -5,7 +5,6 @@ package probe
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -265,123 +264,6 @@ type mtrStats struct {
 	Count       int
 	TargetAgent uint
 	LastUpdated time.Time
-}
-
-// getWorkspaceMTRMetrics fetches and aggregates MTR data for the matrix
-func getWorkspaceMTRMetrics(ctx context.Context, ch *sql.DB, pg *gorm.DB, agentIDs []uint, from time.Time) (map[string]mtrStats, error) {
-	if len(agentIDs) == 0 {
-		return make(map[string]mtrStats), nil
-	}
-
-	// Build agent ID IN clause
-	agentIDStrs := make([]string, len(agentIDs))
-	for i, id := range agentIDs {
-		agentIDStrs[i] = fmt.Sprintf("%d", id)
-	}
-	agentIDList := strings.Join(agentIDStrs, ", ")
-
-	q := fmt.Sprintf(`
-SELECT 
-    agent_id,
-    target,
-    target_agent,
-    payload_raw,
-    created_at
-FROM probe_data
-WHERE type = 'MTR'
-  AND agent_id IN (%s)
-  AND created_at >= %s
-ORDER BY created_at DESC
-LIMIT 500
-`, agentIDList, chQuoteTime(from))
-
-	rows, err := ch.QueryContext(ctx, q)
-	if err != nil {
-		log.Printf("[ConnectivityMatrix] MTR query error: %v", err)
-		return nil, err
-	}
-	defer rows.Close()
-
-	// Aggregate per agent+target
-	type mtrAccum struct {
-		totalLatency float64
-		totalLoss    float64
-		totalJitter  float64
-		count        int
-		targetAgent  uint
-		lastUpdated  time.Time
-	}
-	accum := make(map[string]*mtrAccum)
-
-	for rows.Next() {
-		var agentID uint64
-		var target string
-		var targetAgent uint64
-		var payloadRaw string
-		var createdAt time.Time
-
-		if err := rows.Scan(&agentID, &target, &targetAgent, &payloadRaw, &createdAt); err != nil {
-			continue
-		}
-
-		if payloadRaw == "" {
-			continue
-		}
-
-		// Parse MTR payload
-		var payload mtrPayload
-		if err := json.Unmarshal([]byte(payloadRaw), &payload); err != nil {
-			continue
-		}
-
-		// Use target from payload if empty
-		if target == "" {
-			target = payload.Report.Info.Target.Hostname
-			if target == "" {
-				target = payload.Report.Info.Target.IP
-			}
-		}
-		if target == "" {
-			continue
-		}
-
-		// Calculate metrics from last hop
-		if len(payload.Report.Hops) == 0 {
-			continue
-		}
-		lastHop := payload.Report.Hops[len(payload.Report.Hops)-1]
-		latency := parseFloat(lastHop.Avg)
-		loss := parseFloat(lastHop.LossPct)
-		jitter := parseFloat(lastHop.StdDev) // Use StdDev as jitter approximation
-
-		key := fmt.Sprintf("%d:%s", agentID, target)
-		if accum[key] == nil {
-			accum[key] = &mtrAccum{targetAgent: uint(targetAgent), lastUpdated: createdAt}
-		}
-		accum[key].totalLatency += latency
-		accum[key].totalLoss += loss
-		accum[key].totalJitter += jitter
-		accum[key].count++
-		if createdAt.After(accum[key].lastUpdated) {
-			accum[key].lastUpdated = createdAt
-		}
-	}
-
-	results := make(map[string]mtrStats)
-	for key, a := range accum {
-		if a.count > 0 {
-			results[key] = mtrStats{
-				AvgLatency:  sanitizeFloat(a.totalLatency / float64(a.count)),
-				PacketLoss:  sanitizeFloat(a.totalLoss / float64(a.count)),
-				Jitter:      sanitizeFloat(a.totalJitter / float64(a.count)),
-				Count:       a.count,
-				TargetAgent: a.targetAgent,
-				LastUpdated: a.lastUpdated,
-			}
-		}
-	}
-
-	return results, rows.Err()
 }
 
 // processProbeMetrics is a generic function to process probe metrics into matrix entries

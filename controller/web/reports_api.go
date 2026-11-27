@@ -2,6 +2,7 @@
 package web
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -64,6 +65,39 @@ func panelReports(api fiber.Router, pg *gorm.DB, ch *sql.DB, emailStore *email.Q
 		}
 
 		return c.Status(http.StatusCreated).JSON(toReportDetails(*cfg))
+	})
+
+	// Registered before /reports/:reportId — Fiber matches in
+	// registration order, so "preview" was being parsed as a report ID.
+	api.Get("/workspaces/:id/reports/preview", func(c *fiber.Ctx) error {
+		wID := uintParam(c, "id")
+
+		timeRangeDays := int64(7)
+		if tr := c.Query("time_range_days"); tr != "" {
+			fmt.Sscanf(tr, "%d", &timeRangeDays)
+		}
+
+		configJSON := reports.ReportConfigJSON{
+			TimeRangeDays: timeRangeDays,
+			IncludeAlerts: true,
+		}
+
+		cfg := &reports.ReportConfig{
+			WorkspaceID: wID,
+			Name:        "Preview",
+			ReportType:  reports.ReportTypeWorkspaceSummary,
+		}
+
+		rctx, cancel := reportContext(c)
+		defer cancel()
+		pdfData, err := generator.GenerateWorkspacePDF(rctx, cfg, configJSON)
+		if err != nil {
+			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		}
+
+		c.Set("Content-Type", "application/pdf")
+		c.Set("Content-Disposition", "inline; filename=report-preview.pdf")
+		return c.Send(pdfData)
 	})
 
 	api.Get("/workspaces/:id/reports/:reportId", func(c *fiber.Ctx) error {
@@ -172,7 +206,9 @@ func panelReports(api fiber.Router, pg *gorm.DB, ch *sql.DB, emailStore *email.Q
 			configJSON.TimeRangeDays = 7
 		}
 
-		pdfData, err := generator.GenerateWorkspacePDF(c.UserContext(), cfg, configJSON)
+		rctx, cancel := reportContext(c)
+		defer cancel()
+		pdfData, err := generator.GenerateWorkspacePDF(rctx, cfg, configJSON)
 		if err != nil {
 			reportStore.UpdateLastRun(c.UserContext(), reportID, err.Error())
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -185,34 +221,6 @@ func panelReports(api fiber.Router, pg *gorm.DB, ch *sql.DB, emailStore *email.Q
 		return c.Send(pdfData)
 	})
 
-	api.Get("/workspaces/:id/reports/preview", func(c *fiber.Ctx) error {
-		wID := uintParam(c, "id")
-
-		timeRangeDays := int64(7)
-		if tr := c.Query("time_range_days"); tr != "" {
-			fmt.Sscanf(tr, "%d", &timeRangeDays)
-		}
-
-		configJSON := reports.ReportConfigJSON{
-			TimeRangeDays: timeRangeDays,
-			IncludeAlerts: true,
-		}
-
-		cfg := &reports.ReportConfig{
-			WorkspaceID: wID,
-			Name:        "Preview",
-			ReportType:  reports.ReportTypeWorkspaceSummary,
-		}
-
-		pdfData, err := generator.GenerateWorkspacePDF(c.UserContext(), cfg, configJSON)
-		if err != nil {
-			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-		}
-
-		c.Set("Content-Type", "application/pdf")
-		c.Set("Content-Disposition", "inline; filename=report-preview.pdf")
-		return c.Send(pdfData)
-	})
 }
 
 func agentReports(api fiber.Router, pg *gorm.DB, ch *sql.DB) {
@@ -247,12 +255,16 @@ func agentReports(api fiber.Router, pg *gorm.DB, ch *sql.DB) {
 		var pdfData []byte
 		var err error
 		if from != nil && to != nil {
-			pdfData, err = generator.GenerateAgentPDFWithOptions(c.UserContext(), agentID, 0, *from, *to, opts)
+			rctx, cancel := reportContext(c)
+			defer cancel()
+			pdfData, err = generator.GenerateAgentPDFWithOptions(rctx, agentID, 0, *from, *to, opts)
 		} else {
 			if days <= 0 {
 				days = 7
 			}
-			pdfData, err = generator.GenerateAgentPDFWithOptions(c.UserContext(), agentID, days, time.Time{}, time.Time{}, opts)
+			rctx, cancel := reportContext(c)
+			defer cancel()
+			pdfData, err = generator.GenerateAgentPDFWithOptions(rctx, agentID, days, time.Time{}, time.Time{}, opts)
 		}
 		if err != nil {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -272,7 +284,9 @@ func agentReports(api fiber.Router, pg *gorm.DB, ch *sql.DB) {
 		from, to := parseVoiceReportRange(c)
 		workspaceID := uintParam(c, "wid")
 
-		payload, err := reports.BuildAgentReportData(c.UserContext(), pg, ch, reports.AgentReportDataOpts{
+		rctx, cancel := reportContext(c)
+		defer cancel()
+		payload, err := reports.BuildAgentReportData(rctx, pg, ch, reports.AgentReportDataOpts{
 			AgentID:     agentID,
 			From:        from,
 			To:          to,
@@ -301,7 +315,9 @@ func agentReports(api fiber.Router, pg *gorm.DB, ch *sql.DB) {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "probe has no owning agent"})
 		}
 
-		payload, err := reports.BuildAgentReportData(c.UserContext(), pg, ch, reports.AgentReportDataOpts{
+		rctx, cancel := reportContext(c)
+		defer cancel()
+		payload, err := reports.BuildAgentReportData(rctx, pg, ch, reports.AgentReportDataOpts{
 			AgentID:     agentID,
 			ProbeID:     probeID,
 			From:        from,
@@ -375,7 +391,9 @@ func workspaceVoiceReport(api fiber.Router, pg *gorm.DB, ch *sql.DB) {
 		if days <= 0 {
 			days = 7
 		}
-		pdfData, err = generator.GenerateWorkspaceVoicePDF(c.UserContext(), wsID, days)
+		rctx, cancel := reportContext(c)
+		defer cancel()
+		pdfData, err = generator.GenerateWorkspaceVoicePDF(rctx, wsID, days)
 		if err != nil {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 		}
@@ -392,7 +410,9 @@ func workspaceVoiceReport(api fiber.Router, pg *gorm.DB, ch *sql.DB) {
 	api.Get("/workspaces/:id/reports/voice/data", func(c *fiber.Ctx) error {
 		wsID := uintParam(c, "id")
 		from, to := parseVoiceReportRange(c)
-		payload, err := reports.BuildWorkspaceReportData(c.UserContext(), pg, ch, wsID, from, to)
+		rctx, cancel := reportContext(c)
+		defer cancel()
+		payload, err := reports.BuildWorkspaceReportData(rctx, pg, ch, wsID, from, to)
 		if err != nil {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 		}
@@ -439,4 +459,13 @@ func toReportDetails(cfg reports.ReportConfig) reports.ReportConfigDetails {
 		CreatedAt:       cfg.CreatedAt,
 		UpdatedAt:       cfg.UpdatedAt,
 	}
+}
+
+// reportTimeout bounds one report build (PDF or JSON). It sits below the
+// HTTP server's 5 minute WriteTimeout so a slow build fails with a clean
+// 504-style error instead of a connection reset mid-response.
+const reportTimeout = 4 * time.Minute
+
+func reportContext(c *fiber.Ctx) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(c.UserContext(), reportTimeout)
 }

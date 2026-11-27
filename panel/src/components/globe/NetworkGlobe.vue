@@ -5,6 +5,7 @@ import { themeService } from '@/services/themeService'
 import type { ConnectivityMatrix, ConnectivityMatrixEntry } from '@/types'
 import { STATUS_ICON, STATUS_LABEL, severityOf, type LinkStatus } from '@/utils/status'
 import HistoryStrip from '@/components/HistoryStrip.vue'
+import { usePolling } from '@/composables/usePolling'
 import { buildGlobeModel, entryStatus, type GlobeLink, type GlobeModel, type GlobeNode } from './globeModel'
 import type { GlobePick, GlobeScene } from './globeScene'
 
@@ -27,25 +28,33 @@ const issuesOnly = ref(false)
 const selected = ref<{ kind: 'link'; id: string } | { kind: 'node'; id: number } | null>(null)
 const hover = ref<{ pick: GlobePick; x: number; y: number } | null>(null)
 
-let refreshTimer: ReturnType<typeof setInterval> | null = null
+let fetchSeq = 0
 let unsubscribeTheme: (() => void) | null = null
 const labelEls = new Map<number, HTMLElement>()
 
 // ---------- Data ----------
 async function fetchData() {
+  // Only the newest request may land (lookback can change mid-flight).
+  const seq = ++fetchSeq
   try {
     loading.value = true
     error.value = null
     const res = await request.get<ConnectivityMatrix>(
       `/workspaces/${props.workspaceId}/connectivity-matrix?lookback=${lookback.value}`,
     )
+    if (seq !== fetchSeq) return
     matrix.value = res.data
   } catch (e) {
+    if (seq !== fetchSeq) return
     error.value = e instanceof Error ? e.message : 'Failed to load connectivity data'
   } finally {
-    loading.value = false
+    if (seq === fetchSeq) loading.value = false
   }
 }
+
+// Refresh every 60s while the tab is visible; the first fetch runs in
+// onMounted alongside scene init.
+usePolling(fetchData, 60000, { immediate: false })
 
 watch(model, m => {
   if (!m || !scene.value) return
@@ -184,12 +193,10 @@ function setLabelRef(id: number, el: unknown) {
 
 onMounted(async () => {
   await Promise.all([fetchData(), initScene()])
-  refreshTimer = setInterval(fetchData, 60000)
   unsubscribeTheme = themeService.onThemeChange(() => requestAnimationFrame(() => scene.value?.applyTheme()))
 })
 
 onUnmounted(() => {
-  if (refreshTimer) clearInterval(refreshTimer)
   unsubscribeTheme?.()
   scene.value?.dispose()
   scene.value = null

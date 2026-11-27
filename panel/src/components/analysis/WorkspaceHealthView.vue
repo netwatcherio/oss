@@ -1,5 +1,6 @@
 <script lang="ts" setup>
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, computed } from 'vue'
+import { usePolling } from '@/composables/usePolling'
 import { ProbeDataService } from '@/services/apiService'
 import type { WorkspaceAnalysis, DetectedIncident } from './types'
 import { gradeColors, statusColors, severityIcons } from './types'
@@ -12,7 +13,6 @@ const analysis = ref<WorkspaceAnalysis | null>(null)
 const loading = ref(true)
 const error = ref('')
 const expandedIncidents = ref<Set<string>>(new Set())
-let refreshInterval: ReturnType<typeof setInterval> | null = null
 
 async function fetchAnalysis() {
   try {
@@ -47,14 +47,8 @@ const criticalIncidents = computed(() => analysis.value?.incidents?.filter(i => 
 const warningIncidents = computed(() => analysis.value?.incidents?.filter(i => i.severity === 'warning') || [])
 const infoIncidents = computed(() => analysis.value?.incidents?.filter(i => i.severity === 'info') || [])
 
-onMounted(() => {
-  fetchAnalysis()
-  refreshInterval = setInterval(fetchAnalysis, 60000)
-})
-
-onUnmounted(() => {
-  if (refreshInterval) clearInterval(refreshInterval)
-})
+// Refresh every 60s while the tab is visible
+usePolling(fetchAnalysis, 60000)
 </script>
 
 <template>

@@ -20,7 +20,7 @@ import (
 // ID and differ only by agent_id — the client (probe owner) reports
 // forward rows, the far-end server reports reverse rows under the
 // client's probe ID. Callers pick the direction via `agentIDs`.
-func fetchVoicePathMetrics(ctx context.Context, ch *sql.DB, agentIDs []uint, probeID uint, from time.Time) (*VoicePathMetrics, error) {
+func fetchVoicePathMetrics(ctx context.Context, ch *sql.DB, agentIDs []uint, probeID uint, from, to time.Time) (*VoicePathMetrics, error) {
 	if len(agentIDs) == 0 {
 		return nil, nil
 	}
@@ -59,8 +59,8 @@ FROM probe_data
 WHERE type = 'TRAFFICSIM'
   AND agent_id IN (%s)
   AND probe_id = %d
-  AND created_at >= %s
-`, agentIDList, probeID, chQuoteTime(from))
+  AND %s
+`, agentIDList, probeID, voiceTimeFilter(from, to))
 
 	rows, err := ch.QueryContext(ctx, q)
 	if err != nil {
@@ -124,109 +124,71 @@ WHERE type = 'TRAFFICSIM'
 // doesn't run one), the engine falls back to computing MOS from the
 // PING / RTT samples via the E-model.
 //
-// This unlocks the per-agent / per-workspace voice report for agents
-// whose only cross-agent monitoring is AGENT probes. Without this
-// path, such agents rendered an empty-data fallback (MOS 4.5
-// "excellent" defaults) and the report showed no pairs / no issues,
-// even though ping RTT and jitter were plenty of signal.
-//
 // The numbers we have from each PING cycle are:
 //
 //	avg_rtt, std_dev_rtt (ns) → latency / jitter (ms)
 //	packet_loss                → loss%
 //
-// We compute MOS via the simplified E-model (G.107) as computeMos
-// does. R-Factor isn't available server-side without the agent's
-// contribution, so we derive it from MOS via the G.107 reverse
-// formula (just enough to grade the report — the operator's eye is
-// on the trend and per-issue callouts, not the R-Factor digits).
-func fetchPingVoiceMetrics(ctx context.Context, ch *sql.DB, agentIDs []uint, probeID uint, from time.Time) (*VoicePathMetrics, error) {
+// Aggregation runs in ClickHouse over the whole window. This used to
+// pull the newest 2000 raw payloads into Go, which (a) truncated a
+// 7-day report to its last ~1-2 days and (b) made the 7-day baseline
+// the very same rows as the current window, so baseline deltas were
+// always ~0.
+func fetchPingVoiceMetrics(ctx context.Context, ch *sql.DB, agentIDs []uint, probeID uint, from, to time.Time) (*VoicePathMetrics, error) {
 	if len(agentIDs) == 0 {
 		return nil, nil
 	}
-	agentIDStrs := make([]string, len(agentIDs))
-	for i, id := range agentIDs {
-		agentIDStrs[i] = fmt.Sprintf("%d", id)
-	}
-	agentIDList := strings.Join(agentIDStrs, ", ")
 
 	q := fmt.Sprintf(`
-SELECT 
-    payload_raw,
-    created_at
-FROM probe_data
-WHERE type = 'PING'
-  AND probe_id = %d
-  AND agent_id IN (%s)
-  AND created_at >= %s
-ORDER BY created_at DESC
-LIMIT 2000
-`, probeID, agentIDList, chQuoteTime(from))
+SELECT
+    avgIf(lat, lat > 0)                 AS avg_lat,
+    quantileExactIf(0.95)(lat, lat > 0) AS p95_lat,
+    quantileExactIf(0.5)(lat, lat > 0)  AS med_lat,
+    avgIf(jit, jit > 0)                 AS avg_jit,
+    quantileExactIf(0.5)(jit, jit > 0)  AS med_jit,
+    quantileExactIf(0.95)(jit, jit > 0) AS p95_jit,
+    avg(loss)                           AS avg_loss,
+    count()                             AS cnt,
+    sum(sent)                           AS total_sent,
+    sum(greatest(sent - recv, 0))       AS total_lost,
+    max(mcl)                            AS max_cons_loss,
+    sum(bursts)                         AS total_bursts
+FROM (
+    SELECT
+        JSONExtractFloat(payload_raw, 'avg_rtt') / 1000000     AS lat,
+        JSONExtractFloat(payload_raw, 'std_dev_rtt') / 1000000 AS jit,
+        JSONExtractFloat(payload_raw, 'packet_loss')           AS loss,
+        JSONExtractInt(payload_raw, 'packets_sent')            AS sent,
+        JSONExtractInt(payload_raw, 'packets_recv')            AS recv,
+        JSONExtractUInt(payload_raw, 'max_consecutive_loss')   AS mcl,
+        JSONExtractUInt(payload_raw, 'total_bursts')           AS bursts
+    FROM probe_data
+    WHERE type = 'PING'
+      AND probe_id = %d
+      AND agent_id IN (%s)
+      AND %s
+      AND payload_raw != ''
+      AND isValidJSON(payload_raw)
+)
+`, probeID, agentIDInList(agentIDs), voiceTimeFilter(from, to))
 
-	rows, err := ch.QueryContext(ctx, q)
-	if err != nil {
+	var avgLat, p95Lat, medLat, avgJit, medJit, p95Jit, avgLoss float64
+	var count uint64
+	var totalSent, totalLost int64
+	var maxConsLoss, totalBursts uint64
+	if err := ch.QueryRowContext(ctx, q).Scan(&avgLat, &p95Lat, &medLat, &avgJit, &medJit, &p95Jit, &avgLoss,
+		&count, &totalSent, &totalLost, &maxConsLoss, &totalBursts); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
 		return nil, err
 	}
-	defer rows.Close()
-
-	var latencies, jitters []float64
-	var totalLoss float64
-	var count int
-	var totalSent, totalLost int
-	var maxBursts uint64
-	var maxConsLoss uint64
-
-	for rows.Next() {
-		var payloadRaw string
-		var createdAt time.Time
-		if err := rows.Scan(&payloadRaw, &createdAt); err != nil {
-			continue
-		}
-		if payloadRaw == "" {
-			continue
-		}
-		var payload struct {
-			AvgRTT             int64   `json:"avg_rtt"`
-			StdDevRTT          int64   `json:"std_dev_rtt"`
-			PacketLoss         float64 `json:"packet_loss"`
-			PacketsSent        int     `json:"packets_sent,omitempty"`
-			PacketsRecv        int     `json:"packets_recv,omitempty"`
-			MaxConsecutiveLoss uint64  `json:"max_consecutive_loss,omitempty"`
-			TotalBursts        uint64  `json:"total_bursts,omitempty"`
-		}
-		if err := json.Unmarshal([]byte(payloadRaw), &payload); err != nil {
-			continue
-		}
-
-		latMs := float64(payload.AvgRTT) / 1_000_000.0
-		jitMs := float64(payload.StdDevRTT) / 1_000_000.0
-		if latMs > 0 {
-			latencies = append(latencies, latMs)
-		}
-		if jitMs > 0 {
-			jitters = append(jitters, jitMs)
-		}
-		totalLoss += payload.PacketLoss
-		if payload.MaxConsecutiveLoss > maxConsLoss {
-			maxConsLoss = payload.MaxConsecutiveLoss
-		}
-		maxBursts += payload.TotalBursts
-		totalSent += payload.PacketsSent
-		if payload.PacketsSent > payload.PacketsRecv {
-			totalLost += payload.PacketsSent - payload.PacketsRecv
-		}
-		count++
-	}
-
 	if count == 0 {
 		return nil, nil
 	}
-
-	avgLat := avg(latencies)
-	p95Lat := percentile(latencies, 95)
-	avgJit := avg(jitters)
-	p95Jit := percentile(jitters, 95)
-	avgLoss := totalLoss / float64(count)
+	avgLat, p95Lat, medLat = sanitizeFloat(avgLat), sanitizeFloat(p95Lat), sanitizeFloat(medLat)
+	avgJit, medJit, p95Jit = sanitizeFloat(avgJit), sanitizeFloat(medJit), sanitizeFloat(p95Jit)
+	avgLoss = sanitizeFloat(avgLoss)
 
 	// computeMos expects one-way latency; PING avg_rtt is round-trip.
 	oneWayLat := avgLat / 2.0
@@ -236,21 +198,24 @@ LIMIT 2000
 		MosScore:           mos,
 		AvgLatency:         oneWayLat,
 		P95Latency:         p95Lat / 2.0,
-		MedianLatency:      avg(latencies) / 2.0,
+		MedianLatency:      medLat / 2.0,
 		JitterAvg:          avgJit,
-		JitterMedian:       median(jitters),
+		JitterMedian:       medJit,
 		JitterP95:          p95Jit,
 		PacketLoss:         avgLoss,
-		SampleCount:        count,
+		SampleCount:        int(count),
 		MosContributors:    mosContributingFactors(oneWayLat, p95Lat/2.0, avgJit, avgLoss),
 		CongestionLevel:    congestionLevelFromMetrics(avgJit, avgLoss, oneWayLat),
 		MaxConsecutiveLoss: int(maxConsLoss),
-		TotalBursts:        int(maxBursts),
-		TotalPackets:       totalSent,
-		LostPackets:        totalLost,
+		TotalBursts:        int(totalBursts),
+		TotalPackets:       int(totalSent),
+		LostPackets:        int(totalLost),
 		ProbeID:            probeID,
 	}, nil
 }
+
+// mtrVoiceMaxSamples caps how many MTR traces feed one voice estimate.
+const mtrVoiceMaxSamples = 2000
 
 // fetchMtrVoiceMetrics derives voice-path metrics from MTR traces —
 // the last-resort fallback when a probe has neither TRAFFICSIM nor
@@ -263,27 +228,37 @@ LIMIT 2000
 // RTT / jitter / end-to-end loss; MOS comes from the E-model like
 // the PING path. When the true target doesn't answer ICMP the last
 // responding hop is an upstream router, so treat these numbers as
-// path health rather than endpoint truth — still far better signal
-// than an empty report.
-func fetchMtrVoiceMetrics(ctx context.Context, ch *sql.DB, agentIDs []uint, probeID uint, from time.Time) (*VoicePathMetrics, error) {
+// path health rather than endpoint truth.
+//
+// Traces are sampled evenly across the window (one per time slice)
+// rather than taking the newest N, so long windows stay representative.
+// Only the hops array is shipped, not the whole payload.
+func fetchMtrVoiceMetrics(ctx context.Context, ch *sql.DB, agentIDs []uint, probeID uint, from, to time.Time) (*VoicePathMetrics, error) {
 	if len(agentIDs) == 0 {
 		return nil, nil
 	}
-	agentIDStrs := make([]string, len(agentIDs))
-	for i, id := range agentIDs {
-		agentIDStrs[i] = fmt.Sprintf("%d", id)
+
+	end := to
+	if end.IsZero() {
+		end = time.Now().UTC()
+	}
+	sliceSec := int64(end.Sub(from).Seconds()) / mtrVoiceMaxSamples
+	if sliceSec < 1 {
+		sliceSec = 1
 	}
 
 	q := fmt.Sprintf(`
-SELECT payload_raw
+SELECT concat('{"report":{"hops":', JSONExtractRaw(payload_raw, 'report', 'hops'), '}}') AS hops
 FROM probe_data
 WHERE type = 'MTR'
   AND probe_id = %d
   AND agent_id IN (%s)
-  AND created_at >= %s
+  AND %s
+  AND payload_raw != ''
 ORDER BY created_at DESC
-LIMIT 2000
-`, probeID, strings.Join(agentIDStrs, ", "), chQuoteTime(from))
+LIMIT 1 BY intDiv(toUInt32(created_at), %d)
+LIMIT %d
+`, probeID, agentIDInList(agentIDs), voiceTimeFilter(from, to), sliceSec, mtrVoiceMaxSamples)
 
 	rows, err := ch.QueryContext(ctx, q)
 	if err != nil {
@@ -310,6 +285,9 @@ LIMIT 2000
 		}
 		totalLoss += loss
 		count++
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 
 	if count == 0 {
@@ -368,20 +346,44 @@ func mtrVoiceSample(payloadRaw string) (rtt, jitter, loss float64, ok bool) {
 // preference order: PING, then MTR. Used when a probe/target has no
 // TRAFFICSIM data — per the data-source policy, AGENT/TrafficSim
 // always wins and derived metrics only fill gaps.
-func fetchFallbackVoiceMetrics(ctx context.Context, ch *sql.DB, agentIDs []uint, probeID uint, from time.Time) (*VoicePathMetrics, error) {
-	metrics, err := fetchPingVoiceMetrics(ctx, ch, agentIDs, probeID, from)
+func fetchFallbackVoiceMetrics(ctx context.Context, ch *sql.DB, agentIDs []uint, probeID uint, from, to time.Time) (*VoicePathMetrics, error) {
+	metrics, err := fetchPingVoiceMetrics(ctx, ch, agentIDs, probeID, from, to)
 	if err == nil && metrics != nil && metrics.SampleCount > 0 {
 		return metrics, nil
 	}
-	return fetchMtrVoiceMetrics(ctx, ch, agentIDs, probeID, from)
+	return fetchMtrVoiceMetrics(ctx, ch, agentIDs, probeID, from, to)
 }
 
-// fillVoiceBaselines fetches 7-day-baseline metrics for any probe
-// present in `current` but missing from `baselines`. Tries the
-// TrafficSim rollup first, then the PING/MTR-derived paths,
-// mirroring the fetch order used for the current-window metrics, so
-// the baseline compares like with like.
-func fillVoiceBaselines(ctx context.Context, ch *sql.DB, baselines map[uint]*VoicePathMetrics, current map[uint]*VoicePathMetrics, baselineFrom time.Time) {
+// fetchVoiceMetricsWithFallback is the per-direction fetch used by the
+// voice engine: TrafficSim first, then the PING/MTR-derived paths.
+// Returns nil when no source has samples.
+func fetchVoiceMetricsWithFallback(ctx context.Context, ch *sql.DB, agentIDs []uint, probeID uint, from, to time.Time) *VoicePathMetrics {
+	m, err := fetchVoicePathMetrics(ctx, ch, agentIDs, probeID, from, to)
+	if err == nil && m != nil && m.SampleCount > 0 {
+		return m
+	}
+	m, err = fetchFallbackVoiceMetrics(ctx, ch, agentIDs, probeID, from, to)
+	if err == nil && m != nil && m.SampleCount > 0 {
+		return m
+	}
+	return nil
+}
+
+// fillVoiceBaselines fetches baseline metrics for any probe present in
+// `current` but missing from `baselines`. Tries the TrafficSim rollup
+// first, then the PING/MTR-derived paths, mirroring the fetch order
+// used for the current-window metrics, so the baseline compares like
+// with like. The baseline window is [baselineFrom, baselineTo) — it
+// must end where the analysis window starts, or the comparison
+// partially compares the window with itself.
+//
+// Fetches run concurrently (bounded); results are merged after.
+func fillVoiceBaselines(ctx context.Context, ch *sql.DB, baselines map[uint]*VoicePathMetrics, current map[uint]*VoicePathMetrics, baselineFrom, baselineTo time.Time) {
+	type job struct {
+		probeID uint
+		agentID uint
+	}
+	var jobs []job
 	for probeID, m := range current {
 		if m == nil {
 			continue
@@ -389,12 +391,24 @@ func fillVoiceBaselines(ctx context.Context, ch *sql.DB, baselines map[uint]*Voi
 		if _, ok := baselines[probeID]; ok {
 			continue
 		}
-		bm, err := fetchVoicePathMetrics(ctx, ch, []uint{m.SourceAgentID}, probeID, baselineFrom)
-		if err != nil || bm == nil || bm.SampleCount == 0 {
-			bm, err = fetchFallbackVoiceMetrics(ctx, ch, []uint{m.SourceAgentID}, probeID, baselineFrom)
-		}
-		if err == nil && bm != nil && bm.SampleCount > 0 {
-			baselines[probeID] = bm
+		jobs = append(jobs, job{probeID, m.SourceAgentID})
+	}
+	results := make([]*VoicePathMetrics, len(jobs))
+	runBounded(ctx, len(jobs), voiceFetchConcurrency, func(i int) {
+		results[i] = fetchVoiceMetricsWithFallback(ctx, ch, []uint{jobs[i].agentID}, jobs[i].probeID, baselineFrom, baselineTo)
+	})
+	for i, j := range jobs {
+		if results[i] != nil {
+			baselines[j.probeID] = results[i]
 		}
 	}
+}
+
+// voiceTimeFilter renders the created_at window predicate. A zero `to`
+// leaves the upper bound open.
+func voiceTimeFilter(from, to time.Time) string {
+	if to.IsZero() {
+		return "created_at >= " + chQuoteTime(from)
+	}
+	return fmt.Sprintf("created_at >= %s AND created_at < %s", chQuoteTime(from), chQuoteTime(to))
 }

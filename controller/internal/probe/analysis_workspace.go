@@ -41,16 +41,27 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 	}
 
 	// Fetch metrics for all agents
-	pingMetrics, _ := getWorkspacePingMetrics(ctx, ch, agentIDs, from)
-	mtrMetrics, _ := getWorkspaceMTRMetrics(ctx, ch, pg, agentIDs, from)
-	trafficMetrics, _ := getWorkspaceTrafficSimMetrics(ctx, ch, agentIDs, from)
-	sysInfoMetrics, _ := getWorkspaceSysInfoMetrics(ctx, ch, agentIDs, from)
-	netInfoChanges, _ := getWorkspaceNetInfoChanges(ctx, ch, agentIDs, from)
-
-	// Fetch baseline metrics (7-day rolling average) for change detection
+	// Fetch metrics for all agents plus the 7-day rolling baseline used
+	// for change detection. The queries are independent, so they run
+	// concurrently; each assigns only its own variable.
 	baselineFrom := time.Now().UTC().Add(-7 * 24 * time.Hour)
-	baselinePing, _ := getWorkspacePingMetrics(ctx, ch, agentIDs, baselineFrom)
-	baselineTraffic, _ := getWorkspaceTrafficSimMetrics(ctx, ch, agentIDs, baselineFrom)
+	var (
+		pingMetrics, baselinePing       map[string]pingStats
+		mtrMetrics                      map[string]mtrStats
+		trafficMetrics, baselineTraffic map[string]trafficStats
+		sysInfoMetrics                  map[string]sysInfoStats
+		netInfoChanges                  []netInfoChange
+	)
+	fetches := []func(){
+		func() { pingMetrics, _ = getWorkspacePingMetrics(ctx, ch, agentIDs, from) },
+		func() { mtrMetrics, _ = getWorkspaceMTRMetrics(ctx, ch, pg, agentIDs, from) },
+		func() { trafficMetrics, _ = getWorkspaceTrafficSimMetrics(ctx, ch, agentIDs, from) },
+		func() { sysInfoMetrics, _ = getWorkspaceSysInfoMetrics(ctx, ch, agentIDs, from) },
+		func() { netInfoChanges, _ = getWorkspaceNetInfoChanges(ctx, ch, agentIDs, from) },
+		func() { baselinePing, _ = getWorkspacePingMetrics(ctx, ch, agentIDs, baselineFrom) },
+		func() { baselineTraffic, _ = getWorkspaceTrafficSimMetrics(ctx, ch, agentIDs, baselineFrom) },
+	}
+	runBounded(ctx, len(fetches), len(fetches), func(i int) { fetches[i]() })
 
 	// Build per-agent summaries
 	var agentSummaries []AgentHealthSummary

@@ -212,8 +212,16 @@ func BuildWorkspaceReportData(ctx context.Context, db *gorm.DB, ch *sqlDB, works
 	meanMos := 0.0
 	meanCount := 0
 
-	for _, ag := range agents {
-		vq, err := probe.ComputeAgentVoiceQuality(ctx, db, ch, ag.ID, from, to)
+	// Agents are computed concurrently (bounded); results come back in
+	// agent order so the heatmap stays stable.
+	agentIDs := make([]uint, len(agents))
+	for i, ag := range agents {
+		agentIDs[i] = ag.ID
+	}
+	voiceResults := probe.ComputeAgentsVoiceQuality(ctx, db, ch, agentIDs, from, to)
+
+	for i, ag := range agents {
+		vq, err := voiceResults[i].Summary, voiceResults[i].Err
 		if err != nil || vq == nil {
 			continue
 		}

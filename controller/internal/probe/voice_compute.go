@@ -78,106 +78,113 @@ func ComputeAgentVoiceQuality(ctx context.Context, db *gorm.DB, ch *sql.DB, agen
 		}
 	}
 
-	// Fetch TrafficSim metrics for forward path
-	forwardMetrics := make(map[uint]*VoicePathMetrics)
-	for _, p := range trafficSimProbes {
-		metrics, err := fetchVoicePathMetrics(ctx, ch, []uint{agentID}, p.ID, from)
-		if err != nil || metrics == nil {
-			continue
-		}
-		targetName := ""
-		if len(p.Targets) > 0 && p.Targets[0].AgentID != nil {
-			if ta, err := agent.GetAgentByID(ctx, db, *p.Targets[0].AgentID); err == nil {
-				targetName = ta.Name
+	// Find return path probes (reverse AGENT probes from other agents
+	// targeting this agent). Needed up front so every agent name the
+	// computation touches resolves in one batched query.
+	reverseAgentProbes, err := FindReverseAgentProbes(ctx, db, agentID)
+	if err != nil {
+		log.Warnf("[voice] failed to find reverse agent probes for agent %d: %v", agentID, err)
+	}
+
+	// One batched name lookup instead of a GetAgentByID per probe.
+	wantNames := make(map[uint]struct{})
+	for _, list := range [][]Probe{trafficSimProbes, agentProbes} {
+		for _, p := range list {
+			if len(p.Targets) > 0 && p.Targets[0].AgentID != nil && *p.Targets[0].AgentID != 0 {
+				wantNames[*p.Targets[0].AgentID] = struct{}{}
 			}
 		}
-		targetIP := ""
-		if len(p.Targets) > 0 {
-			targetIP = p.Targets[0].Target
-		}
-		metrics.TargetAgentID = uint(0)
+	}
+	for _, rap := range reverseAgentProbes {
+		wantNames[rap.AgentID] = struct{}{}
+	}
+	agentNames := loadLiveAgentNames(ctx, db, wantNames)
+
+	// forwardLabel applies the forward-path identity fields. The target
+	// IP/host, when present, wins over the agent name (long-standing
+	// report behaviour).
+	forwardLabel := func(metrics *VoicePathMetrics, p Probe) {
+		metrics.TargetAgentID = 0
+		metrics.TargetAgentName = ""
 		if len(p.Targets) > 0 && p.Targets[0].AgentID != nil {
 			metrics.TargetAgentID = *p.Targets[0].AgentID
+			metrics.TargetAgentName = agentNames[*p.Targets[0].AgentID]
 		}
-		metrics.TargetAgentName = targetName
+		if len(p.Targets) > 0 && p.Targets[0].Target != "" {
+			metrics.TargetAgentName = p.Targets[0].Target
+		}
 		metrics.SourceAgentID = agentID
 		metrics.SourceAgentName = agentObj.Name
 		metrics.ProbeID = p.ID
 		metrics.ProbeType = string(p.Type)
-		if targetIP != "" {
-			metrics.TargetAgentName = targetIP
-		}
-		forwardMetrics[p.ID] = metrics
 	}
 
-	// Same-probe bidirectional reverse: for a bidirectional AGENT
-	// probe the far-end server reports the return stream under the
-	// client's probe ID with its own agent_id. Fetching those rows
-	// gives the pair its true return direction (and lets asymmetry
-	// detection compare both views of the same session).
-	//
-	// Iterate ALL agent-targeted probes, not just the TrafficSim
-	// children: an AGENT probe whose target runs no TrafficSim server
-	// only expands MTR/PING children, but a global target still
-	// reports return-path rows under the same probe ID.
-	reverseCandidates := make([]Probe, 0, len(trafficSimProbes)+len(agentProbes))
-	reverseCandidates = append(reverseCandidates, trafficSimProbes...)
-	reverseCandidates = append(reverseCandidates, agentProbes...)
-	reverseMetrics := make(map[uint]*VoicePathMetrics)
-	for _, p := range reverseCandidates {
-		if _, done := reverseMetrics[p.ID]; done {
-			continue // sibling expansions share the probe ID
-		}
-		if len(p.Targets) == 0 || p.Targets[0].AgentID == nil {
-			continue // arbitrary SIP endpoint — nothing reports back
-		}
-		remoteID := *p.Targets[0].AgentID
-		if remoteID == 0 || remoteID == agentID {
-			continue
-		}
-		metrics, err := fetchVoicePathMetrics(ctx, ch, []uint{remoteID}, p.ID, from)
-		if err != nil || metrics == nil || metrics.SampleCount == 0 {
-			// Global targets run return-path MTR/PING probes under
-			// the same probe ID — use those when there's no reverse
-			// TrafficSim stream.
-			metrics, err = fetchFallbackVoiceMetrics(ctx, ch, []uint{remoteID}, p.ID, from)
-			if err != nil || metrics == nil || metrics.SampleCount == 0 {
+	// Phase 1: TrafficSim metrics for the forward path (parallel).
+	forwardMetrics := make(map[uint]*VoicePathMetrics)
+	{
+		res := make([]*VoicePathMetrics, len(trafficSimProbes))
+		runBounded(ctx, len(trafficSimProbes), voiceFetchConcurrency, func(i int) {
+			m, err := fetchVoicePathMetrics(ctx, ch, []uint{agentID}, trafficSimProbes[i].ID, from, to)
+			if err == nil && m != nil {
+				res[i] = m
+			}
+		})
+		for i, p := range trafficSimProbes {
+			if res[i] == nil {
 				continue
 			}
+			forwardLabel(res[i], p)
+			forwardMetrics[p.ID] = res[i]
 		}
-		remoteName := ""
-		if fwd, ok := forwardMetrics[p.ID]; ok && fwd != nil {
-			remoteName = fwd.TargetAgentName
-		}
-		if remoteName == "" {
-			if ra, err := agent.GetAgentByID(ctx, db, remoteID); err == nil {
-				remoteName = ra.Name
-			}
-		}
-		metrics.SourceAgentID = remoteID
-		metrics.SourceAgentName = remoteName
-		metrics.TargetAgentID = agentID
-		metrics.TargetAgentName = agentObj.Name
-		metrics.ProbeID = p.ID
-		metrics.ProbeType = string(p.Type)
-		metrics.Direction = VoicePathReturn
-		reverseMetrics[p.ID] = metrics
 	}
 
-	// Derived-metrics fallback, per FORWARD direction: compute voice
-	// quality from PING (preferred) or MTR samples for probes whose
-	// forward direction has no TRAFFICSIM data. Coverage is judged
-	// per direction — reverse-only TrafficSim data must NOT suppress
-	// the forward fallback, or a pair whose far end reports fine
-	// while our own sim stream is absent renders return-path-only.
-	// AGENT/TrafficSim data still wins over derived metrics for the
-	// same direction of the same probe / target.
+	// Phase 2 runs three independent fetch sets concurrently:
+	//
+	//  (a) Same-probe bidirectional reverse: for a bidirectional AGENT
+	//      probe the far-end server reports the return stream under the
+	//      client's probe ID with its own agent_id. Iterate ALL
+	//      agent-targeted probes, not just the TrafficSim children: an
+	//      AGENT probe whose target runs no TrafficSim server only
+	//      expands MTR/PING children, but a global target still reports
+	//      return-path rows under the same probe ID.
+	//  (b) Derived-metrics fallback, per FORWARD direction: PING
+	//      (preferred) or MTR samples for probes whose forward direction
+	//      has no TRAFFICSIM data. Reverse-only TrafficSim data must NOT
+	//      suppress the forward fallback.
+	//  (c) Reverse AGENT probes owned by other agents targeting this
+	//      one — the only voice data for target-only agents, and extra
+	//      return-path signal otherwise.
+	type revJob struct {
+		probe    Probe
+		remoteID uint
+	}
+	var revJobs []revJob
+	seenRev := make(map[uint]bool)
+	for _, list := range [][]Probe{trafficSimProbes, agentProbes} {
+		for _, p := range list {
+			if seenRev[p.ID] {
+				continue // sibling expansions share the probe ID
+			}
+			if len(p.Targets) == 0 || p.Targets[0].AgentID == nil {
+				continue // arbitrary SIP endpoint — nothing reports back
+			}
+			remoteID := *p.Targets[0].AgentID
+			if remoteID == 0 || remoteID == agentID {
+				continue
+			}
+			seenRev[p.ID] = true
+			revJobs = append(revJobs, revJob{p, remoteID})
+		}
+	}
+
 	coveredTargets := make(map[uint]bool)
 	for _, m := range forwardMetrics {
 		if m.TargetAgentID != 0 {
 			coveredTargets[m.TargetAgentID] = true
 		}
 	}
+	var fbJobs []Probe
+	seenFb := make(map[uint]bool)
 	for _, p := range agentProbes {
 		if _, ok := forwardMetrics[p.ID]; ok {
 			continue // TrafficSim data already covers this probe's forward path
@@ -185,80 +192,97 @@ func ComputeAgentVoiceQuality(ctx context.Context, db *gorm.DB, ch *sql.DB, agen
 		if len(p.Targets) > 0 && p.Targets[0].AgentID != nil && coveredTargets[*p.Targets[0].AgentID] {
 			continue // another probe covers this target's forward path with sim data
 		}
-		metrics, err := fetchFallbackVoiceMetrics(ctx, ch, []uint{agentID}, p.ID, from)
-		if err != nil || metrics == nil || metrics.SampleCount == 0 {
-			continue
+		if seenFb[p.ID] {
+			continue // sibling expansions share the probe ID and the same rows
 		}
-		targetName := ""
-		if len(p.Targets) > 0 && p.Targets[0].AgentID != nil {
-			if ta, err := agent.GetAgentByID(ctx, db, *p.Targets[0].AgentID); err == nil {
-				targetName = ta.Name
-			}
-		}
-		targetIP := ""
-		if len(p.Targets) > 0 {
-			targetIP = p.Targets[0].Target
-		}
-		metrics.TargetAgentID = uint(0)
-		if len(p.Targets) > 0 && p.Targets[0].AgentID != nil {
-			metrics.TargetAgentID = *p.Targets[0].AgentID
-		}
-		metrics.TargetAgentName = targetName
-		metrics.SourceAgentID = agentID
-		metrics.SourceAgentName = agentObj.Name
-		metrics.ProbeID = p.ID
-		metrics.ProbeType = string(p.Type)
-		if targetIP != "" {
-			metrics.TargetAgentName = targetIP
-		}
-		forwardMetrics[p.ID] = metrics
+		seenFb[p.ID] = true
+		fbJobs = append(fbJobs, p)
 	}
 
-	// Find return path probes (reverse AGENT probes from other agents targeting this agent)
-	reverseAgentProbes, err := FindReverseAgentProbes(ctx, db, agentID)
-	if err != nil {
-		log.Warnf("[voice] failed to find reverse agent probes for agent %d: %v", agentID, err)
+	type rapJob struct {
+		probe    Probe
+		sourceID uint
 	}
-
-	// Merge in metrics from reverse AGENT probes (owned by other
-	// agents, targeting this one), keyed by their probe ID. These are
-	// the remote agents' own measurements toward this agent — the only
-	// voice data for target-only agents, and extra return-path signal
-	// otherwise.
+	var rapJobs []rapJob
 	for _, rap := range reverseAgentProbes {
 		if rap.ID == 0 {
 			continue
 		}
-		sourceAgentID := rap.AgentID
-		sourceAgent, err := agent.GetAgentByID(ctx, db, sourceAgentID)
-		if err != nil {
-			continue
+		if _, ok := agentNames[rap.AgentID]; !ok {
+			continue // source agent no longer exists
 		}
 		for _, t := range rap.Targets {
 			if t.AgentID != nil && *t.AgentID == agentID {
-				metrics, err := fetchVoicePathMetrics(ctx, ch, []uint{sourceAgentID}, rap.ID, from)
-				if err != nil || metrics == nil || metrics.SampleCount == 0 {
-					// AGENT probes whose target doesn't run a TrafficSim
-					// server only produce PING/MTR samples (PING is
-					// opt-in, so often MTR alone). Fall back to the
-					// derived paths so target-only agents (e.g. a fax
-					// server that never originates probes) still get
-					// return-path voice data.
-					metrics, err = fetchFallbackVoiceMetrics(ctx, ch, []uint{sourceAgentID}, rap.ID, from)
-					if err != nil || metrics == nil || metrics.SampleCount == 0 {
-						continue
-					}
-				}
-				metrics.TargetAgentID = agentID
-				metrics.TargetAgentName = agentObj.Name
-				metrics.SourceAgentID = sourceAgentID
-				metrics.SourceAgentName = sourceAgent.Name
-				metrics.ProbeID = rap.ID
-				metrics.ProbeType = string(rap.Type)
-				metrics.Direction = VoicePathReturn
-				reverseMetrics[rap.ID] = metrics
+				rapJobs = append(rapJobs, rapJob{rap, rap.AgentID})
+				break
 			}
 		}
+	}
+
+	revRes := make([]*VoicePathMetrics, len(revJobs))
+	fbRes := make([]*VoicePathMetrics, len(fbJobs))
+	rapRes := make([]*VoicePathMetrics, len(rapJobs))
+	nRev, nFb := len(revJobs), len(fbJobs)
+	runBounded(ctx, nRev+nFb+len(rapJobs), voiceFetchConcurrency, func(i int) {
+		switch {
+		case i < nRev:
+			j := revJobs[i]
+			revRes[i] = fetchVoiceMetricsWithFallback(ctx, ch, []uint{j.remoteID}, j.probe.ID, from, to)
+		case i < nRev+nFb:
+			p := fbJobs[i-nRev]
+			if m, err := fetchFallbackVoiceMetrics(ctx, ch, []uint{agentID}, p.ID, from, to); err == nil && m != nil && m.SampleCount > 0 {
+				fbRes[i-nRev] = m
+			}
+		default:
+			j := rapJobs[i-nRev-nFb]
+			rapRes[i-nRev-nFb] = fetchVoiceMetricsWithFallback(ctx, ch, []uint{j.sourceID}, j.probe.ID, from, to)
+		}
+	})
+
+	reverseMetrics := make(map[uint]*VoicePathMetrics)
+	for i, j := range revJobs {
+		metrics := revRes[i]
+		if metrics == nil {
+			continue
+		}
+		remoteName := ""
+		if fwd, ok := forwardMetrics[j.probe.ID]; ok && fwd != nil {
+			remoteName = fwd.TargetAgentName
+		}
+		if remoteName == "" {
+			remoteName = agentNames[j.remoteID]
+		}
+		metrics.SourceAgentID = j.remoteID
+		metrics.SourceAgentName = remoteName
+		metrics.TargetAgentID = agentID
+		metrics.TargetAgentName = agentObj.Name
+		metrics.ProbeID = j.probe.ID
+		metrics.ProbeType = string(j.probe.Type)
+		metrics.Direction = VoicePathReturn
+		reverseMetrics[j.probe.ID] = metrics
+	}
+	for i, p := range fbJobs {
+		if fbRes[i] == nil {
+			continue
+		}
+		forwardLabel(fbRes[i], p)
+		forwardMetrics[p.ID] = fbRes[i]
+	}
+	// Reverse AGENT probe metrics are applied last so they win for a
+	// shared probe ID, matching the previous sequential order.
+	for i, j := range rapJobs {
+		metrics := rapRes[i]
+		if metrics == nil {
+			continue
+		}
+		metrics.TargetAgentID = agentID
+		metrics.TargetAgentName = agentObj.Name
+		metrics.SourceAgentID = j.sourceID
+		metrics.SourceAgentName = agentNames[j.sourceID]
+		metrics.ProbeID = j.probe.ID
+		metrics.ProbeType = string(j.probe.Type)
+		metrics.Direction = VoicePathReturn
+		reverseMetrics[j.probe.ID] = metrics
 	}
 
 	// One line per report computation — cheap, and the first thing to
@@ -268,8 +292,7 @@ func ComputeAgentVoiceQuality(ctx context.Context, db *gorm.DB, ch *sql.DB, agen
 		agentID, agentObj.Name, len(trafficSimProbes), len(agentProbes), len(reverseAgentProbes), len(forwardMetrics), len(reverseMetrics))
 
 	// Worst-offender (lowest MOS) for backward compat with the existing
-	// `ForwardPath` / `ReturnPath` JSON field. Confusingly named in the
-	// pre-fix code; the alias keeps API consumers from breaking.
+	// `ForwardPath` / `ReturnPath` JSON field.
 	var worstForward, worstReturn *VoicePathMetrics
 	for _, m := range forwardMetrics {
 		m.Direction = VoicePathForward
@@ -283,22 +306,27 @@ func ComputeAgentVoiceQuality(ctx context.Context, db *gorm.DB, ch *sql.DB, agen
 		}
 	}
 
-	// Per-probe baseline map. Old code used a single `baselineForward`
-	// for every probe; that's wrong for agents with multiple targets
-	// (each target has its own baseline). We fetch all of them and look
-	// up by probe_id inside the detection helpers.
+	// Per-probe baselines over the 7 days BEFORE the analysis window
+	// ([baselineFrom, from)). TrafficSim probes get a TrafficSim-only
+	// baseline; probes that fell back to PING/MTR-derived metrics get
+	// the same TrafficSim-then-PING-then-MTR order used for the
+	// current-window metrics.
 	baselineByProbeID := make(map[uint]*VoicePathMetrics)
-	for _, p := range trafficSimProbes {
-		bm, err := fetchVoicePathMetrics(ctx, ch, []uint{agentID}, p.ID, baselineFrom)
-		if err == nil && bm != nil {
-			baselineByProbeID[p.ID] = bm
+	{
+		res := make([]*VoicePathMetrics, len(trafficSimProbes))
+		runBounded(ctx, len(trafficSimProbes), voiceFetchConcurrency, func(i int) {
+			bm, err := fetchVoicePathMetrics(ctx, ch, []uint{agentID}, trafficSimProbes[i].ID, baselineFrom, from)
+			if err == nil && bm != nil {
+				res[i] = bm
+			}
+		})
+		for i, p := range trafficSimProbes {
+			if res[i] != nil {
+				baselineByProbeID[p.ID] = res[i]
+			}
 		}
 	}
-	// Probes that fell back to PING-derived metrics (owned AGENT/PING
-	// probes) aren't covered by the loop above — fetch their baselines
-	// with the same TrafficSim-then-PING order used for the
-	// current-window metrics.
-	fillVoiceBaselines(ctx, ch, baselineByProbeID, forwardMetrics, baselineFrom)
+	fillVoiceBaselines(ctx, ch, baselineByProbeID, forwardMetrics, baselineFrom, from)
 	// Reverse baselines live in their own map: forward and reverse
 	// share the probe ID on bidirectional probes, and comparing a
 	// return path against the forward baseline would mask exactly the
@@ -306,7 +334,7 @@ func ComputeAgentVoiceQuality(ctx context.Context, db *gorm.DB, ch *sql.DB, agen
 	// fillVoiceBaselines keys the fetch off each metric's
 	// SourceAgentID, which for reverse metrics is the far-end reporter.
 	reverseBaselineByProbeID := make(map[uint]*VoicePathMetrics)
-	fillVoiceBaselines(ctx, ch, reverseBaselineByProbeID, reverseMetrics, baselineFrom)
+	fillVoiceBaselines(ctx, ch, reverseBaselineByProbeID, reverseMetrics, baselineFrom, from)
 
 	// Determine target agent name for issue detection
 	targetName := ""
@@ -951,4 +979,31 @@ func computeBaselineComparison(probes []*VoicePathMetrics, baselineByProbeID map
 		d.PercentChange = d.MosDelta * 100
 	}
 	return d
+}
+
+// loadLiveAgentNames is batchLoadAgentNames restricted to agents that are
+// not soft-deleted, matching agent.GetAgentByID (which the voice engine
+// used per probe before the lookups were batched). A missing entry means
+// the agent no longer exists.
+func loadLiveAgentNames(ctx context.Context, db *gorm.DB, want map[uint]struct{}) map[uint]string {
+	out := make(map[uint]string, len(want))
+	if db == nil || len(want) == 0 {
+		return out
+	}
+	ids := make([]uint, 0, len(want))
+	for id := range want {
+		ids = append(ids, id)
+	}
+	var rows []struct {
+		ID   uint
+		Name string
+	}
+	if err := db.WithContext(ctx).Model(&agent.Agent{}).Select("id, name").Where("id IN ?", ids).Scan(&rows).Error; err != nil {
+		log.Warnf("[voice] loadLiveAgentNames query failed: %v", err)
+		return out
+	}
+	for _, r := range rows {
+		out[r.ID] = r.Name
+	}
+	return out
 }

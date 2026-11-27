@@ -20,7 +20,7 @@ import { themeService } from '@/services/themeService';
 // NEW: API services wired to your new endpoints
 import {AgentService, ProbeDataService, ProbeService, WorkspaceService} from "@/services/apiService";
 import {findMatchingProbesByProbeId, findProbesByInitialTarget} from "@/utils/probeGrouping";
-import {addProbeDataUnique} from "@/utils/probeData";
+import {addProbeDataUnique, addProbeDataUniqueMany, memoByRows} from "@/utils/probeData";
 
 // WebSocket for real-time updates
 import { useProbeSubscription, type ProbeDataEvent } from "@/composables/useWebSocket";
@@ -219,7 +219,7 @@ function generateTable(probeData: ProbeData) {
 
 // PING: flatten rows -> PingResult[]
 // Handles both raw (snake_case, nanoseconds) and aggregated (camelCase, milliseconds) formats
-function transformPingDataMulti(rows: ProbeData[]): PingResult[] {
+function transformPingDataMultiRaw(rows: ProbeData[]): PingResult[] {
   return rows.map((r) => {
     const p = r.payload as any;
     if (!p) return null;
@@ -251,6 +251,7 @@ function transformPingDataMulti(rows: ProbeData[]): PingResult[] {
     }
   }).filter(Boolean) as PingResult[];
 }
+const transformPingDataMulti = memoByRows(transformPingDataMultiRaw);
 
 // MTR: a single MTR payload -> MtrResult (for title/accordion)
 function transformMtrData(data: ProbeData): MtrResult {
@@ -258,9 +259,10 @@ function transformMtrData(data: ProbeData): MtrResult {
 }
 
 // MTR: multiple rows -> MtrResult[]
-function transformMtrDataMulti(rows: ProbeData[]): MtrResult[] {
+function transformMtrDataMultiRaw(rows: ProbeData[]): MtrResult[] {
   return rows.map(r => transformMtrData((r as any)));
 }
+const transformMtrDataMulti = memoByRows(transformMtrDataMultiRaw);
 
 // MTR: format timestamp for accordion header
 function formatMtrTimestamp(mtr: ProbeData): string {
@@ -353,7 +355,7 @@ function getNotableMtrResults(mtrData: ProbeData[]): { data: ProbeData; reason: 
 }
 
 // TRAFFICSIM: normalize series to match TrafficSimGraph component expectations
-function transformToTrafficSimResult(rows: ProbeData[]): TrafficSimResult[] {
+function transformToTrafficSimResultRaw(rows: ProbeData[]): TrafficSimResult[] {
   return rows.map((r) => {
     const p = r.payload as any;
     return {
@@ -407,6 +409,7 @@ function transformToTrafficSimResult(rows: ProbeData[]): TrafficSimResult[] {
     };
   }).sort((a, b) => new Date(a.reportTime).getTime() - new Date(b.reportTime).getTime());
 }
+const transformToTrafficSimResult = memoByRows(transformToTrafficSimResultRaw);
 
 // ---------- Agent pair parsing (kept; expects grouped data if you add that later) ----------
 async function parseAgentPairData(groups: any) {
@@ -500,11 +503,13 @@ async function reloadData() {
     if (wsRes.status === "fulfilled") state.workspace = wsRes.value as Workspace;
     if (agRes.status === "fulfilled") state.agent = agRes.value as Agent;
 
-    // 2) Load the main probe
-    state.probe = (await ProbeService.get(workspaceID, agentID, probeID)) as Probe;
-
-    // 3) Load related probe list and filter
-    const allProbes = (await ProbeService.list(workspaceID, agentID)) as Probe[];
+    // 2+3) Load the main probe and the agent's probe list in parallel
+    const [probeRes, allProbesRes] = await Promise.all([
+      ProbeService.get(workspaceID, agentID, probeID),
+      ProbeService.list(workspaceID, agentID),
+    ]);
+    state.probe = probeRes as Probe;
+    const allProbes = allProbesRes as Probe[];
     state.probes = findProbesByInitialTarget(state.probe, allProbes);
     console.log("probes:", state.probes);
     
@@ -515,44 +520,48 @@ async function reloadData() {
     state.isAgentProbe = state.probe?.type === 'AGENT';
     state.reciprocalProbe = null;
     
-    // 3b) If AGENT probe, look for reciprocal probe (B→A when we have A→B)
-    if (state.isAgentProbe && firstTarget?.agent_id) {
-      const targetAgentId = firstTarget.agent_id as number;
-      try {
-        // Get probes from the target agent
-        const targetAgentProbes = (await ProbeService.list(workspaceID, String(targetAgentId))) as Probe[];
-        // Find AGENT probe that targets our agent
-        const reciprocal = targetAgentProbes.find(p => 
-          p.type === 'AGENT' && 
-          p.targets?.some(t => t.agent_id === Number(agentID))
-        );
-        if (reciprocal) {
-          state.reciprocalProbe = reciprocal;
-          console.log("Found reciprocal AGENT probe:", reciprocal.id);
+    // 3b/5) The reciprocal-probe lookup, the title's target agent and the
+    // series data are independent — load them concurrently instead of as
+    // a waterfall.
+    const findReciprocal = async () => {
+      // 3b) If AGENT probe, look for reciprocal probe (B→A when we have A→B)
+      if (state.isAgentProbe && firstTarget?.agent_id) {
+        const targetAgentId = firstTarget.agent_id as number;
+        try {
+          // Get probes from the target agent
+          const targetAgentProbes = (await ProbeService.list(workspaceID, String(targetAgentId))) as Probe[];
+          // Find AGENT probe that targets our agent
+          const reciprocal = targetAgentProbes.find(p => 
+            p.type === 'AGENT' && 
+            p.targets?.some(t => t.agent_id === Number(agentID))
+          );
+          if (reciprocal) {
+            state.reciprocalProbe = reciprocal;
+            console.log("Found reciprocal AGENT probe:", reciprocal.id);
+          }
+        } catch (e) {
+          console.log("No reciprocal probe found:", e);
         }
-      } catch (e) {
-        console.log("No reciprocal probe found:", e);
       }
-    }
-
-    // 5) Title from first target (agent ref vs literal)
-    if (firstTarget.agent_id != null) {
-      try {
-        const targ = (await AgentService.get(workspaceID, firstTarget.agent_id as number)) as Agent;
-        state.probeAgent = targ;
-        state.title = targ.name || `agent:${(targ as any).id}`;
-      } catch {
+    };
+    const loadTitle = async () => {
+      // 5) Title from first target (agent ref vs literal)
+      if (firstTarget.agent_id != null) {
+        try {
+          const targ = (await AgentService.get(workspaceID, firstTarget.agent_id as number)) as Agent;
+          state.probeAgent = targ;
+          state.title = targ.name || `agent:${(targ as any).id}`;
+        } catch {
+          state.title = `${state.probe.type} #${state.probe.id}`;
+        }
+      } else if (firstTarget.target) {
+        const split = String(firstTarget.target).split(":");
+        state.title = split[0] || String(firstTarget.target);
+      } else {
         state.title = `${state.probe.type} #${state.probe.id}`;
       }
-    } else if (firstTarget.target) {
-      const split = String(firstTarget.target).split(":");
-      state.title = split[0] || String(firstTarget.target);
-    } else {
-      state.title = `${state.probe.type} #${state.probe.id}`;
-    }
-
-    // 5) Pull series for each probe (await so ready/loading are correct)
-    await loadProbeData();
+    };
+    await Promise.all([findReciprocal(), loadTitle(), loadProbeData()]);
 
     // 6) For AGENT probes, build agentPairData from collected data
     if (state.isAgentProbe && firstTarget?.agent_id != null) {
@@ -658,34 +667,29 @@ async function reloadData() {
             let recipMtr: ProbeData[] = [];
             let recipTraffic: ProbeData[] = [];
             
-            // Fetch PING with aggregation
+            // PING / MTR / TRAFFICSIM are independent — fetch in parallel
             const pingAgg = recipAggregateSec > 0;
-            try {
-              recipPing = await ProbeDataService.byProbe(
-                workspaceID, recipProbe.id,
-                { from: toRFC3339(fromTime), to: toRFC3339(toTime), limit: pingAgg ? undefined : 300, aggregate: pingAgg ? recipAggregateSec : undefined, type: 'PING' }
-              ) as ProbeData[];
-              console.log(`[Reciprocal ${recipProbe.id}] AGENT->PING: Fetched ${recipPing.length} ${pingAgg ? 'aggregated' : 'raw'} rows`);
-            } catch (err) { console.warn(`[Reciprocal ${recipProbe.id}] Failed to fetch PING:`, err); }
-            
-            // Fetch MTR without aggregation
-            try {
-              recipMtr = await ProbeDataService.byProbe(
-                workspaceID, recipProbe.id,
-                { from: toRFC3339(fromTime), to: toRFC3339(toTime), limit: 300, type: 'MTR' }
-              ) as ProbeData[];
-              console.log(`[Reciprocal ${recipProbe.id}] AGENT->MTR: Fetched ${recipMtr.length} raw rows`);
-            } catch (err) { console.warn(`[Reciprocal ${recipProbe.id}] Failed to fetch MTR:`, err); }
-            
-            // Fetch TRAFFICSIM with aggregation
             const trafficAgg = recipAggregateSec > 0;
-            try {
-              recipTraffic = await ProbeDataService.byProbe(
-                workspaceID, recipProbe.id,
-                { from: toRFC3339(fromTime), to: toRFC3339(toTime), limit: trafficAgg ? undefined : 300, aggregate: trafficAgg ? recipAggregateSec : undefined, type: 'TRAFFICSIM' }
-              ) as ProbeData[];
-              console.log(`[Reciprocal ${recipProbe.id}] AGENT->TRAFFICSIM: Fetched ${recipTraffic.length} ${trafficAgg ? 'aggregated' : 'raw'} rows`);
-            } catch (err) { console.warn(`[Reciprocal ${recipProbe.id}] Failed to fetch TRAFFICSIM:`, err); }
+            const range = { from: toRFC3339(fromTime), to: toRFC3339(toTime) };
+            const fetchType = async (type: 'PING' | 'MTR' | 'TRAFFICSIM', agg: boolean): Promise<ProbeData[]> => {
+              try {
+                const rows = await ProbeDataService.byProbe(
+                  workspaceID, recipProbe.id,
+                  { ...range, limit: agg ? undefined : 300, aggregate: agg ? recipAggregateSec : undefined, type }
+                ) as ProbeData[];
+                console.log(`[Reciprocal ${recipProbe.id}] AGENT->${type}: Fetched ${rows.length} ${agg ? 'aggregated' : 'raw'} rows`);
+                return rows;
+              } catch (err) {
+                console.warn(`[Reciprocal ${recipProbe.id}] Failed to fetch ${type}:`, err);
+                return [];
+              }
+            };
+            // MTR is never aggregated (hop data)
+            [recipPing, recipMtr, recipTraffic] = await Promise.all([
+              fetchType('PING', pingAgg),
+              fetchType('MTR', false),
+              fetchType('TRAFFICSIM', trafficAgg),
+            ]);
             
             // Add reverse direction to agentPairData
             state.agentPairData.push({
@@ -874,10 +878,8 @@ async function loadMissingTrafficSimData(from: Date, to: Date): Promise<void> {
               aggregate: useAgg ? aggregateSec : undefined,
               type: subType,
             });
-            for (const d of rows) {
-              addProbeDataUnique(state.probeData, d);
-              addProbeDataUnique(state.trafficSimData, d);
-            }
+            addProbeDataUniqueMany(state.probeData, rows);
+            addProbeDataUniqueMany(state.trafficSimData, rows);
             console.log(`[Probe ${p.id}] Incremental ${subType} gap [${gap.from.toISOString()}..${gap.to.toISOString()}]: +${rows.length} rows`);
           } catch (err) {
             console.warn(`[Probe ${p.id}] Incremental ${subType} fetch failed:`, err);
@@ -923,10 +925,8 @@ async function loadMissingPingData(from: Date, to: Date): Promise<void> {
               aggregate: useAgg ? aggregateSec : undefined,
               type: subType,
             });
-            for (const d of rows) {
-              addProbeDataUnique(state.probeData, d);
-              addProbeDataUnique(state.pingData, d);
-            }
+            addProbeDataUniqueMany(state.probeData, rows);
+            addProbeDataUniqueMany(state.pingData, rows);
             console.log(`[Probe ${p.id}] Incremental ${subType} gap [${gap.from.toISOString()}..${gap.to.toISOString()}]: +${rows.length} rows`);
           } catch (err) {
             console.warn(`[Probe ${p.id}] Incremental ${subType} fetch failed:`, err);
@@ -969,10 +969,8 @@ async function loadMissingMtrData(from: Date, to: Date): Promise<void> {
               asc: false,
               type: subType,
             });
-            for (const d of rows) {
-              addProbeDataUnique(state.probeData, d);
-              addProbeDataUnique(state.mtrData, d);
-            }
+            addProbeDataUniqueMany(state.probeData, rows);
+            addProbeDataUniqueMany(state.mtrData, rows);
             console.log(`[Probe ${p.id}] Incremental ${subType} gap [${gap.from.toISOString()}..${gap.to.toISOString()}]: +${rows.length} rows`);
           } catch (err) {
             console.warn(`[Probe ${p.id}] Incremental ${subType} fetch failed:`, err);
@@ -1084,76 +1082,77 @@ async function loadProbeData(): Promise<void> {
       // AGENT probes are meta-probes that expand to PING, MTR, and TRAFFICSIM
       // Data is stored with the actual sub-type, not 'AGENT', so we need to fetch each separately
       if (probeType === 'AGENT') {
-        // Fetch PING data with aggregation for large time ranges
-        const pingAgg = aggregateSec > 0;
-        try {
-          const pingRows = await ProbeDataService.byProbe(
-            workspaceID,
-            p.id,
-            {
-              from,
-              to,
-              limit: pingAgg ? undefined : 300,
-              asc: false,
-              aggregate: pingAgg ? aggregateSec : undefined,
-              type: 'PING'
+        // PING, MTR and TRAFFICSIM are independent — fetch them in parallel
+        await Promise.all([
+          (async () => {
+            // Fetch PING data with aggregation for large time ranges
+            const pingAgg = aggregateSec > 0;
+            try {
+              const pingRows = await ProbeDataService.byProbe(
+                workspaceID,
+                p.id,
+                {
+                  from,
+                  to,
+                  limit: pingAgg ? undefined : 300,
+                  asc: false,
+                  aggregate: pingAgg ? aggregateSec : undefined,
+                  type: 'PING'
+                }
+              );
+              console.log(`[Probe ${p.id}] AGENT->PING: Fetched ${pingRows.length} ${pingAgg ? 'aggregated' : 'raw'} rows`);
+              addProbeDataUniqueMany(state.probeData, pingRows);
+              addProbeDataUniqueMany(state.pingData, pingRows);
+            } catch (err) {
+              console.warn(`[Probe ${p.id}] Failed to fetch PING data:`, err);
             }
-          );
-          console.log(`[Probe ${p.id}] AGENT->PING: Fetched ${pingRows.length} ${pingAgg ? 'aggregated' : 'raw'} rows`);
-          for (const d of pingRows) {
-            addProbeDataUnique(state.probeData, d);
-            addProbeDataUnique(state.pingData, d);
-          }
-        } catch (err) {
-          console.warn(`[Probe ${p.id}] Failed to fetch PING data:`, err);
-        }
-        
-        // Fetch MTR data - raw traces, frontend does intelligent grouping
-        try {
-          const mtrRows = await ProbeDataService.byProbe(
-            workspaceID,
-            p.id,
-            {
-              from,
-              to,
-              limit: 500,  // Get enough traces for good grouping
-              asc: false,
-              type: 'MTR'
+          })(),
+          (async () => {
+            // Fetch MTR data - raw traces, frontend does intelligent grouping
+            try {
+              const mtrRows = await ProbeDataService.byProbe(
+                workspaceID,
+                p.id,
+                {
+                  from,
+                  to,
+                  limit: 500,  // Get enough traces for good grouping
+                  asc: false,
+                  type: 'MTR'
+                }
+              );
+              console.log(`[Probe ${p.id}] AGENT->MTR: Fetched ${mtrRows.length} raw rows`);
+              addProbeDataUniqueMany(state.probeData, mtrRows);
+              addProbeDataUniqueMany(state.mtrData, mtrRows);
+            } catch (err) {
+              console.warn(`[Probe ${p.id}] Failed to fetch MTR data:`, err);
             }
-          );
-          console.log(`[Probe ${p.id}] AGENT->MTR: Fetched ${mtrRows.length} raw rows`);
-          for (const d of mtrRows) {
-            addProbeDataUnique(state.probeData, d);
-            addProbeDataUnique(state.mtrData, d);
-          }
-        } catch (err) {
-          console.warn(`[Probe ${p.id}] Failed to fetch MTR data:`, err);
-        }
-        
-        // Fetch TRAFFICSIM data with aggregation for large time ranges
-        const trafficAgg = aggregateSec > 0;
-        try {
-          const trafficRows = await ProbeDataService.byProbe(
-            workspaceID,
-            p.id,
-            {
-              from,
-              to,
-              limit: trafficAgg ? undefined : 300,
-              asc: false,
-              aggregate: trafficAgg ? aggregateSec : undefined,
-              type: 'TRAFFICSIM'
+          })(),
+          (async () => {
+            // Fetch TRAFFICSIM data with aggregation for large time ranges
+            const trafficAgg = aggregateSec > 0;
+            try {
+              const trafficRows = await ProbeDataService.byProbe(
+                workspaceID,
+                p.id,
+                {
+                  from,
+                  to,
+                  limit: trafficAgg ? undefined : 300,
+                  asc: false,
+                  aggregate: trafficAgg ? aggregateSec : undefined,
+                  type: 'TRAFFICSIM'
+                }
+              );
+              console.log(`[Probe ${p.id}] AGENT->TRAFFICSIM: Fetched ${trafficRows.length} ${trafficAgg ? 'aggregated' : 'raw'} rows`);
+              addProbeDataUniqueMany(state.probeData, trafficRows);
+              addProbeDataUniqueMany(state.trafficSimData, trafficRows);
+            } catch (err) {
+              console.warn(`[Probe ${p.id}] Failed to fetch TRAFFICSIM data:`, err);
             }
-          );
-          console.log(`[Probe ${p.id}] AGENT->TRAFFICSIM: Fetched ${trafficRows.length} ${trafficAgg ? 'aggregated' : 'raw'} rows`);
-          for (const d of trafficRows) {
-            addProbeDataUnique(state.probeData, d);
-            addProbeDataUnique(state.trafficSimData, d);
-          }
-        } catch (err) {
-          console.warn(`[Probe ${p.id}] Failed to fetch TRAFFICSIM data:`, err);
-        }
-        
+          })(),
+        ]);
+
         return; // Done with AGENT probe
       }
       
@@ -1192,17 +1191,13 @@ async function loadProbeData(): Promise<void> {
         }
       }
 
-      for (const d of rows) {
-        // common bucket
-        addProbeDataUnique(state.probeData, d);
-
-        // per-type buckets
-        const t = (d as any).type as ProbeType;
-        if (t === "PING") addProbeDataUnique(state.pingData, d);
-        if (t === "MTR") addProbeDataUnique(state.mtrData, d);
-        if (t === "RPERF" && !(state.probe as any).server) addProbeDataUnique(state.rperfData, d);
-        if (t === "TRAFFICSIM") addProbeDataUnique(state.trafficSimData, d);
-      }
+      // common bucket, then per-type buckets (one batched push each)
+      addProbeDataUniqueMany(state.probeData, rows);
+      const ofType = (t: string) => rows.filter(d => (d as any).type === t);
+      addProbeDataUniqueMany(state.pingData, ofType("PING"));
+      addProbeDataUniqueMany(state.mtrData, ofType("MTR"));
+      if (!(state.probe as any).server) addProbeDataUniqueMany(state.rperfData, ofType("RPERF"));
+      addProbeDataUniqueMany(state.trafficSimData, ofType("TRAFFICSIM"));
     } catch (err) {
       console.error(`probe ${p.id} fetch failed:`, err);
     }

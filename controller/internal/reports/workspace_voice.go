@@ -21,19 +21,19 @@ import (
 // quality into a top-level workspace score and lists the worst-N
 // agents.
 type WorkspaceVoiceReportSummary struct {
-	Name              string
-	WorkspaceID       uint
-	ReportPeriod      string
-	GeneratedAt       time.Time
-	OverallMos        float64
-	OverallGrade      string
-	TotalAgents       int
-	AgentsWithData    int
-	TotalProbes       int
-	CriticalIssueCnt  int
-	WarningIssueCnt   int
-	TopIssues         []VoiceIssueSummary
-	Agents            []WorkspaceVoiceAgentEntry
+	Name             string
+	WorkspaceID      uint
+	ReportPeriod     string
+	GeneratedAt      time.Time
+	OverallMos       float64
+	OverallGrade     string
+	TotalAgents      int
+	AgentsWithData   int
+	TotalProbes      int
+	CriticalIssueCnt int
+	WarningIssueCnt  int
+	TopIssues        []VoiceIssueSummary
+	Agents           []WorkspaceVoiceAgentEntry
 }
 
 // WorkspaceVoiceAgentEntry is one agent's slice of the workspace
@@ -122,13 +122,17 @@ func (g *Generator) fetchWorkspaceVoiceSummary(ctx context.Context, workspaceID 
 		TotalAgents:  len(agentIDs),
 	}
 
+	// Agents are computed concurrently (bounded); results come back in
+	// agentIDs order.
+	voiceResults := probe.ComputeAgentsVoiceQuality(ctx, g.db, g.ch, agentIDs, from, to)
+
 	var allMOS []float64
-	for _, id := range agentIDs {
+	for i, id := range agentIDs {
 		agentObj, err := agent.GetAgentByID(ctx, g.db, id)
 		if err != nil {
 			continue
 		}
-		vq, err := probe.ComputeAgentVoiceQuality(ctx, g.db, g.ch, id, from, to)
+		vq, err := voiceResults[i].Summary, voiceResults[i].Err
 		if err != nil {
 			log.Warnf("[reports] voice quality for agent %d failed: %v", id, err)
 			continue

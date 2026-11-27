@@ -83,9 +83,17 @@ func ComputeWorkspaceHealthMesh(ctx context.Context, ch *sql.DB, pg *gorm.DB, wo
 		agentIDs[i] = a.ID
 	}
 
-	pingMetrics, _ := getWorkspacePingMetrics(ctx, ch, agentIDs, from)
-	mtrMetrics, _ := getWorkspaceMTRMetrics(ctx, ch, pg, agentIDs, from)
-	trafficMetrics, _ := getWorkspaceTrafficSimMetrics(ctx, ch, agentIDs, from)
+	var (
+		pingMetrics    map[string]pingStats
+		mtrMetrics     map[string]mtrStats
+		trafficMetrics map[string]trafficStats
+	)
+	fetches := []func(){
+		func() { pingMetrics, _ = getWorkspacePingMetrics(ctx, ch, agentIDs, from) },
+		func() { mtrMetrics, _ = getWorkspaceMTRMetrics(ctx, ch, pg, agentIDs, from) },
+		func() { trafficMetrics, _ = getWorkspaceTrafficSimMetrics(ctx, ch, agentIDs, from) },
+	}
+	runBounded(ctx, len(fetches), len(fetches), func(i int) { fetches[i]() })
 
 	mesh := buildHealthMesh(agents, pingMetrics, mtrMetrics, trafficMetrics)
 	mesh.WorkspaceID = workspaceID

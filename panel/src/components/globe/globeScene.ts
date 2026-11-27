@@ -6,6 +6,11 @@
 //    and pauses when the tab or element is hidden
 //  - no auto-rotate or packet motion under prefers-reduced-motion
 //  - device pixel ratio capped at 2
+//  - ambient-only motion (auto-rotate, packets) is capped at ~30fps;
+//    direct interaction renders at full rate
+//  - HTML label positions are only pushed when the camera has moved
+//  - marker/packet geometries are shared, and a data refresh that doesn't
+//    change topology or status swaps data in place instead of rebuilding
 //  - every GPU resource is disposed in dispose()
 
 import * as THREE from 'three'
@@ -29,6 +34,8 @@ export interface GlobeSceneEvents {
 
 const R = 1
 const MARKER_ALT = 0.006
+/** Minimum ms between frames when only ambient motion is running (~30fps) */
+const AMBIENT_FRAME_MS = 33
 
 export function latLonToVec(lat: number, lon: number, radius = R): THREE.Vector3 {
   const phi = THREE.MathUtils.degToRad(90 - lat)
@@ -57,6 +64,8 @@ function arcCurve(a: THREE.Vector3, b: THREE.Vector3): THREE.CubicBezierCurve3 {
 interface ArcObj {
   link: GlobeLink
   curve: THREE.CubicBezierCurve3
+  /** Packet speed in curve-parameter units per second (precomputed) */
+  speed: number
   tube: THREE.Mesh<THREE.TubeGeometry, THREE.MeshBasicMaterial>
   hit: THREE.Mesh<THREE.TubeGeometry, THREE.MeshBasicMaterial>
   packets: { mesh: THREE.Mesh; forward: boolean; offset: number }[]
@@ -96,6 +105,22 @@ export class GlobeScene {
   private resizeObs: ResizeObserver
   private intersectObs: IntersectionObserver
   private downAt: { x: number; y: number } | null = null
+  private width = 0
+  private height = 0
+  private interacting = false
+  private lastRender = 0
+  private lastCamKey = ''
+  private dataKey = ''
+  private pendingPointer: { x: number; y: number } | null = null
+  private pointerFrame = 0
+  private globeSphere = new THREE.Sphere(new THREE.Vector3(), R)
+  // Geometries shared by every marker / packet (flagged so clearContent keeps them)
+  private sharedGeo = {
+    dot: new THREE.SphereGeometry(0.014, 16, 12),
+    ring: new THREE.RingGeometry(0.022, 0.03, 32),
+    packet: new THREE.SphereGeometry(0.0055, 10, 8),
+    packetIssue: new THREE.SphereGeometry(0.0075, 10, 8),
+  }
 
   constructor(private container: HTMLElement, private events: GlobeSceneEvents = {}) {
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -124,7 +149,12 @@ export class GlobeScene {
     this.controls.addEventListener('start', () => {
       this.controls.autoRotate = false
       this.focusAnim = null
+      this.interacting = true
     })
+    this.controls.addEventListener('end', () => {
+      this.interacting = false
+    })
+    for (const g of Object.values(this.sharedGeo)) g.userData.shared = true
 
     // Globe surface: equirectangular canvas texture drawn from land polygons
     this.textureCanvas.width = 2048
@@ -199,13 +229,45 @@ export class GlobeScene {
   }
 
   setData(nodes: GlobeNode[], links: GlobeLink[]) {
+    // A periodic refresh usually changes only metric values, not which
+    // nodes/links exist or their status. In that case swap the data objects
+    // in place (hover cards read them) and keep every GPU buffer.
+    const key = GlobeScene.dataKey(nodes, links)
+    if (key === this.dataKey && this.nodes.length + this.arcs.length > 0) {
+      const nodeById = new Map(nodes.map(n => [n.id, n]))
+      const linkById = new Map(links.map(l => [l.id, l]))
+      for (const n of this.nodes) {
+        const next = nodeById.get(n.node.id)
+        if (!next) continue
+        n.node = next
+        n.dot.userData.pick = { kind: 'node', node: next } satisfies GlobePick
+        n.ring.userData.pick = n.dot.userData.pick
+      }
+      for (const a of this.arcs) {
+        const next = linkById.get(a.link.id)
+        if (!next) continue
+        a.link = next
+        const pick: GlobePick = { kind: 'link', link: next }
+        a.tube.userData.pick = pick
+        a.hit.userData.pick = pick
+      }
+      if (this.hovered?.kind === 'node') {
+        const n = nodeById.get(this.hovered.node.id)
+        this.hovered = n ? { kind: 'node', node: n } : null
+      } else if (this.hovered?.kind === 'link') {
+        const l = linkById.get(this.hovered.link.id)
+        this.hovered = l ? { kind: 'link', link: l } : null
+      }
+      return
+    }
+    this.dataKey = key
     this.clearContent()
     const byId = new Map<number, NodeObj>()
 
     for (const node of nodes) {
       const pos = latLonToVec(node.geo.lat, node.geo.lon, R + MARKER_ALT)
       const dot = new THREE.Mesh(
-        new THREE.SphereGeometry(0.014, 16, 12),
+        this.sharedGeo.dot,
         new THREE.MeshBasicMaterial({ color: this.colorFor(node.online ? node.status : 'unknown') }),
       )
       dot.position.copy(pos)
@@ -213,7 +275,7 @@ export class GlobeScene {
 
       // Ring = destination health for this agent (its non-agent targets)
       const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.022, 0.03, 32),
+        this.sharedGeo.ring,
         new THREE.MeshBasicMaterial({
           color: this.colorFor(node.destStatus),
           transparent: true,
@@ -264,7 +326,7 @@ export class GlobeScene {
         for (const [forward, st] of dirs) {
           if (!st) continue
           const m = new THREE.Mesh(
-            new THREE.SphereGeometry(issue ? 0.0075 : 0.0055, 10, 8),
+            issue ? this.sharedGeo.packetIssue : this.sharedGeo.packet,
             new THREE.MeshBasicMaterial({ color: this.colorFor(st) }),
           )
           packets.push({ mesh: m, forward, offset: Math.random() })
@@ -273,7 +335,8 @@ export class GlobeScene {
       }
 
       this.content.add(tube, hit)
-      this.arcs.push({ link, curve, tube, hit, packets })
+      const speed = 0.22 / Math.max(0.4, curve.getLength())
+      this.arcs.push({ link, curve, speed, tube, hit, packets })
     }
 
     this.applyEmphasis()
@@ -330,6 +393,7 @@ export class GlobeScene {
 
   dispose() {
     cancelAnimationFrame(this.frame)
+    cancelAnimationFrame(this.pointerFrame)
     this.running = false
     this.resizeObs.disconnect()
     this.intersectObs.disconnect()
@@ -340,6 +404,7 @@ export class GlobeScene {
     el.removeEventListener('pointerdown', this.onPointerDown)
     el.removeEventListener('pointerup', this.onPointerUp)
     this.clearContent()
+    for (const g of Object.values(this.sharedGeo)) g.dispose()
     this.globe.geometry.dispose()
     this.globe.material.dispose()
     this.glow.geometry.dispose()
@@ -351,6 +416,13 @@ export class GlobeScene {
   }
 
   // ---------------------------------------------------------------------------
+
+  /** Identity of everything that affects geometry or colour */
+  private static dataKey(nodes: GlobeNode[], links: GlobeLink[]): string {
+    const n = nodes.map(x => `${x.id}:${x.geo.lat},${x.geo.lon}:${x.online ? x.status : 'unknown'}:${x.destStatus}:${x.destTotal > 0 ? 1 : 0}`)
+    const l = links.map(x => `${x.id}:${x.a}-${x.b}:${x.worst}:${x.forwardStatus ?? ''}:${x.reverseStatus ?? ''}`)
+    return n.join('|') + '#' + l.join('|')
+  }
 
   private colorFor(status: LinkStatus): THREE.Color {
     return new THREE.Color(statusColor(status) || '#94a3b8')
@@ -431,10 +503,14 @@ export class GlobeScene {
     const rect = this.renderer.domElement.getBoundingClientRect()
     this.pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
     this.raycaster.setFromCamera(this.pointer, this.camera)
-    const targets: THREE.Object3D[] = [this.globe, ...this.nodes.map(n => n.dot), ...this.arcs.map(a => a.hit)]
+    // Occlusion by the globe is an analytic ray/sphere test rather than a
+    // raycast against its ~12k triangles.
+    const surface = this.raycaster.ray.intersectSphere(this.globeSphere, new THREE.Vector3())
+    const surfaceDist = surface ? surface.distanceTo(this.raycaster.ray.origin) : Infinity
+    const targets: THREE.Object3D[] = [...this.nodes.map(n => n.dot), ...this.arcs.map(a => a.hit)]
     const hits = this.raycaster.intersectObjects(targets, false)
     for (const h of hits) {
-      if (h.object === this.globe) return null // occluded by the globe
+      if (h.distance > surfaceDist) return null // behind the globe
       const p = h.object.userData.pick as GlobePick | undefined
       if (p) return p
     }
@@ -443,7 +519,19 @@ export class GlobeScene {
 
   private onPointerMove = (e: PointerEvent) => {
     if (e.buttons) return // dragging
-    const p = this.pick(e.clientX, e.clientY)
+    // Pointer events can fire several times per frame; pick once per frame.
+    this.pendingPointer = { x: e.clientX, y: e.clientY }
+    if (this.pointerFrame) return
+    this.pointerFrame = requestAnimationFrame(() => {
+      this.pointerFrame = 0
+      const pt = this.pendingPointer
+      this.pendingPointer = null
+      if (pt) this.handleHover(pt.x, pt.y)
+    })
+  }
+
+  private handleHover(clientX: number, clientY: number) {
+    const p = this.pick(clientX, clientY)
     const same = (p?.kind === 'link' && this.hovered?.kind === 'link' && p.link.id === this.hovered.link.id)
       || (p?.kind === 'node' && this.hovered?.kind === 'node' && p.node.id === this.hovered.node.id)
       || (!p && !this.hovered)
@@ -453,10 +541,13 @@ export class GlobeScene {
       this.applyEmphasis()
       this.invalidate()
     }
-    this.events.onHover?.(p, e.clientX, e.clientY)
+    this.events.onHover?.(p, clientX, clientY)
   }
 
   private onPointerLeave = () => {
+    cancelAnimationFrame(this.pointerFrame)
+    this.pointerFrame = 0
+    this.pendingPointer = null
     this.hovered = null
     this.applyEmphasis()
     this.invalidate()
@@ -481,6 +572,9 @@ export class GlobeScene {
     const w = this.container.clientWidth
     const h = this.container.clientHeight
     if (!w || !h) return
+    this.width = w
+    this.height = h
+    this.lastCamKey = '' // force a label refresh
     this.renderer.setSize(w, h, false)
     this.renderer.domElement.style.width = `${w}px`
     this.renderer.domElement.style.height = `${h}px`
@@ -531,8 +625,7 @@ export class GlobeScene {
         const now = performance.now() / 1000
         for (const a of this.arcs) {
           for (const p of a.packets) {
-            const speed = 0.22 / Math.max(0.4, a.curve.getLength())
-            let t = (now * speed + p.offset) % 1
+            let t = (now * a.speed + p.offset) % 1
             if (!p.forward) t = 1 - t
             p.mesh.position.copy(a.curve.getPoint(t))
           }
@@ -540,8 +633,16 @@ export class GlobeScene {
         this.needsRender = true
       }
 
-      if (this.needsRender) {
+      // Ambient-only motion (auto-rotate drift, packets) doesn't need 60fps.
+      // Direct interaction, focus flights and one-off invalidations render
+      // immediately.
+      // Damping after a drag (auto-rotate is off by then) counts as interaction.
+      const settling = controlsMoved && !this.controls.autoRotate
+      const ambientOnly = !this.interacting && !this.focusAnim && !settling
+      const throttled = ambientOnly && nowMs - this.lastRender < AMBIENT_FRAME_MS
+      if (this.needsRender && !throttled) {
         this.renderer.render(this.scene, this.camera)
+        this.lastRender = nowMs
         this.needsRender = false
         this.emitLabels()
       }
@@ -558,7 +659,13 @@ export class GlobeScene {
 
   private emitLabels() {
     if (!this.events.onLabels) return
-    const rect = this.renderer.domElement.getBoundingClientRect()
+    // Label positions depend only on the camera and viewport size, so skip
+    // the DOM writes on frames where only packets moved.
+    const e = this.camera.matrixWorld.elements
+    const camKey = `${e[12].toFixed(5)},${e[13].toFixed(5)},${e[14].toFixed(5)},${this.nodes.length}`
+    if (camKey === this.lastCamKey) return
+    this.lastCamKey = camKey
+    const rect = { width: this.width, height: this.height }
     const camDir = this.camera.position.clone().normalize()
     const v = new THREE.Vector3()
     this.events.onLabels(this.nodes.map(n => {
@@ -578,7 +685,7 @@ export class GlobeScene {
     this.content.traverse(obj => {
       const mesh = obj as THREE.Mesh
       if (mesh.isMesh) {
-        mesh.geometry.dispose()
+        if (!mesh.geometry.userData.shared) mesh.geometry.dispose()
         ;(mesh.material as THREE.Material).dispose()
       }
     })
@@ -586,5 +693,6 @@ export class GlobeScene {
     this.arcs = []
     this.nodes = []
     this.hovered = null
+    this.lastCamKey = '' // node set changed: labels must be re-positioned
   }
 }
