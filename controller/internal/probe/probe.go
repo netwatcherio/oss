@@ -1539,55 +1539,26 @@ func getPublicIP(ctx context.Context, db *gorm.DB, ch *sql.DB, agentID uint) (st
 		publicIP = agentByID.PublicIPOverride
 		log.Debugf("[getPublicIP] agent %d: using PublicIPOverride=%q", agentID, publicIP)
 	} else {
-		netInfoPayload, err := GetLatestNetInfoForAgent(ctx, ch, uint64(agentID), nil)
+		entry, err := latestNetInfo(ctx, ch, agentID)
 		if err != nil {
-			log.Errorf("[getPublicIP] agent %d: GetLatestNetInfoForAgent failed: %v", agentID, err)
+			log.Debugf("[getPublicIP] agent %d: %v", agentID, err)
 			return "", err
-		}
-		if netInfoPayload == nil || netInfoPayload.Payload == nil {
-			log.Errorf("[getPublicIP] agent %d: no NETINFO payload found", agentID)
-			return "", fmt.Errorf("no netinfo payload found for agent %d", agentID)
 		}
 
 		// Check data age - fail only if too old
-		dataAge := time.Since(netInfoPayload.CreatedAt)
+		dataAge := time.Since(entry.createdAt)
 		if dataAge > netInfoMaxAge {
-			log.Errorf("[getPublicIP] agent %d: NETINFO too stale (%v old, max %v) - cannot use",
+			log.Debugf("[getPublicIP] agent %d: NETINFO too stale (%v old, max %v) - cannot use",
 				agentID, dataAge.Round(time.Second), netInfoMaxAge)
 			return "", fmt.Errorf("netinfo too stale for agent %d (%v old)", agentID, dataAge.Round(time.Second))
 		}
-
-		// Warn if somewhat stale but still usable
 		if dataAge > netInfoWarnAge {
-			log.Warnf("[getPublicIP] agent %d: NETINFO is %v old (warn threshold: %v), still using",
+			log.Debugf("[getPublicIP] agent %d: NETINFO is %v old (warn threshold: %v), still using",
 				agentID, dataAge.Round(time.Second), netInfoWarnAge)
 		}
 
-		// CRITICAL: Verify the NETINFO record is for the correct agent
-		if netInfoPayload.AgentID != agentID {
-			log.Errorf("[getPublicIP] AGENT MISMATCH! Requested agent %d but got NETINFO for agent %d",
-				agentID, netInfoPayload.AgentID)
-			return "", fmt.Errorf("agent mismatch: requested %d, got %d", agentID, netInfoPayload.AgentID)
-		}
-
-		var netInfo = struct {
-			LocalAddress     string    `json:"local_address" bson:"local_address"`
-			DefaultGateway   string    `json:"default_gateway" bson:"default_gateway"`
-			PublicAddress    string    `json:"public_address" bson:"public_address"`
-			InternetProvider string    `json:"internet_provider" bson:"internet_provider"`
-			Lat              string    `json:"lat" bson:"lat"`
-			Long             string    `json:"long" bson:"long"`
-			Timestamp        time.Time `json:"timestamp" bson:"timestamp"`
-		}{}
-
-		err = json.Unmarshal(netInfoPayload.Payload, &netInfo)
-		if err != nil {
-			return "", err
-		}
-
-		publicIP = netInfo.PublicAddress
-		log.Infof("[getPublicIP] agent %d: NETINFO probe %d returned PublicAddress=%q (age: %v, record_agent_id=%d)",
-			agentID, netInfoPayload.ProbeID, publicIP, dataAge.Round(time.Second), netInfoPayload.AgentID)
+		publicIP = entry.publicIP
+		log.Debugf("[getPublicIP] agent %d: PublicAddress=%q (age: %v)", agentID, publicIP, dataAge.Round(time.Second))
 	}
 	return publicIP, nil
 }

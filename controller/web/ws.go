@@ -14,6 +14,7 @@ import (
 	"netwatcher-controller/internal/users"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -257,34 +258,29 @@ func getAgentWebsocketEvents(db *gorm.DB, ch *sql.DB) neffos.Namespaces {
 					return errors.New("unauthorized: no agent in connection state")
 				}
 
-				a, err := agent.GetAgentByID(context.TODO(), db, aid)
-				if err != nil {
-					log.Error(err)
-					return err
+				// Building the list can take a while for TrafficSim servers
+				// (one expansion per client probe). neffos handles an
+				// agent's messages one at a time, so doing it inline stalls
+				// every probe_post from that agent behind it. Build in the
+				// background, at most one build per agent at a time.
+				// Keyed by connection so a reconnecting agent isn't made to
+				// wait for a build still running for its old connection.
+				inflightKey := nsConn.Conn.ID()
+				if _, busy := probeGetInFlight.LoadOrStore(inflightKey, struct{}{}); busy {
+					log.Debugf("[probe_get] agent %d: previous request still building, skipping", aid)
+					return nil
 				}
-				if err := agent.UpdateAgentSeen(context.TODO(), db, a.ID, time.Now()); err != nil {
-					log.Error(err)
-				}
-
-				ownedP, err := probe.ListForAgent(context.TODO(), db, ch, a.ID)
-				if err != nil {
-					log.Errorf("probe_get: %v", err)
-				}
-
-				typeCounts := make(map[string]int)
-				var probeIDs []uint
-				for _, p := range ownedP {
-					typeCounts[string(p.Type)]++
-					probeIDs = append(probeIDs, p.ID)
-				}
-				log.Infof("[probe_get] agent %d: sending %d probes %v (IDs: %v)", a.ID, len(ownedP), typeCounts, probeIDs)
-
-				payload, err := json.Marshal(ownedP)
-				if err != nil {
-					return err
-				}
-
-				nsConn.Emit("probe_get", payload)
+				go func() {
+					defer probeGetInFlight.Delete(inflightKey)
+					ctx, cancel := context.WithTimeout(context.Background(), probeGetBuildTimeout)
+					defer cancel()
+					payload, err := buildProbeGetPayload(ctx, db, ch, aid)
+					if err != nil {
+						log.Errorf("[probe_get] agent %d: %v", aid, err)
+						return
+					}
+					nsConn.Emit("probe_get", payload)
+				}()
 				return nil
 			},
 
@@ -325,7 +321,7 @@ func getAgentWebsocketEvents(db *gorm.DB, ch *sql.DB) neffos.Namespaces {
 				if pp.TargetAgent > 0 {
 					targetInfo = fmt.Sprintf("agent:%d", pp.TargetAgent)
 				}
-				log.Infof("[probe_post] agent=%d probe=%d type=%s target=%s",
+				log.Debugf("[probe_post] agent=%d probe=%d type=%s target=%s",
 					aid, pp.ProbeID, pp.Type, targetInfo)
 
 				if pp.ProbeID != 0 {
@@ -591,4 +587,41 @@ func getPanelWebsocketEvents(db *gorm.DB, ch *sql.DB) neffos.Namespaces {
 			},
 		},
 	}
+}
+
+// probeGetInFlight tracks connections whose probe list is currently being built.
+var probeGetInFlight sync.Map // connection ID (string) -> struct{}
+
+// probeGetBuildTimeout bounds a single probe list build.
+const probeGetBuildTimeout = 2 * time.Minute
+
+// buildProbeGetPayload builds the JSON probe list sent in reply to probe_get.
+func buildProbeGetPayload(ctx context.Context, db *gorm.DB, ch *sql.DB, aid uint) ([]byte, error) {
+	a, err := agent.GetAgentByID(ctx, db, aid)
+	if err != nil {
+		return nil, err
+	}
+	if err := agent.UpdateAgentSeen(ctx, db, a.ID, time.Now()); err != nil {
+		log.Error(err)
+	}
+
+	start := time.Now()
+	ownedP, err := probe.ListForAgent(ctx, db, ch, a.ID)
+	if err != nil {
+		log.Errorf("probe_get: %v", err)
+	}
+
+	typeCounts := make(map[string]int)
+	var probeIDs []uint
+	for _, p := range ownedP {
+		typeCounts[string(p.Type)]++
+		probeIDs = append(probeIDs, p.ID)
+	}
+	took := time.Since(start)
+	if took > 10*time.Second {
+		log.Warnf("[probe_get] agent %d: building %d probes took %v", a.ID, len(ownedP), took.Round(time.Millisecond))
+	}
+	log.Infof("[probe_get] agent %d: sending %d probes %v (IDs: %v, built in %v)", a.ID, len(ownedP), typeCounts, probeIDs, took.Round(time.Millisecond))
+
+	return json.Marshal(ownedP)
 }

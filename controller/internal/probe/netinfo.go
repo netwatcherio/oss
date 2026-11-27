@@ -21,6 +21,9 @@ func initNetInfo(db *sql.DB) {
 				return err
 			}
 
+			// Keep the in-memory copy used by probe expansion current.
+			rememberNetInfo(data.AgentID, p.PublicAddress, p.Geo, data.CreatedAt)
+
 			// Log with agent ID for debugging IP resolution issues
 			log.Infof("[netinfo] agent=%d probe=%d wan=%s lan=%s gw=%s source=%s",
 				data.AgentID, data.ProbeID, p.PublicAddress, p.LocalAddress, p.DefaultGateway, p.Source)

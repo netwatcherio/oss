@@ -625,7 +625,7 @@ func GetLatestNetInfoForAgent(
 	agentID uint64,
 	probeID *uint64, // pass nil to ignore probe_id
 ) (*ProbeData, error) {
-	log.Infof("[IP-DEBUG] GetLatestNetInfoForAgent: querying NETINFO for agent_id=%d", agentID)
+	log.Debugf("[IP-DEBUG] GetLatestNetInfoForAgent: querying NETINFO for agent_id=%d", agentID)
 	typ := string(TypeNetInfo) // or string(probe.TypeNetInfo) if you prefer
 	params := FindParams{
 		Type:    &typ,
@@ -640,7 +640,7 @@ func GetLatestNetInfoForAgent(
 		return nil, err
 	}
 	if result != nil {
-		log.Infof("[IP-DEBUG] GetLatestNetInfoForAgent: found record for agent %d - result.AgentID=%d, ProbeID=%d",
+		log.Debugf("[IP-DEBUG] GetLatestNetInfoForAgent: found record for agent %d - result.AgentID=%d, ProbeID=%d",
 			agentID, result.AgentID, result.ProbeID)
 	} else {
 		log.Warnf("[IP-DEBUG] GetLatestNetInfoForAgent: no record found for agent %d", agentID)

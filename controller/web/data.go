@@ -70,7 +70,7 @@ func panelProbeData(api fiber.Router, pg *gorm.DB, ch *sql.DB) {
 		wID := uintParam(c, "id")
 		lookback := intOrDefault(c.Query("lookback"), 15)
 
-		matrix, err := probe.GetWorkspaceConnectivityMatrix(c.UserContext(), ch, pg, wID, lookback)
+		matrix, err := probe.GetWorkspaceConnectivityMatrixCached(c.UserContext(), ch, pg, wID, lookback)
 		if err != nil {
 			log.Printf("[connectivity-matrix] workspace=%d error: %v", wID, err)
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})

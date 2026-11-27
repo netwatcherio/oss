@@ -140,7 +140,7 @@ func GetWorkspaceConnectivityMatrix(ctx context.Context, ch *sql.DB, pg *gorm.DB
 	}
 
 	// Build source agents list, with locations from their latest NETINFO
-	netInfo := getLatestNetInfoForAgents(ctx, ch, agentIDs, time.Now().UTC().Add(-agentGeoLookback))
+	netInfo := netInfoForAgents(ctx, ch, agentIDs, time.Now().UTC().Add(-agentGeoLookback))
 	sourceAgents := make([]AgentSummary, len(agents))
 	for i, a := range agents {
 		sourceAgents[i] = AgentSummary{

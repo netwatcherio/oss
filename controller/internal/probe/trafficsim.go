@@ -15,7 +15,7 @@ func initTrafficSim(db *sql.DB, pg *gorm.DB) {
 		nil,
 		func(ctx context.Context, data ProbeData, p TrafficSimResult) error {
 			log.Infof("[trafficsim] RAW payload bytes: %s", string(data.Payload))
-			log.Infof("[trafficsim] Parsed TrafficSimResult: %+v", p)
+			log.Debugf("[trafficsim] Parsed TrafficSimResult: %+v", p)
 
 			if err := SaveRecordWithAlertEval(ctx, db, pg, data, string(TypeTrafficSim), p); err != nil {
 				log.WithError(err).Error("save trafficsim record (CH)")
