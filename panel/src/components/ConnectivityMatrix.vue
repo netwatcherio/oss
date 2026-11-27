@@ -3,6 +3,7 @@ import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import type { ConnectivityMatrix, ConnectivityMatrixEntry, ProbeStatusSummary, TargetLabel, AgentSummary } from '@/types'
 import MatrixCell from './MatrixCell.vue'
 import request from '@/services/request'
+import { severityOf, isIssue, STATUSES, STATUS_LABEL, STATUS_ICON, type LinkStatus } from '@/utils/status'
 
 const props = defineProps<{
   workspaceId: number
@@ -23,10 +24,15 @@ const savedPrefs = (() => {
 })()
 const selectedLookback = ref<number>(savedPrefs.lookback ?? 15)
 const offlineExpanded = ref<boolean>(savedPrefs.offlineExpanded ?? false)
-watch([selectedLookback, offlineExpanded], () => {
+const viewMode = ref<'detailed' | 'compact'>(savedPrefs.viewMode === 'compact' ? 'compact' : 'detailed')
+const issuesOnly = ref<boolean>(savedPrefs.issuesOnly ?? false)
+const search = ref('')
+watch([selectedLookback, offlineExpanded, viewMode, issuesOnly], () => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({
     lookback: selectedLookback.value,
     offlineExpanded: offlineExpanded.value,
+    viewMode: viewMode.value,
+    issuesOnly: issuesOnly.value,
   }))
 })
 
@@ -271,27 +277,35 @@ const targetAgentMatch = computed(() => {
   return null
 })
 
-// Status severity for problem-first ordering (higher = worse)
-const statusSeverity: Record<string, number> = { healthy: 0, unknown: 1, blocked: 1, degraded: 2, critical: 3 }
-
-function entrySeverity(e: ConnectivityMatrixEntry): number {
-  if (e.worst_status) return statusSeverity[e.worst_status] ?? 0
-  let worst = 0
-  for (const ps of e.probe_status) worst = Math.max(worst, statusSeverity[ps.status] ?? 0)
+function entryStatus(e: ConnectivityMatrixEntry): LinkStatus {
+  if (e.worst_status) return e.worst_status
+  let worst: LinkStatus = 'unknown'
+  let sev = -1
+  for (const ps of e.probe_status) {
+    const v = severityOf(ps.status)
+    if (v > sev) { sev = v; worst = ps.status }
+  }
   return worst
 }
 
-// Per-source stats: does the agent have any probe data, and how bad is its worst link
-const sourceStats = computed(() => {
-  const stats = new Map<number, { hasData: boolean; worst: number }>()
-  for (const e of matrixData.value?.entries ?? []) {
-    const s = stats.get(e.source_agent_id) ?? { hasData: false, worst: -1 }
-    s.hasData = true
-    s.worst = Math.max(s.worst, entrySeverity(e))
-    stats.set(e.source_agent_id, s)
-  }
-  return stats
-})
+function entrySeverity(e: ConnectivityMatrixEntry): number {
+  return severityOf(entryStatus(e))
+}
+
+interface LineStats { hasData: boolean; worst: number; worstStatus: LinkStatus; issues: number; total: number }
+
+function emptyStats(): LineStats {
+  return { hasData: false, worst: -1, worstStatus: 'unknown', issues: 0, total: 0 }
+}
+
+function addToStats(stats: LineStats, e: ConnectivityMatrixEntry) {
+  const status = entryStatus(e)
+  const sev = severityOf(status)
+  stats.hasData = true
+  stats.total++
+  if (isIssue(status)) stats.issues++
+  if (sev > stats.worst) { stats.worst = sev; stats.worstStatus = status }
+}
 
 // Set of offline agent IDs for quick lookup
 const offlineAgentIds = computed(() => {
@@ -303,23 +317,79 @@ const offlineAgentIds = computed(() => {
   return ids
 })
 
+// Per-row (source) and per-column (target) health summaries
+const sourceStats = computed(() => {
+  const stats = new Map<number, LineStats>()
+  for (const e of matrixData.value?.entries ?? []) {
+    const s = stats.get(e.source_agent_id) ?? emptyStats()
+    addToStats(s, e)
+    stats.set(e.source_agent_id, s)
+  }
+  return stats
+})
+
+// Column stats only count online sources so a dead agent doesn't paint a column red
+const targetStats = computed(() => {
+  const stats = new Map<string, LineStats>()
+  for (const e of matrixData.value?.entries ?? []) {
+    if (offlineAgentIds.value.has(e.source_agent_id)) continue
+    const s = stats.get(e.target_id) ?? emptyStats()
+    addToStats(s, e)
+    stats.set(e.target_id, s)
+  }
+  return stats
+})
+
+// Workspace-wide link counts by status (online sources only), for the summary bar
+const statusCounts = computed(() => {
+  const counts: Record<LinkStatus, number> = { healthy: 0, degraded: 0, critical: 0, blocked: 0, unknown: 0 }
+  for (const e of matrixData.value?.entries ?? []) {
+    if (offlineAgentIds.value.has(e.source_agent_id)) continue
+    counts[entryStatus(e)]++
+  }
+  return counts
+})
+
+const totalLinks = computed(() => Object.values(statusCounts.value).reduce((a, b) => a + b, 0))
+const issueCount = computed(() => statusCounts.value.critical + statusCounts.value.degraded)
+
+// Search: narrows rows and/or columns whose names match
+const searchQuery = computed(() => search.value.trim().toLowerCase())
+
+function matchesSearch(name: string): boolean {
+  return name.toLowerCase().includes(searchQuery.value)
+}
+
+const searchHitsRows = computed(() =>
+  !!searchQuery.value && (matrixData.value?.source_agents.some(a => matchesSearch(a.name)) ?? false)
+)
+const searchHitsCols = computed(() =>
+  !!searchQuery.value && (matrixData.value?.target_labels.some(t => matchesSearch(t.name)) ?? false)
+)
+
 // Online source rows, problem-first: most severe links at the top, then agents
 // with data, then alphabetical. Backend already provides a stable base order.
 const onlineSources = computed(() => {
   if (!matrixData.value) return []
   return matrixData.value.source_agents
     .filter(a => a.is_online)
+    .filter(a => !issuesOnly.value || (sourceStats.value.get(a.id)?.issues ?? 0) > 0)
+    .filter(a => !searchHitsRows.value || matchesSearch(a.name))
     .sort((a, b) => {
       const wa = sourceStats.value.get(a.id)?.worst ?? -1
       const wb = sourceStats.value.get(b.id)?.worst ?? -1
       if (wa !== wb) return wb - wa
+      const ia = sourceStats.value.get(a.id)?.issues ?? 0
+      const ib = sourceStats.value.get(b.id)?.issues ?? 0
+      if (ia !== ib) return ib - ia
       return a.name.localeCompare(b.name)
     })
 })
 
 // Offline sources collapse into a summary row at the bottom of the grid
 const offlineSources = computed(() =>
-  matrixData.value?.source_agents.filter(a => !a.is_online) ?? []
+  (matrixData.value?.source_agents.filter(a => !a.is_online) ?? [])
+    .filter(a => !searchHitsRows.value || matchesSearch(a.name))
 )
 
 // Check whether an agent-type target column belongs to an offline agent
@@ -332,9 +402,77 @@ function isOfflineTarget(target: TargetLabel): boolean {
 // Offline-agent columns are hidden while the offline section is collapsed.
 const visibleTargets = computed(() => {
   if (!matrixData.value) return []
-  if (offlineExpanded.value) return matrixData.value.target_labels
-  return matrixData.value.target_labels.filter(t => !isOfflineTarget(t))
+  return matrixData.value.target_labels
+    .filter(t => offlineExpanded.value || !isOfflineTarget(t))
+    .filter(t => !issuesOnly.value || (targetStats.value.get(t.id)?.issues ?? 0) > 0)
+    .filter(t => !searchHitsCols.value || matchesSearch(t.name))
 })
+
+// Precomputed grid model so the template does one lookup per cell
+interface GridCell {
+  target: TargetLabel
+  entry?: ConnectivityMatrixEntry
+  reverse?: ConnectivityMatrixEntry
+  reverseStatus?: LinkStatus
+  isSelf: boolean
+  isAgentToAgent: boolean
+  asymmetric: boolean
+}
+
+function buildCells(source: AgentSummary): GridCell[] {
+  return visibleTargets.value.map(target => {
+    const isSelf = `agent:${source.id}` === target.id
+    const entry = isSelf ? undefined : getEntry(source.id, target.id)
+    const reverse = isSelf ? undefined : getReversePath(source.id, target.id)
+    const reverseStatus = reverse ? entryStatus(reverse) : undefined
+    const forwardStatus = entry ? entryStatus(entry) : undefined
+    return {
+      target,
+      entry,
+      reverse,
+      reverseStatus,
+      isSelf,
+      isAgentToAgent: isAgentToAgent(target.id) && !isSelf,
+      asymmetric: !!(forwardStatus && reverseStatus && severityOf(forwardStatus) !== severityOf(reverseStatus)
+        && (isIssue(forwardStatus) || isIssue(reverseStatus))),
+    }
+  })
+}
+
+const onlineRows = computed(() => onlineSources.value.map(source => ({ source, cells: buildCells(source) })))
+const offlineRows = computed(() =>
+  offlineExpanded.value ? offlineSources.value.map(source => ({ source, cells: buildCells(source) })) : []
+)
+
+const hasVisibleGrid = computed(() => onlineRows.value.length > 0 && visibleTargets.value.length > 0)
+
+function reverseTitle(cell: GridCell): string {
+  if (!cell.reverseStatus) return ''
+  const base = `Return path (${cell.target.name} → source): ${STATUS_LABEL[cell.reverseStatus]}`
+  return cell.asymmetric ? `${base} — asymmetric: directions differ` : base
+}
+
+// Crosshair hover: one delegated listener instead of one per cell
+const hoverRow = ref<number | null>(null)
+const hoverCol = ref<string | null>(null)
+
+function onGridOver(event: MouseEvent) {
+  const el = (event.target as HTMLElement).closest<HTMLElement>('[data-row],[data-col]')
+  const row = el?.dataset.row
+  const col = el?.dataset.col
+  hoverRow.value = row !== undefined ? Number(row) : null
+  hoverCol.value = col ?? null
+}
+
+function onGridLeave() {
+  hoverRow.value = null
+  hoverCol.value = null
+}
+
+function clearFilters() {
+  issuesOnly.value = false
+  search.value = ''
+}
 
 onMounted(() => {
   fetchMatrix()
@@ -350,21 +488,68 @@ onUnmounted(() => {
 <template>
   <div class="connectivity-matrix-container">
     <div class="matrix-header">
-      <h3 class="matrix-title">
-        <i class="bi bi-grid-3x3"></i>
-        Connectivity Matrix
-      </h3>
+      <div class="title-block">
+        <h3 class="matrix-title">
+          <i class="bi bi-grid-3x3"></i>
+          Connectivity Matrix
+        </h3>
+        <span v-if="matrixData" class="matrix-subtitle nw-num">
+          {{ onlineSources.length }} sources · {{ visibleTargets.length }} targets · {{ totalLinks }} links
+        </span>
+      </div>
       <div class="controls">
-        <button @click="fetchMatrix" class="control-btn" :disabled="loading">
-          <i class="bi bi-arrow-clockwise" :class="{ 'spin': loading }"></i>
-          Refresh
-        </button>
-        <select v-model="selectedLookback" class="control-select" @change="fetchMatrix">
+        <div class="search-box">
+          <i class="bi bi-search"></i>
+          <input v-model="search" type="search" placeholder="Filter agents or targets" aria-label="Filter agents or targets" />
+        </div>
+        <div class="segmented" role="group" aria-label="Cell density">
+          <button :class="{ active: viewMode === 'detailed' }" @click="viewMode = 'detailed'" title="Detailed cells">
+            <i class="bi bi-grid"></i><span>Detailed</span>
+          </button>
+          <button :class="{ active: viewMode === 'compact' }" @click="viewMode = 'compact'" title="Compact heatmap">
+            <i class="bi bi-grid-3x3-gap-fill"></i><span>Compact</span>
+          </button>
+        </div>
+        <select v-model="selectedLookback" class="control-select" @change="fetchMatrix" aria-label="Time range">
           <option :value="15">Last 15 min</option>
-          <option :value="60">Last Hour</option>
-          <option :value="360">Last 6 Hours</option>
-          <option :value="1440">Last 24 Hours</option>
+          <option :value="60">Last hour</option>
+          <option :value="360">Last 6 hours</option>
+          <option :value="1440">Last 24 hours</option>
         </select>
+        <button @click="fetchMatrix" class="control-btn icon-only" :disabled="loading" title="Refresh">
+          <i class="bi bi-arrow-clockwise" :class="{ 'spin': loading }"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Health summary: link counts by status; doubles as the issues filter -->
+    <div v-if="matrixData && totalLinks > 0" class="summary-bar">
+      <div class="summary-meter" role="img" :aria-label="`${issueCount} of ${totalLinks} links have issues`">
+        <span
+          v-for="st in STATUSES"
+          v-show="statusCounts[st] > 0"
+          :key="st"
+          class="meter-seg"
+          :class="`seg-${st}`"
+          :style="{ flexGrow: statusCounts[st] }"
+          :title="`${STATUS_LABEL[st]}: ${statusCounts[st]}`"
+        ></span>
+      </div>
+      <div class="summary-chips">
+        <span v-for="st in STATUSES" :key="st" class="summary-chip nw-num" :class="[`chip-${st}`, { zero: statusCounts[st] === 0 }]">
+          <i class="bi" :class="STATUS_ICON[st]"></i>
+          {{ statusCounts[st] }} <span class="chip-label">{{ STATUS_LABEL[st] }}</span>
+        </span>
+        <button
+          class="issues-toggle"
+          :class="{ active: issuesOnly }"
+          :disabled="issueCount === 0 && !issuesOnly"
+          @click="issuesOnly = !issuesOnly"
+          :aria-pressed="issuesOnly"
+        >
+          <i class="bi" :class="issuesOnly ? 'bi-funnel-fill' : 'bi-funnel'"></i>
+          {{ issuesOnly ? 'Showing issues only' : 'Issues only' }}
+        </button>
       </div>
     </div>
 
@@ -382,7 +567,7 @@ onUnmounted(() => {
     </div>
 
     <!-- Empty State: no agents at all -->
-    <div v-else-if="!matrixData || (onlineSources.length === 0 && offlineSources.length === 0)" class="empty-state">
+    <div v-else-if="!matrixData || matrixData.source_agents.length === 0" class="empty-state">
       <i class="bi bi-grid-3x3"></i>
       <h5>No Agents</h5>
       <p>Add agents to this workspace to see connectivity status.</p>
@@ -395,18 +580,38 @@ onUnmounted(() => {
       <p>Configure MTR, PING, or TrafficSim probes to see connectivity status.</p>
     </div>
 
+    <!-- Filters left nothing to show -->
+    <div v-else-if="!hasVisibleGrid && (issuesOnly || searchQuery)" class="empty-state compact-empty">
+      <i class="bi" :class="issuesOnly && !searchQuery ? 'bi-check2-circle healthy-icon' : 'bi-search'"></i>
+      <h5>{{ issuesOnly && !searchQuery ? 'No issues' : 'No matches' }}</h5>
+      <p v-if="issuesOnly && !searchQuery">Every link is healthy in the selected time range.</p>
+      <p v-else>Nothing matches “{{ search }}”{{ issuesOnly ? ' with issues' : '' }}.</p>
+      <button class="control-btn" @click="clearFilters">Clear filters</button>
+    </div>
+
     <!-- Matrix Grid -->
-    <div v-else class="matrix-wrapper">
-      <div class="matrix-grid" :style="{ '--num-cols': visibleTargets.length + 1 }">
-        <!-- Header Row: Empty corner + Target headers -->
+    <div v-else class="matrix-wrapper" :class="`mode-${viewMode}`">
+      <div
+        class="matrix-grid"
+        :style="{ '--num-cols': visibleTargets.length + 1 }"
+        @mouseover="onGridOver"
+        @mouseleave="onGridLeave"
+      >
+        <!-- Header Row: corner + target headers -->
         <div class="matrix-corner">
-          <span class="corner-label">Source → Target</span>
+          <span class="corner-label">Source <i class="bi bi-arrow-right"></i> Target</span>
         </div>
-        <div 
-          v-for="target in visibleTargets" 
-          :key="target.id" 
+        <div
+          v-for="target in visibleTargets"
+          :key="target.id"
+          :data-col="target.id"
           class="matrix-header-cell"
-          :class="{ 'agent-target': target.type === 'agent', 'offline-target': isOfflineTarget(target), 'selected': selectedTarget?.target.id === target.id }"
+          :class="{
+            'agent-target': target.type === 'agent',
+            'offline-target': isOfflineTarget(target),
+            'selected': selectedTarget?.target.id === target.id,
+            'crosshair': hoverCol === target.id,
+          }"
           :title="target.name"
           @click="handleTargetClick(target, $event)"
         >
@@ -414,42 +619,60 @@ onUnmounted(() => {
             <i :class="target.type === 'agent' ? 'bi bi-server' : 'bi bi-geo-alt'"></i>
             <span class="header-label">{{ target.name }}</span>
           </div>
-          <div v-if="isOfflineTarget(target)" class="header-type-badge offline">offline</div>
-          <div v-else class="header-type-badge">{{ target.type === 'agent' ? 'Agent' : 'Dest' }}</div>
+          <div class="header-foot">
+            <span
+              v-if="targetStats.get(target.id)"
+              class="health-dot"
+              :class="`dot-${targetStats.get(target.id)!.worstStatus}`"
+              :title="`Worst: ${STATUS_LABEL[targetStats.get(target.id)!.worstStatus]}`"
+            ></span>
+            <span v-if="isOfflineTarget(target)" class="header-type-badge offline">offline</span>
+            <span v-else-if="(targetStats.get(target.id)?.issues ?? 0) > 0" class="issue-count nw-num" :class="`count-${targetStats.get(target.id)!.worstStatus}`">
+              {{ targetStats.get(target.id)!.issues }}
+            </span>
+            <span v-else class="header-type-badge">{{ target.type === 'agent' ? 'Agent' : 'Dest' }}</span>
+          </div>
         </div>
 
-        <!-- Data Rows: Online source agents, problem-first -->
-        <template v-for="source in onlineSources" :key="source.id">
-          <div 
-            class="matrix-row-header" 
-            :class="{ 'selected': selectedSource?.source.id === source.id }"
-            @click="handleSourceClick(source, $event)"
+        <!-- Data Rows: online source agents, problem-first -->
+        <template v-for="row in onlineRows" :key="row.source.id">
+          <div
+            class="matrix-row-header"
+            :data-row="row.source.id"
+            :class="{ 'selected': selectedSource?.source.id === row.source.id, 'crosshair': hoverRow === row.source.id }"
+            @click="handleSourceClick(row.source, $event)"
           >
-            <i class="bi bi-server"></i>
-            <span>{{ source.name }}</span>
+            <span
+              class="health-dot"
+              :class="`dot-${sourceStats.get(row.source.id)?.worstStatus ?? 'unknown'}`"
+            ></span>
+            <span class="row-name" :title="row.source.name">{{ row.source.name }}</span>
+            <span v-if="(sourceStats.get(row.source.id)?.issues ?? 0) > 0" class="issue-count nw-num" :class="`count-${sourceStats.get(row.source.id)!.worstStatus}`" :title="`${sourceStats.get(row.source.id)!.issues} link(s) with issues`">
+              {{ sourceStats.get(row.source.id)!.issues }}
+            </span>
           </div>
-          <div 
-            v-for="target in visibleTargets" 
-            :key="`${source.id}-${target.id}`"
+          <div
+            v-for="cell in row.cells"
+            :key="`${row.source.id}-${cell.target.id}`"
             class="matrix-data-cell"
-            :class="{ 
-              'self-cell': `agent:${source.id}` === target.id,
-              'agent-to-agent': isAgentToAgent(target.id) && `agent:${source.id}` !== target.id,
-              'has-return-path': getReversePath(source.id, target.id) !== undefined
+            :data-row="row.source.id"
+            :data-col="cell.target.id"
+            :class="{
+              'self-cell': cell.isSelf,
+              'agent-to-agent': cell.isAgentToAgent,
+              'row-hover': hoverRow === row.source.id,
+              'col-hover': hoverCol === cell.target.id,
             }"
-            :title="getEntry(source.id, target.id) ? undefined : 'No data in selected time range'"
-            @click="handleCellClick(getEntry(source.id, target.id), $event)"
+            :title="cell.entry || cell.isSelf ? undefined : 'No data in selected time range'"
+            @click="handleCellClick(cell.entry, $event)"
           >
-            <MatrixCell 
-              v-if="`agent:${source.id}` !== target.id"
-              :entry="getEntry(source.id, target.id)"
-            />
-            <span v-else class="self-indicator">—</span>
-            <!-- Bidirectional indicator for agent-to-agent connections with return data -->
-            <span 
-              v-if="isAgentToAgent(target.id) && `agent:${source.id}` !== target.id && getReversePath(source.id, target.id)"
+            <MatrixCell v-if="!cell.isSelf" :entry="cell.entry" :compact="viewMode === 'compact'" />
+            <span v-else class="self-indicator"></span>
+            <span
+              v-if="cell.reverseStatus"
               class="bidirectional-indicator"
-              title="Bidirectional: return path data available"
+              :class="[`rev-${cell.reverseStatus}`, { asymmetric: cell.asymmetric }]"
+              :title="reverseTitle(cell)"
             >
               <i class="bi bi-arrow-left-right"></i>
             </span>
@@ -457,13 +680,13 @@ onUnmounted(() => {
         </template>
 
         <!-- Collapsed offline agents summary row -->
-        <template v-if="offlineSources.length > 0">
+        <template v-if="offlineSources.length > 0 && !issuesOnly">
           <div class="matrix-row-header offline-summary" @click="offlineExpanded = !offlineExpanded">
             <i :class="offlineExpanded ? 'bi bi-chevron-down' : 'bi bi-chevron-right'"></i>
             <span>{{ offlineSources.length }} offline agent{{ offlineSources.length === 1 ? '' : 's' }}</span>
           </div>
-          <div 
-            class="offline-summary-cell" 
+          <div
+            class="offline-summary-cell"
             :style="{ gridColumn: `span ${Math.max(visibleTargets.length, 1)}` }"
             @click="offlineExpanded = !offlineExpanded"
           >
@@ -472,41 +695,35 @@ onUnmounted(() => {
         </template>
 
         <!-- Expanded offline source rows (dimmed) -->
-        <template v-if="offlineExpanded">
-          <template v-for="source in offlineSources" :key="source.id">
-            <div 
-              class="matrix-row-header offline" 
-              :class="{ 'selected': selectedSource?.source.id === source.id }"
-              @click="handleSourceClick(source, $event)"
+        <template v-if="!issuesOnly">
+          <template v-for="row in offlineRows" :key="row.source.id">
+            <div
+              class="matrix-row-header offline"
+              :data-row="row.source.id"
+              :class="{ 'selected': selectedSource?.source.id === row.source.id, 'crosshair': hoverRow === row.source.id }"
+              @click="handleSourceClick(row.source, $event)"
             >
-              <i class="bi bi-server"></i>
-              <span>{{ source.name }}</span>
+              <span class="health-dot dot-unknown"></span>
+              <span class="row-name" :title="row.source.name">{{ row.source.name }}</span>
               <span class="offline-badge">offline</span>
             </div>
-            <div 
-              v-for="target in visibleTargets" 
-              :key="`${source.id}-${target.id}`"
+            <div
+              v-for="cell in row.cells"
+              :key="`${row.source.id}-${cell.target.id}`"
               class="matrix-data-cell offline-cell"
-              :class="{ 
-                'self-cell': `agent:${source.id}` === target.id,
-                'agent-to-agent': isAgentToAgent(target.id) && `agent:${source.id}` !== target.id,
-                'has-return-path': getReversePath(source.id, target.id) !== undefined
+              :data-row="row.source.id"
+              :data-col="cell.target.id"
+              :class="{
+                'self-cell': cell.isSelf,
+                'agent-to-agent': cell.isAgentToAgent,
+                'row-hover': hoverRow === row.source.id,
+                'col-hover': hoverCol === cell.target.id,
               }"
-              :title="getEntry(source.id, target.id) ? undefined : 'Agent offline — no recent data'"
-              @click="handleCellClick(getEntry(source.id, target.id), $event)"
+              :title="cell.entry || cell.isSelf ? undefined : 'Agent offline — no recent data'"
+              @click="handleCellClick(cell.entry, $event)"
             >
-              <MatrixCell 
-                v-if="`agent:${source.id}` !== target.id"
-                :entry="getEntry(source.id, target.id)"
-              />
-              <span v-else class="self-indicator">—</span>
-              <span 
-                v-if="isAgentToAgent(target.id) && `agent:${source.id}` !== target.id && getReversePath(source.id, target.id)"
-                class="bidirectional-indicator"
-                title="Bidirectional: return path data available"
-              >
-                <i class="bi bi-arrow-left-right"></i>
-              </span>
+              <MatrixCell v-if="!cell.isSelf" :entry="cell.entry" :compact="viewMode === 'compact'" />
+              <span v-else class="self-indicator"></span>
             </div>
           </template>
         </template>
@@ -534,13 +751,13 @@ onUnmounted(() => {
           <div 
             v-for="probe in selectedCell.entry.probe_status" 
             :key="probe.type"
-            class="probe-stats"
+            class="pop-probe"
           >
-            <div class="probe-header">
-              <span class="probe-type" :class="'type-' + probe.type.toLowerCase()">
+            <div class="pop-probe-header">
+              <span class="pop-probe-type" :class="'type-' + probe.type.toLowerCase()">
                 {{ probe.type }}
               </span>
-              <span class="probe-status" :class="'status-' + probe.status">
+              <span class="pop-probe-status" :class="'status-' + probe.status">
                 {{ probe.status }}
               </span>
             </div>
@@ -734,363 +951,640 @@ onUnmounted(() => {
       </div>
       <div class="legend-item">
         <i class="bi bi-arrow-left-right legend-icon"></i>
-        <span>Bidirectional (return path)</span>
+        <span>Return path, coloured by its status (outlined when directions differ)</span>
+      </div>
+      <div v-if="viewMode === 'detailed'" class="legend-item">
+        <span class="legend-probe">M P T</span>
+        <span>MTR · Ping · TrafficSim</span>
       </div>
     </div>
   </div>
 </template>
 
+
 <style scoped>
+/* All colours come from src/styles/tokens.css, so light and dark themes need no overrides here. */
+
 .connectivity-matrix-container {
-  background: var(--bs-body-bg);
-  border: 1px solid var(--bs-border-color);
-  border-radius: 12px;
-  padding: 1.5rem;
+  background: var(--nw-surface);
+  border: 1px solid var(--nw-border);
+  border-radius: var(--nw-radius-lg);
+  padding: 1.25rem 1.25rem 1rem;
   position: relative;
+  color: var(--nw-text);
 }
 
+/* ---------- Header & controls ---------- */
 .matrix-header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1.5rem;
+  align-items: flex-end;
+  margin-bottom: 1rem;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: 0.75rem 1rem;
+}
+
+.title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
 }
 
 .matrix-title {
-  font-size: 1.25rem;
+  font-size: 1.125rem;
   font-weight: 600;
   margin: 0;
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: var(--bs-body-color);
+  color: var(--nw-text);
+}
+
+.matrix-title i { color: var(--nw-accent); }
+
+.matrix-subtitle {
+  font-size: 0.78rem;
+  color: var(--nw-text-muted);
 }
 
 .controls {
   display: flex;
   gap: 0.5rem;
   align-items: center;
+  flex-wrap: wrap;
+}
+
+.control-btn,
+.control-select,
+.search-box,
+.segmented {
+  height: 34px;
+  border: 1px solid var(--nw-border);
+  border-radius: var(--nw-radius);
+  background: var(--nw-surface);
+  color: var(--nw-text);
+  font-size: 0.82rem;
 }
 
 .control-btn {
-  background: var(--bs-tertiary-bg);
-  border: 1px solid var(--bs-border-color);
-  border-radius: 6px;
-  padding: 0.5rem 1rem;
+  padding: 0 0.85rem;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  font-size: 0.875rem;
-  color: var(--bs-body-color);
-  transition: all 0.2s;
-  min-height: 40px;
+  gap: 0.4rem;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.control-btn.icon-only {
+  width: 34px;
+  padding: 0;
+  justify-content: center;
 }
 
 .control-btn:hover:not(:disabled) {
-  background: var(--bs-secondary-bg);
-  border-color: var(--bs-primary);
+  background: var(--nw-surface-hover);
+  border-color: var(--nw-border-strong);
 }
 
-.control-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
+.control-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .control-select {
-  background: var(--bs-body-bg);
-  border: 1px solid var(--bs-border-color);
-  border-radius: 6px;
-  padding: 0.5rem 0.75rem;
-  font-size: 0.875rem;
-  color: var(--bs-body-color);
-  min-height: 40px;
+  padding: 0 0.6rem;
+  cursor: pointer;
 }
 
-.spin {
-  animation: spin 1s linear infinite;
+.search-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0 0.6rem;
+  min-width: 200px;
 }
+
+.search-box i { color: var(--nw-text-subtle); font-size: 0.8rem; }
+
+.search-box input {
+  border: none !important;
+  outline: none;
+  box-shadow: none !important;
+  /* global dark-theme input styles use !important */
+  background: transparent !important;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+  width: 100%;
+}
+
+.search-box:focus-within,
+.control-select:focus-visible,
+.control-btn:focus-visible {
+  outline: none;
+  border-color: var(--nw-accent);
+  box-shadow: 0 0 0 3px var(--nw-accent-soft);
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  background: var(--nw-surface-sunken);
+}
+
+.segmented button {
+  border: none;
+  background: transparent;
+  color: var(--nw-text-muted);
+  border-radius: 6px;
+  padding: 0 0.6rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.segmented button.active {
+  background: var(--nw-surface);
+  color: var(--nw-text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+
+.segmented button:focus-visible { outline: 2px solid var(--nw-accent-ring); }
+
+.spin { animation: spin 1s linear infinite; }
 
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
 
-/* States */
-.loading-state, .error-state, .empty-state {
-  text-align: center;
-  padding: 3rem;
-  color: var(--bs-secondary-color);
+/* ---------- Summary bar ---------- */
+.summary-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
 }
 
+.summary-meter {
+  display: flex;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  gap: 2px;
+  background: var(--nw-surface-sunken);
+}
+
+.meter-seg { min-width: 4px; }
+.seg-healthy  { background: var(--nw-status-healthy); }
+.seg-degraded { background: var(--nw-status-degraded); }
+.seg-critical { background: var(--nw-status-critical); }
+.seg-blocked  { background: var(--nw-status-blocked); }
+.seg-unknown  { background: var(--nw-status-unknown); }
+
+.summary-chips {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.summary-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.summary-chip i { font-size: 0.72rem; }
+.chip-label { font-weight: 500; }
+.summary-chip.zero { opacity: 0.45; }
+
+.chip-healthy  { background: var(--nw-status-healthy-soft);  color: var(--nw-status-healthy-fg); }
+.chip-degraded { background: var(--nw-status-degraded-soft); color: var(--nw-status-degraded-fg); }
+.chip-critical { background: var(--nw-status-critical-soft); color: var(--nw-status-critical-fg); }
+.chip-blocked  { background: var(--nw-status-blocked-soft);  color: var(--nw-status-blocked-fg); }
+.chip-unknown  { background: var(--nw-status-unknown-soft);  color: var(--nw-status-unknown-fg); }
+
+.issues-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 28px;
+  padding: 0 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--nw-border);
+  background: var(--nw-surface);
+  color: var(--nw-text-muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.issues-toggle:hover:not(:disabled) { border-color: var(--nw-border-strong); color: var(--nw-text); }
+.issues-toggle.active {
+  background: var(--nw-accent-soft);
+  border-color: var(--nw-accent-ring);
+  color: var(--nw-accent);
+}
+.issues-toggle:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ---------- States ---------- */
+.loading-state, .error-state, .empty-state {
+  text-align: center;
+  padding: 3rem 1rem;
+  color: var(--nw-text-muted);
+}
+
+.empty-state.compact-empty { padding: 2rem 1rem; }
+
+.empty-state h5 { color: var(--nw-text); font-size: 1rem; margin-bottom: 0.25rem; }
+.empty-state .control-btn { margin-top: 0.5rem; }
+
 .loading-state .spinner {
-  width: 40px;
-  height: 40px;
-  border: 3px solid var(--bs-border-color);
-  border-top-color: var(--bs-primary);
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--nw-border);
+  border-top-color: var(--nw-accent);
   border-radius: 50%;
   animation: spin 1s linear infinite;
   margin: 0 auto 1rem;
 }
 
 .error-state i, .empty-state i {
-  font-size: 3rem;
-  margin-bottom: 1rem;
+  font-size: 2.25rem;
+  margin-bottom: 0.75rem;
   display: block;
+  color: var(--nw-text-subtle);
 }
 
-.error-state i { color: var(--bs-danger); }
-.empty-state i { color: var(--bs-secondary-color); }
+.error-state i { color: var(--nw-status-critical); }
+.empty-state i.healthy-icon { color: var(--nw-status-healthy); }
 
-/* Matrix Grid */
+/* ---------- Grid ---------- */
 .matrix-wrapper {
-  overflow-x: auto;
+  overflow: auto;
+  max-height: 75vh;
   position: relative;
-  border-radius: 8px;
-  border: 1px solid var(--bs-border-color);
+  border-radius: var(--nw-radius);
+  border: 1px solid var(--nw-border);
+  background: var(--nw-surface);
 }
 
 .matrix-grid {
+  --row-head: 200px;
+  --col: minmax(88px, 112px);
+  --cell-h: 52px;
   display: grid;
-  /* Use explicit repeat value - --num-cols includes the row header column */
-  grid-template-columns: 180px repeat(calc(var(--num-cols) - 1), minmax(84px, 110px));
-  gap: 0;
-  background: var(--bs-body-bg);
-  overflow: hidden;
+  grid-template-columns: var(--row-head) repeat(calc(var(--num-cols) - 1), var(--col));
   min-width: max-content;
 }
 
-.matrix-corner {
-  background: var(--bs-tertiary-bg);
-  padding: 0.75rem;
+.mode-compact .matrix-grid {
+  --row-head: 200px;
+  --col: 30px;
+  --cell-h: 30px;
+}
+
+.matrix-corner,
+.matrix-header-cell {
   position: sticky;
+  top: 0;
+  background: var(--nw-surface-sunken);
+  border-bottom: 1px solid var(--nw-border-strong);
+  min-height: 112px;
+}
+
+.matrix-corner {
   left: 0;
-  z-index: 2;
-  border-bottom: 2px solid var(--bs-border-color);
-  border-right: 2px solid var(--bs-border-color);
-  min-height: 100px;
+  z-index: 3;
+  padding: 0.75rem;
+  border-right: 1px solid var(--nw-border-strong);
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
 }
 
 .corner-label {
-  font-size: 0.65rem;
-  color: var(--bs-secondary-color);
-  font-weight: 500;
+  font-size: 0.66rem;
+  color: var(--nw-text-muted);
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
 }
 
 .matrix-header-cell {
-  background: var(--bs-tertiary-bg);
-  padding: 0.5rem 0.25rem;
-  text-align: center;
-  font-weight: 500;
-  font-size: 0.7rem;
-  min-height: 100px;
-  min-width: 70px;
+  z-index: 2;
+  padding: 0.5rem 0.15rem 0.4rem;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.25rem;
-  border-bottom: 2px solid var(--bs-border-color);
-  border-right: 1px solid var(--bs-border-color);
-  cursor: default;
-  transition: background-color 0.15s;
+  gap: 0.35rem;
+  border-right: 1px solid var(--nw-border);
+  cursor: pointer;
+  transition: background-color 0.12s;
 }
 
-.matrix-header-cell:hover {
-  background: var(--bs-secondary-bg);
-}
+.matrix-header-cell:hover,
+.matrix-header-cell.crosshair { background: var(--nw-surface-hover); }
+
+.matrix-header-cell.crosshair .header-content { color: var(--nw-accent); }
 
 .header-content {
   writing-mode: vertical-rl;
-  text-orientation: mixed;
   transform: rotate(180deg);
   white-space: nowrap;
   display: flex;
   align-items: center;
+  gap: 0.3rem;
+  max-height: 84px;
+  overflow: hidden;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--nw-text);
+}
+
+.header-content i { font-size: 0.75rem; opacity: 0.6; }
+
+.header-label { overflow: hidden; text-overflow: ellipsis; }
+
+.agent-target .header-content i { color: var(--nw-accent); opacity: 1; }
+
+.header-foot {
+  display: flex;
+  align-items: center;
   gap: 0.25rem;
-  max-height: 80px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 0.75rem;
-  color: var(--bs-body-color);
-}
-
-.header-content i {
-  font-size: 0.8rem;
-  opacity: 0.7;
-}
-
-.header-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-height: 16px;
 }
 
 .header-type-badge {
-  font-size: 0.55rem;
+  font-size: 0.56rem;
   text-transform: uppercase;
-  padding: 0.125rem 0.375rem;
-  border-radius: 3px;
-  background: var(--bs-secondary-bg);
-  color: var(--bs-secondary-color);
+  padding: 0.1rem 0.35rem;
+  border-radius: var(--nw-radius-sm);
+  background: var(--nw-surface-active);
+  color: var(--nw-text-muted);
   font-weight: 600;
-  letter-spacing: 0.3px;
-}
-
-.agent-target .header-content {
-  color: var(--bs-primary);
+  letter-spacing: 0.03em;
 }
 
 .agent-target .header-type-badge {
-  background: rgba(var(--bs-primary-rgb), 0.1);
-  color: var(--bs-primary);
+  background: var(--nw-accent-soft);
+  color: var(--nw-accent);
 }
 
-.matrix-row-header {
-  background: var(--bs-tertiary-bg);
-  padding: 0.5rem 0.75rem;
-  font-weight: 500;
-  font-size: 0.75rem;
-  display: flex;
+.header-type-badge.offline {
+  background: var(--nw-status-critical-soft);
+  color: var(--nw-status-critical-fg);
+}
+
+.mode-compact .header-type-badge:not(.offline) { display: none; }
+.mode-compact .header-type-badge.offline { font-size: 0; padding: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--nw-status-critical); }
+.mode-compact .header-content { font-size: 0.7rem; }
+
+/* Worst-status dot and issue count, shared by row and column headers */
+.health-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--nw-status-unknown);
+}
+
+.dot-healthy  { background: var(--nw-status-healthy); }
+.dot-degraded { background: var(--nw-status-degraded); }
+.dot-critical { background: var(--nw-status-critical); box-shadow: 0 0 0 3px var(--nw-status-critical-soft); }
+.dot-blocked  { background: var(--nw-status-blocked); }
+.dot-unknown  { background: var(--nw-status-unknown); }
+
+.issue-count {
+  font-size: 0.62rem;
+  font-weight: 700;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: center;
+  background: var(--nw-status-critical-soft);
+  color: var(--nw-status-critical-fg);
+}
+
+.issue-count.count-degraded {
+  background: var(--nw-status-degraded-soft);
+  color: var(--nw-status-degraded-fg);
+}
+
+.mode-compact .matrix-header-cell .issue-count { display: none; }
+.mode-compact .matrix-corner,
+.mode-compact .matrix-header-cell { min-height: 132px; }
+.mode-compact .header-content { max-height: 110px; }
+
+/* Row headers */
+.matrix-row-header {
   position: sticky;
   left: 0;
   z-index: 1;
-  border-bottom: 1px solid var(--bs-border-color);
-  border-right: 1px solid var(--bs-border-color);
-  min-height: 50px;
+  background: var(--nw-surface-sunken);
+  padding: 0 0.75rem;
+  font-weight: 500;
+  font-size: 0.78rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--nw-border);
+  border-right: 1px solid var(--nw-border-strong);
+  min-height: var(--cell-h);
+  cursor: pointer;
+  transition: background-color 0.12s;
 }
 
-.matrix-row-header.offline {
-  opacity: 0.6;
+.matrix-row-header:hover,
+.matrix-row-header.crosshair { background: var(--nw-surface-hover); }
+.matrix-row-header.crosshair .row-name { color: var(--nw-accent); }
+
+.row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
 }
 
-/* Collapsed offline agents summary row */
+.matrix-row-header.offline { opacity: 0.6; }
+
 .matrix-row-header.offline-summary {
-  color: var(--bs-secondary-color);
+  color: var(--nw-text-muted);
   font-weight: 600;
   user-select: none;
+  min-height: 36px;
 }
 
 .offline-summary-cell {
   display: flex;
   align-items: center;
-  justify-content: center;
-  background: var(--bs-tertiary-bg);
-  color: var(--bs-secondary-color);
-  font-size: 0.7rem;
+  padding-left: 1rem;
+  background: var(--nw-surface-sunken);
+  color: var(--nw-text-muted);
+  font-size: 0.72rem;
   cursor: pointer;
-  border-bottom: 1px solid var(--bs-border-color);
-  border-right: 1px solid var(--bs-border-color);
+  border-bottom: 1px solid var(--nw-border);
   min-height: 36px;
-  transition: background-color 0.15s;
+  transition: background-color 0.12s;
 }
 
-.offline-summary-cell:hover {
-  background: var(--bs-secondary-bg);
-}
+.offline-summary-cell:hover { background: var(--nw-surface-hover); }
 
-/* Offline agent target column headers */
-.matrix-header-cell.offline-target {
-  opacity: 0.6;
-}
-
-.header-type-badge.offline {
-  background: var(--bs-danger);
-  color: var(--bs-white);
-}
-
-/* Cells belonging to offline source agents */
-.matrix-data-cell.offline-cell {
-  opacity: 0.65;
-}
+.matrix-header-cell.offline-target { opacity: 0.6; }
 
 .offline-badge {
   font-size: 0.6rem;
-  background: var(--bs-danger);
-  color: var(--bs-white);
-  padding: 0.125rem 0.375rem;
-  border-radius: 4px;
-  margin-left: auto;
+  font-weight: 600;
+  background: var(--nw-status-critical-soft);
+  color: var(--nw-status-critical-fg);
+  padding: 0.1rem 0.35rem;
+  border-radius: var(--nw-radius-sm);
 }
 
+/* Data cells */
 .matrix-data-cell {
-  background: var(--bs-body-bg);
-  padding: 0.25rem;
+  position: relative;
+  background: var(--nw-surface);
+  padding: 3px;
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
   cursor: pointer;
-  transition: background-color 0.2s;
-  min-height: 50px;
-  border-bottom: 1px solid var(--bs-border-color);
-  border-right: 1px solid var(--bs-border-color);
+  min-height: var(--cell-h);
+  border-bottom: 1px solid var(--nw-border);
+  border-right: 1px solid var(--nw-border);
 }
 
-.matrix-data-cell:hover {
-  background: var(--bs-secondary-bg);
+.mode-compact .matrix-data-cell { padding: 2px; }
+
+.matrix-data-cell.agent-to-agent {
+  background: color-mix(in srgb, var(--nw-accent) 4%, var(--nw-surface));
 }
+
+/* Crosshair: highlight the hovered cell's row and column */
+.matrix-data-cell.row-hover,
+.matrix-data-cell.col-hover {
+  background: var(--nw-surface-hover);
+}
+
+.matrix-data-cell.row-hover.col-hover {
+  box-shadow: inset 0 0 0 2px var(--nw-accent-ring);
+  z-index: 0;
+}
+
+.matrix-data-cell.offline-cell { opacity: 0.6; }
 
 .self-cell {
-  background: var(--bs-tertiary-bg);
   cursor: default;
+  background: repeating-linear-gradient(135deg,
+    var(--nw-surface-sunken) 0 4px,
+    var(--nw-surface) 4px 8px) !important;
 }
 
-.self-cell:hover {
-  background: var(--bs-tertiary-bg);
+.self-indicator { display: block; }
+
+/* Return-path marker, coloured by the reverse direction's status */
+.bidirectional-indicator {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  font-size: 0.55rem;
+  line-height: 1;
+  pointer-events: auto;
+  color: var(--nw-text-subtle);
 }
 
-.self-indicator {
-  color: var(--bs-secondary);
-  font-size: 1.25rem;
+.rev-healthy  { color: var(--nw-status-healthy); }
+.rev-degraded { color: var(--nw-status-degraded); }
+.rev-critical { color: var(--nw-status-critical); }
+.rev-blocked  { color: var(--nw-status-blocked); }
+
+.bidirectional-indicator.asymmetric {
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: var(--nw-surface);
+  box-shadow: 0 0 0 1px currentColor;
 }
 
-/* Popover */
+.mode-compact .bidirectional-indicator {
+  top: 0;
+  right: 0;
+  font-size: 0;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  border-style: solid;
+  border-width: 0 7px 7px 0;
+  border-color: transparent currentColor transparent transparent;
+}
+
+.matrix-row-header.selected,
+.matrix-header-cell.selected {
+  background: var(--nw-accent-soft);
+  box-shadow: inset 0 0 0 2px var(--nw-accent);
+}
+
+/* ---------- Popovers ---------- */
 .popover-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0;
   z-index: 999;
 }
 
-.matrix-popover {
+.matrix-popover,
+.target-popover {
   position: fixed;
   z-index: 1000;
-  background: var(--bs-body-bg);
-  border: 1px solid var(--bs-border-color);
-  border-radius: 12px;
-  box-shadow: 0 8px 32px rgba(var(--bs-dark-rgb), 0.2);
-  min-width: 280px;
-  max-width: 340px;
-  animation: popover-in 0.15s ease-out;
+  background: var(--nw-surface);
+  color: var(--nw-text);
+  border: 1px solid var(--nw-border);
+  border-radius: var(--nw-radius-lg);
+  box-shadow: var(--nw-shadow-pop);
+  animation: popover-in 0.14s ease-out;
+}
+
+.matrix-popover { min-width: 280px; max-width: 340px; }
+
+.target-popover {
+  z-index: 1001;
+  min-width: 320px;
+  max-width: 400px;
+  max-height: 80vh;
+  overflow: hidden;
 }
 
 @keyframes popover-in {
-  from {
-    opacity: 0;
-    transform: translateY(-8px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .matrix-popover, .target-popover, .spin, .loading-state .spinner { animation: none; }
 }
 
 .popover-arrow {
   position: absolute;
   width: 12px;
   height: 12px;
-  background: var(--bs-body-bg);
-  border: 1px solid var(--bs-border-color);
+  background: var(--nw-surface-sunken);
+  border: 1px solid var(--nw-border);
   transform: rotate(45deg);
   z-index: -1;
 }
@@ -1109,16 +1603,17 @@ onUnmounted(() => {
   margin-left: -6px;
   border-left: none;
   border-top: none;
+  background: var(--nw-surface);
 }
 
 .popover-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0.875rem 1rem;
-  border-bottom: 1px solid var(--bs-border-color);
-  background: var(--bs-tertiary-bg);
-  border-radius: 12px 12px 0 0;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--nw-border);
+  background: var(--nw-surface-sunken);
+  border-radius: var(--nw-radius-lg) var(--nw-radius-lg) 0 0;
   gap: 0.5rem;
 }
 
@@ -1126,42 +1621,29 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 0.375rem;
-  font-weight: 500;
-  font-size: 0.85rem;
+  font-weight: 600;
+  font-size: 0.84rem;
   flex-wrap: wrap;
   line-height: 1.4;
 }
 
-.route-info .source { 
-  color: var(--bs-primary); 
+.route-info .source,
+.route-info .target {
   max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.route-info .target { 
-  color: var(--bs-success); 
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.route-info i {
-  color: var(--bs-secondary-color);
-  font-size: 0.75rem;
-  flex-shrink: 0;
-}
+.route-info i { color: var(--nw-text-subtle); font-size: 0.75rem; flex-shrink: 0; }
 
 .close-btn {
   background: none;
   border: none;
   cursor: pointer;
-  padding: 0.25rem;
-  font-size: 1.25rem;
+  font-size: 1.2rem;
   line-height: 1;
-  color: var(--bs-secondary-color);
+  color: var(--nw-text-muted);
   border-radius: 6px;
   display: flex;
   align-items: center;
@@ -1169,211 +1651,114 @@ onUnmounted(() => {
   width: 28px;
   height: 28px;
   flex-shrink: 0;
-  transition: all 0.15s;
 }
 
-.close-btn:hover {
-  background: var(--bs-secondary-bg);
-  color: var(--bs-body-color);
-}
+.close-btn:hover { background: var(--nw-surface-hover); color: var(--nw-text); }
 
 .popover-body {
-  padding: 1rem;
+  padding: 0.875rem 1rem;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.6rem;
   max-height: 280px;
   overflow-y: auto;
 }
 
-.probe-stats {
-  background: var(--bs-secondary-bg);
-  padding: 0.875rem;
-  border-radius: 8px;
-  border: 1px solid var(--bs-border-color-translucent);
+.pop-probe {
+  background: var(--nw-surface-sunken);
+  padding: 0.75rem;
+  border-radius: var(--nw-radius);
+  border: 1px solid var(--nw-border);
 }
 
-.probe-header {
+.pop-probe-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 0.5rem;
 }
 
-.probe-type {
-  font-weight: 600;
-  font-size: 0.75rem;
-  padding: 0.125rem 0.5rem;
-  border-radius: 4px;
-}
-
-.probe-type.type-mtr { background: var(--bs-info-bg-subtle); color: var(--bs-info-text-emphasis); }
-.probe-type.type-ping { background: var(--bs-success-bg-subtle); color: var(--bs-success-text-emphasis); }
-.probe-type.type-trafficsim { background: var(--bs-warning-bg-subtle); color: var(--bs-warning-text-emphasis); }
-
-.probe-status {
+.pop-probe-type {
+  font-weight: 700;
   font-size: 0.7rem;
+  letter-spacing: 0.03em;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--nw-radius-sm);
+  background: var(--nw-surface-active);
+  color: var(--nw-text);
+}
+
+.pop-probe-status {
+  font-size: 0.66rem;
   text-transform: uppercase;
-  font-weight: 600;
-  padding: 0.125rem 0.375rem;
-  border-radius: 4px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--nw-radius-sm);
 }
 
-.probe-status.status-healthy { background: var(--bs-success-bg-subtle); color: var(--bs-success-text-emphasis); }
-.probe-status.status-degraded { background: var(--bs-warning-bg-subtle); color: var(--bs-warning-text-emphasis); }
-.probe-status.status-critical { background: var(--bs-danger-bg-subtle); color: var(--bs-danger-text-emphasis); }
-.probe-status.status-unknown { background: var(--bs-secondary-bg); color: var(--bs-secondary-color); }
-.probe-status.status-blocked { background: var(--bs-secondary-bg); color: var(--bs-secondary-color); }
+.pop-probe-status.status-healthy  { background: var(--nw-status-healthy-soft);  color: var(--nw-status-healthy-fg); }
+.pop-probe-status.status-degraded { background: var(--nw-status-degraded-soft); color: var(--nw-status-degraded-fg); }
+.pop-probe-status.status-critical { background: var(--nw-status-critical-soft); color: var(--nw-status-critical-fg); }
+.pop-probe-status.status-blocked  { background: var(--nw-status-blocked-soft);  color: var(--nw-status-blocked-fg); }
+.pop-probe-status.status-unknown  { background: var(--nw-status-unknown-soft);  color: var(--nw-status-unknown-fg); }
 
-.metrics {
-  display: flex;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-}
+.metrics { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 
 .metric {
   display: flex;
   align-items: center;
-  gap: 0.375rem;
-  font-size: 0.8rem;
-  color: var(--bs-body-color);
-  background: var(--bs-body-bg);
-  padding: 0.375rem 0.625rem;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--nw-text);
+  background: var(--nw-surface);
+  padding: 0.3rem 0.55rem;
   border-radius: 6px;
-  border: 1px solid var(--bs-border-color-translucent);
+  border: 1px solid var(--nw-border);
 }
 
-.metric i {
-  font-size: 0.85rem;
-  color: var(--bs-secondary-color);
+.metric i { font-size: 0.8rem; color: var(--nw-text-subtle); }
+
+.metric.warning {
+  color: var(--nw-status-degraded-fg);
+  background: var(--nw-status-degraded-soft);
+  border-color: transparent;
 }
 
-.metric.warning { 
-  color: var(--bs-warning);
-  border-color: rgba(var(--bs-warning-rgb), 0.3);
-  background: rgba(var(--bs-warning-rgb), 0.1);
-}
-.metric.critical { 
-  color: var(--bs-danger);
-  border-color: rgba(var(--bs-danger-rgb), 0.3);
-  background: rgba(var(--bs-danger-rgb), 0.1);
+.metric.critical {
+  color: var(--nw-status-critical-fg);
+  background: var(--nw-status-critical-soft);
+  border-color: transparent;
 }
 
 .popover-footer {
-  padding: 0.875rem 1rem;
-  border-top: 1px solid var(--bs-border-color);
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--nw-border);
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
 }
 
-.popover-footer .btn {
-  font-size: 0.8rem;
-  padding: 0.5rem 1rem;
-  border-radius: 6px;
-}
+.popover-footer .btn { font-size: 0.8rem; padding: 0.4rem 0.9rem; border-radius: 6px; }
 
-/* Legend */
-.matrix-legend {
-  display: flex;
-  gap: 1.5rem;
-  margin-top: 1rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--bs-border-color);
-  flex-wrap: wrap;
-  font-size: 0.8rem;
-  color: var(--bs-secondary-color);
-}
-
-.legend-item {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.legend-bubble {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-}
-
-.legend-bubble.status-healthy { background: var(--bs-success); }
-.legend-bubble.status-degraded { background: var(--bs-warning); }
-.legend-bubble.status-critical { background: var(--bs-danger); }
-.legend-bubble.status-unknown { background: var(--bs-secondary); }
-.legend-bubble.status-blocked { background: var(--bs-secondary); }
-
-/* Responsive */
-@media (max-width: 768px) {
-  .matrix-header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  
-  .matrix-legend {
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-}
-
-
-/* Selected header state */
-.matrix-header-cell.selected {
-  background: var(--bs-primary-bg-subtle);
-  box-shadow: inset 0 0 0 2px var(--bs-primary);
-}
-
-.matrix-header-cell {
-  cursor: pointer;
-}
-
-/* Target Popover */
-.target-popover {
-  position: fixed;
-  z-index: 1001;
-  background: var(--bs-body-bg);
-  border: 1px solid var(--bs-border-color);
-  border-radius: 12px;
-  box-shadow: 0 8px 32px rgba(var(--bs-dark-rgb), 0.2);
-  min-width: 320px;
-  max-width: 400px;
-  max-height: 80vh;
-  overflow: hidden;
-  animation: popover-in 0.15s ease-out;
-}
-
-.target-info {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.target-info > i {
-  font-size: 1.5rem;
-  color: var(--bs-primary);
-}
-
-.target-details {
-  display: flex;
-  flex-direction: column;
-}
-
-.target-name {
-  font-weight: 600;
-  font-size: 0.95rem;
-}
+.target-info { display: flex; align-items: center; gap: 0.75rem; }
+.target-info > i { font-size: 1.35rem; color: var(--nw-accent); }
+.target-details { display: flex; flex-direction: column; }
+.target-name { font-weight: 600; font-size: 0.92rem; }
 
 .target-type-label {
-  font-size: 0.7rem;
-  color: var(--bs-secondary-color);
+  font-size: 0.68rem;
+  color: var(--nw-text-muted);
   text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 
 .target-type-label.agent-match {
-  color: var(--bs-primary);
-  background: rgba(13, 110, 253, 0.1);
-  padding: 0.125rem 0.375rem;
-  border-radius: 4px;
+  color: var(--nw-accent);
+  background: var(--nw-accent-soft);
+  padding: 0.1rem 0.375rem;
+  border-radius: var(--nw-radius-sm);
   text-transform: none;
   display: inline-flex;
   align-items: center;
@@ -1381,20 +1766,16 @@ onUnmounted(() => {
 }
 
 .target-summary {
-  padding: 0.5rem 0;
-  border-bottom: 1px solid var(--bs-border-color);
-  margin-bottom: 0.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--nw-border);
 }
 
-.summary-label {
-  font-size: 0.8rem;
-  color: var(--bs-secondary-color);
-}
+.summary-label { font-size: 0.78rem; color: var(--nw-text-muted); }
 
 .target-entries {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.4rem;
   max-height: 300px;
   overflow-y: auto;
 }
@@ -1403,9 +1784,10 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0.5rem 0.75rem;
-  background: var(--bs-secondary-bg);
-  border-radius: 6px;
+  padding: 0.45rem 0.7rem;
+  background: var(--nw-surface-sunken);
+  border: 1px solid var(--nw-border);
+  border-radius: var(--nw-radius);
 }
 
 .entry-source {
@@ -1416,15 +1798,9 @@ onUnmounted(() => {
   font-weight: 500;
 }
 
-.entry-source i {
-  font-size: 0.9rem;
-  opacity: 0.7;
-}
+.entry-source i { font-size: 0.85rem; color: var(--nw-text-subtle); }
 
-.entry-probes {
-  display: flex;
-  gap: 0.25rem;
-}
+.entry-probes { display: flex; gap: 0.25rem; }
 
 .mini-bubble {
   width: 20px;
@@ -1435,252 +1811,95 @@ onUnmounted(() => {
   justify-content: center;
   font-size: 0.6rem;
   font-weight: 700;
-  color: white;
+  color: #fff;
   cursor: default;
 }
 
-.mini-bubble.status-healthy { background: linear-gradient(135deg, var(--bs-success), color-mix(in srgb, var(--bs-success) 70%, black)); }
-.mini-bubble.status-degraded { background: linear-gradient(135deg, var(--bs-warning), color-mix(in srgb, var(--bs-warning) 70%, black)); }
-.mini-bubble.status-critical { background: linear-gradient(135deg, var(--bs-danger), color-mix(in srgb, var(--bs-danger) 70%, black)); }
-.mini-bubble.status-unknown { background: linear-gradient(135deg, var(--bs-secondary), color-mix(in srgb, var(--bs-secondary) 70%, black)); }
-.mini-bubble.status-blocked { background: linear-gradient(135deg, var(--bs-secondary), color-mix(in srgb, var(--bs-secondary) 70%, black)); }
+.mini-bubble.status-healthy  { background: var(--nw-status-healthy); }
+.mini-bubble.status-degraded { background: var(--nw-status-degraded); color: #1f1300; }
+.mini-bubble.status-critical { background: var(--nw-status-critical); }
+.mini-bubble.status-blocked  { background: var(--nw-status-blocked); }
+.mini-bubble.status-unknown  { background: var(--nw-status-unknown); }
 
 .no-entries {
   text-align: center;
   padding: 1rem;
-  color: var(--bs-secondary-color);
-  font-size: 0.85rem;
+  color: var(--nw-text-muted);
+  font-size: 0.84rem;
 }
 
-/* Row header selection and clickability */
-.matrix-row-header {
-  cursor: pointer;
-  transition: background-color 0.15s;
-}
-
-.matrix-row-header:hover {
-  background: var(--bs-secondary-bg);
-}
-
-.matrix-row-header.selected {
-  background: var(--bs-primary-bg-subtle);
-  box-shadow: inset 0 0 0 2px var(--bs-primary);
-}
-
-/* Agent-to-agent cell highlighting */
-.matrix-data-cell.agent-to-agent {
-  background: color-mix(in srgb, var(--bs-primary) 5%, var(--bs-body-bg));
-}
-
-.matrix-data-cell.agent-to-agent:hover {
-  background: color-mix(in srgb, var(--bs-primary) 12%, var(--bs-body-bg));
-}
-
-.matrix-data-cell.has-return-path {
-  position: relative;
-}
-
-/* Bidirectional indicator */
-.bidirectional-indicator {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  font-size: 0.55rem;
-  color: var(--bs-primary);
-  opacity: 0.7;
-}
-
-.bidirectional-indicator i {
-  font-size: 0.6rem;
-}
-
-/* Return path display in source popup */
 .return-path {
   display: flex;
   align-items: center;
   gap: 0.25rem;
   margin-top: 0.375rem;
   padding-top: 0.375rem;
-  border-top: 1px dashed var(--bs-border-color);
+  border-top: 1px dashed var(--nw-border);
+  width: 100%;
 }
 
 .return-label {
-  font-size: 0.65rem;
-  color: var(--bs-secondary-color);
+  font-size: 0.66rem;
+  color: var(--nw-text-muted);
   display: flex;
   align-items: center;
   gap: 0.25rem;
 }
 
-.return-label i {
-  font-size: 0.7rem;
-}
+.bidirectional-entry { border-left: 3px solid var(--nw-accent); }
 
-/* Bidirectional entry styling */
-.bidirectional-entry {
-  border-left: 3px solid var(--bs-primary);
-}
-
-/* Agent badge */
 .agent-badge {
-  font-size: 0.55rem;
+  font-size: 0.56rem;
   text-transform: uppercase;
   padding: 0.1rem 0.3rem;
   border-radius: 3px;
-  background: rgba(13, 110, 253, 0.1);
-  color: var(--bs-primary);
+  background: var(--nw-accent-soft);
+  color: var(--nw-accent);
   font-weight: 600;
-  margin-left: 0.25rem;
 }
 
-/* Legend icon */
-.legend-icon {
-  font-size: 0.85rem;
-  color: var(--bs-primary);
-}
+.source-popover .target-entry { flex-wrap: wrap; }
+.source-popover .entry-source { flex: 1; min-width: 140px; }
 
-/* Source popover adjustments */
-.source-popover .target-entry {
+/* ---------- Legend ---------- */
+.matrix-legend {
+  display: flex;
+  gap: 0.5rem 1.25rem;
+  margin-top: 0.875rem;
   flex-wrap: wrap;
+  font-size: 0.75rem;
+  color: var(--nw-text-muted);
 }
 
-.source-popover .entry-source {
-  flex: 1;
-  min-width: 140px;
-}
-</style>
+.legend-item { display: flex; align-items: center; gap: 0.45rem; }
 
-<!-- Separate unscoped style block for dark mode overrides -->
-<style>
-/* Dark Mode Overrides - Unscoped with !important for proper specificity */
-[data-theme="dark"] .connectivity-matrix-container {
-  background: var(--bs-body-bg) !important;
-  border-color: var(--bs-border-color) !important;
-}
+.legend-bubble { width: 10px; height: 10px; border-radius: 50%; }
+.legend-bubble.status-healthy  { background: var(--nw-status-healthy); }
+.legend-bubble.status-degraded { background: var(--nw-status-degraded); }
+.legend-bubble.status-critical { background: var(--nw-status-critical); }
+.legend-bubble.status-blocked  { background: var(--nw-status-blocked); }
+.legend-bubble.status-unknown  { background: var(--nw-status-unknown); }
 
-[data-theme="dark"] .matrix-grid {
-  background: var(--bs-body-bg) !important;
-  border-color: var(--bs-border-color) !important;
-}
+.legend-icon { font-size: 0.8rem; color: var(--nw-text-subtle); }
 
-[data-theme="dark"] .matrix-corner,
-[data-theme="dark"] .matrix-header-cell,
-[data-theme="dark"] .matrix-row-header {
-  background: var(--bs-tertiary-bg) !important;
-  border-color: var(--bs-border-color) !important;
+.legend-probe {
+  font-family: var(--nw-font-mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--nw-radius-sm);
+  background: var(--nw-surface-active);
+  color: var(--nw-text);
 }
 
-[data-theme="dark"] .matrix-header-cell:hover,
-[data-theme="dark"] .matrix-row-header:hover {
-  background: var(--bs-secondary-bg) !important;
-}
-
-[data-theme="dark"] .matrix-data-cell {
-  background: var(--bs-body-bg) !important;
-  border-color: var(--bs-border-color) !important;
-}
-
-[data-theme="dark"] .matrix-data-cell:hover {
-  background: var(--bs-secondary-bg) !important;
-}
-
-[data-theme="dark"] .self-cell,
-[data-theme="dark"] .self-cell:hover {
-  background: var(--bs-tertiary-bg) !important;
-}
-
-[data-theme="dark"] .matrix-data-cell.agent-to-agent {
-  background: color-mix(in srgb, var(--bs-primary) 8%, var(--bs-body-bg)) !important;
-}
-
-[data-theme="dark"] .matrix-data-cell.agent-to-agent:hover {
-  background: color-mix(in srgb, var(--bs-primary) 15%, var(--bs-body-bg)) !important;
-}
-
-[data-theme="dark"] .header-type-badge {
-  background: var(--bs-secondary-bg) !important;
-  color: var(--bs-secondary-color) !important;
-}
-
-[data-theme="dark"] .agent-target .header-type-badge {
-  background: rgba(59, 130, 246, 0.2) !important;
-  color: var(--bs-primary) !important;
-}
-
-[data-theme="dark"] .control-btn {
-  background: var(--bs-secondary-bg) !important;
-  border-color: var(--bs-border-color) !important;
-  color: var(--bs-body-color) !important;
-}
-
-[data-theme="dark"] .control-btn:hover:not(:disabled) {
-  background: var(--bs-tertiary-bg) !important;
-}
-
-[data-theme="dark"] .control-select {
-  background: var(--bs-body-bg) !important;
-  border-color: var(--bs-border-color) !important;
-  color: var(--bs-body-color) !important;
-}
-
-[data-theme="dark"] .matrix-popover,
-[data-theme="dark"] .target-popover {
-  background: var(--bs-body-bg) !important;
-  border-color: var(--bs-border-color) !important;
-}
-
-[data-theme="dark"] .popover-header {
-  background: var(--bs-tertiary-bg) !important;
-  border-color: var(--bs-border-color) !important;
-}
-
-[data-theme="dark"] .probe-stats,
-[data-theme="dark"] .target-entry {
-  background: var(--bs-secondary-bg) !important;
-}
-
-[data-theme="dark"] .probe-type.type-mtr {
-  background: rgba(99, 102, 241, 0.2) !important;
-  color: var(--bs-info) !important;
-}
-
-[data-theme="dark"] .probe-type.type-ping {
-  background: rgba(16, 185, 129, 0.2) !important;
-  color: var(--bs-success) !important;
-}
-
-[data-theme="dark"] .probe-type.type-trafficsim {
-  background: rgba(245, 158, 11, 0.2) !important;
-  color: var(--bs-warning) !important;
-}
-
-[data-theme="dark"] .probe-status.status-healthy {
-  background: rgba(16, 185, 129, 0.2) !important;
-  color: var(--bs-success) !important;
-}
-
-[data-theme="dark"] .probe-status.status-degraded {
-  background: rgba(245, 158, 11, 0.2) !important;
-  color: var(--bs-warning) !important;
-}
-
-[data-theme="dark"] .probe-status.status-critical {
-  background: rgba(239, 68, 68, 0.2) !important;
-  color: var(--bs-danger) !important;
-}
-
-[data-theme="dark"] .probe-status.status-unknown {
-  background: rgba(107, 114, 128, 0.3) !important;
-  color: var(--bs-secondary) !important;
-}
-
-[data-theme="dark"] .probe-status.status-blocked {
-  background: rgba(107, 114, 128, 0.3) !important;
-  color: var(--bs-secondary) !important;
-}
-
-[data-theme="dark"] .matrix-header-cell.selected,
-[data-theme="dark"] .matrix-row-header.selected {
-  background: color-mix(in srgb, var(--bs-primary) 20%, var(--bs-body-bg)) !important;
+/* ---------- Responsive ---------- */
+@media (max-width: 768px) {
+  .connectivity-matrix-container { padding: 1rem 0.75rem; }
+  .matrix-header { align-items: stretch; }
+  .controls { width: 100%; }
+  .search-box { flex: 1; min-width: 0; }
+  .segmented span { display: none; }
+  .issues-toggle { margin-left: 0; }
+  .matrix-grid { --row-head: 140px; }
 }
 </style>

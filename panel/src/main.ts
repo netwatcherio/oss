@@ -1,4 +1,5 @@
 import {createApp} from 'vue'
+import './styles/tokens.css'
 // @ts-ignore
 import App from './App.vue'
 import router from './router'

@@ -1,0 +1,144 @@
+/*
+ * NetWatcher design tokens
+ *
+ * One place for surface, text, border and status colours. Components should
+ * read `--nw-*` tokens instead of hardcoding hex values, so light/dark themes
+ * and every visualisation (matrix, D3 maps, charts, WebGL) agree.
+ *
+ * Dark mode is driven by `data-theme="dark"` on <html> (see themeService.ts).
+ * `:root[data-theme]` is used so these win over the plain `:root` block
+ * regardless of stylesheet order.
+ */
+
+:root {
+  /* Surfaces */
+  --nw-bg: #f1f5f9;
+  --nw-surface: #ffffff;
+  --nw-surface-sunken: #f8fafc;
+  --nw-surface-hover: #f1f5f9;
+  --nw-surface-active: #e2e8f0;
+
+  /* Borders */
+  --nw-border: #e2e8f0;
+  --nw-border-strong: #cbd5e1;
+
+  /* Text */
+  --nw-text: #0f172a;
+  --nw-text-muted: #64748b;
+  --nw-text-subtle: #94a3b8;
+
+  /* Accent (brand) */
+  --nw-accent: #206bc4;
+  --nw-accent-soft: rgba(32, 107, 196, 0.10);
+  --nw-accent-ring: rgba(32, 107, 196, 0.45);
+
+  /* Status — solid fill, soft tint, and readable text on the tint */
+  --nw-status-healthy: #10b981;
+  --nw-status-healthy-soft: rgba(16, 185, 129, 0.12);
+  --nw-status-healthy-fg: #047857;
+
+  --nw-status-degraded: #f59e0b;
+  --nw-status-degraded-soft: rgba(245, 158, 11, 0.16);
+  --nw-status-degraded-fg: #b45309;
+
+  --nw-status-critical: #ef4444;
+  --nw-status-critical-soft: rgba(239, 68, 68, 0.14);
+  --nw-status-critical-fg: #b91c1c;
+
+  --nw-status-blocked: #8b5cf6;
+  --nw-status-blocked-soft: rgba(139, 92, 246, 0.12);
+  --nw-status-blocked-fg: #6d28d9;
+
+  --nw-status-unknown: #94a3b8;
+  --nw-status-unknown-soft: rgba(148, 163, 184, 0.16);
+  --nw-status-unknown-fg: #475569;
+
+  /* Shape & depth */
+  --nw-radius-sm: 4px;
+  --nw-radius: 8px;
+  --nw-radius-lg: 12px;
+  --nw-shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+
+  /* Type */
+  --nw-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root[data-theme="dark"] {
+  --nw-bg: #0f172a;
+  --nw-surface: #111a2e;
+  --nw-surface-sunken: #0b1324;
+  --nw-surface-hover: #1a2540;
+  --nw-surface-active: #24314f;
+
+  --nw-border: #23304a;
+  --nw-border-strong: #334155;
+
+  --nw-text: #e5e7eb;
+  --nw-text-muted: #94a3b8;
+  --nw-text-subtle: #64748b;
+
+  --nw-accent: #60a5fa;
+  --nw-accent-soft: rgba(96, 165, 250, 0.14);
+  --nw-accent-ring: rgba(96, 165, 250, 0.55);
+
+  --nw-status-healthy: #34d399;
+  --nw-status-healthy-soft: rgba(52, 211, 153, 0.12);
+  --nw-status-healthy-fg: #6ee7b7;
+
+  --nw-status-degraded: #fbbf24;
+  --nw-status-degraded-soft: rgba(251, 191, 36, 0.16);
+  --nw-status-degraded-fg: #fcd34d;
+
+  --nw-status-critical: #f87171;
+  --nw-status-critical-soft: rgba(248, 113, 113, 0.18);
+  --nw-status-critical-fg: #fca5a5;
+
+  --nw-status-blocked: #a78bfa;
+  --nw-status-blocked-soft: rgba(167, 139, 250, 0.16);
+  --nw-status-blocked-fg: #c4b5fd;
+
+  --nw-status-unknown: #64748b;
+  --nw-status-unknown-soft: rgba(100, 116, 139, 0.20);
+  --nw-status-unknown-fg: #cbd5e1;
+
+  --nw-shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+/*
+ * Bootstrap 5.3 compatibility.
+ * The vendored theme (public/assets/custom.css) is Bootstrap 5.2, but many
+ * components were written against 5.3 variables that 5.2 never defines, so
+ * they currently resolve to nothing. Map them onto the tokens above.
+ */
+:root,
+:root[data-theme="dark"] {
+  --bs-secondary-color: var(--nw-text-muted);
+  --bs-tertiary-color: var(--nw-text-subtle);
+  --bs-emphasis-color: var(--nw-text);
+  --bs-secondary-bg: var(--nw-surface-hover);
+  --bs-tertiary-bg: var(--nw-surface-sunken);
+
+  --bs-primary-bg-subtle: var(--nw-accent-soft);
+  --bs-primary-text-emphasis: var(--nw-accent);
+  --bs-primary-border-subtle: var(--nw-accent-ring);
+
+  --bs-success-bg-subtle: var(--nw-status-healthy-soft);
+  --bs-success-text-emphasis: var(--nw-status-healthy-fg);
+  --bs-success-border-subtle: var(--nw-status-healthy);
+
+  --bs-warning-bg-subtle: var(--nw-status-degraded-soft);
+  --bs-warning-text-emphasis: var(--nw-status-degraded-fg);
+  --bs-warning-border-subtle: var(--nw-status-degraded);
+
+  --bs-danger-bg-subtle: var(--nw-status-critical-soft);
+  --bs-danger-text-emphasis: var(--nw-status-critical-fg);
+  --bs-danger-border-subtle: var(--nw-status-critical);
+
+  --bs-info-bg-subtle: var(--nw-accent-soft);
+  --bs-info-text-emphasis: var(--nw-accent);
+}
+
+/* Shared utility: numbers that line up in columns */
+.nw-num {
+  font-variant-numeric: tabular-nums;
+}

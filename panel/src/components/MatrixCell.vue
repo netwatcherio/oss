@@ -1,13 +1,13 @@
 <script lang="ts" setup>
 import { computed } from 'vue'
 import type { ConnectivityMatrixEntry } from '@/types'
+import { severityOf, STATUS_ICON, STATUS_LABEL, type LinkStatus } from '@/utils/status'
 
 const props = defineProps<{
   entry?: ConnectivityMatrixEntry
+  /** Compact heatmap mode: a single status swatch, no bubbles or text */
+  compact?: boolean
 }>()
-
-// Status severity (higher = worse) for picking the headline probe
-const severity: Record<string, number> = { healthy: 0, unknown: 1, blocked: 1, degraded: 2, critical: 3 }
 
 // The worst-status probe drives the at-a-glance readout and cell tint.
 // Prefer the backend-computed summary fields; fall back to deriving them.
@@ -17,26 +17,24 @@ const worstProbe = computed(() => {
   if (props.entry?.worst_status) {
     return probes.find(p => p.status === props.entry?.worst_status) ?? probes[0]
   }
-  return probes.reduce((a, b) => (severity[b.status] ?? 0) > (severity[a.status] ?? 0) ? b : a)
+  return probes.reduce((a, b) => severityOf(b.status) > severityOf(a.status) ? b : a)
 })
 
-const cellStatus = computed(() => props.entry?.worst_status ?? worstProbe.value?.status ?? '')
+const cellStatus = computed<LinkStatus>(() =>
+  (props.entry?.worst_status ?? worstProbe.value?.status ?? 'unknown') as LinkStatus
+)
 
-// Compact readout shown under the bubbles, e.g. "42ms · 3%"
-const metricText = computed(() => {
-  const p = worstProbe.value
-  if (!p) return ''
-  const latency = props.entry?.best_latency ?? p.avg_latency ?? 0
-  const loss = props.entry?.worst_loss ?? p.packet_loss ?? 0
-  return `${Math.round(latency)}ms · ${Math.round(loss)}%`
+const latency = computed(() => Math.round(props.entry?.best_latency ?? worstProbe.value?.avg_latency ?? 0))
+const loss = computed(() => Math.round(props.entry?.worst_loss ?? worstProbe.value?.packet_loss ?? 0))
+
+const summaryTitle = computed(() => {
+  if (!props.entry) return ''
+  const lines = props.entry.probe_status.map(p =>
+    `${p.type}: ${p.status} · ${p.avg_latency?.toFixed(1) ?? 0}ms · ${p.packet_loss?.toFixed(1) ?? 0}% loss`
+  )
+  return `${props.entry.source_agent_name} → ${props.entry.target_name}\n${lines.join('\n')}`
 })
 
-// Get status class for a probe
-function getStatusClass(status: string): string {
-  return `bubble-${status}`
-}
-
-// Get probe type abbreviation for tooltip
 function getProbeAbbrev(type: string): string {
   switch (type) {
     case 'MTR': return 'M'
@@ -48,105 +46,140 @@ function getProbeAbbrev(type: string): string {
 </script>
 
 <template>
-  <div class="matrix-cell-content" v-if="entry && entry.probe_status.length > 0" :class="`tint-${cellStatus}`">
+  <!-- Compact: one swatch per link -->
+  <div
+    v-if="compact && entry && entry.probe_status.length > 0"
+    class="swatch"
+    :class="`s-${cellStatus}`"
+    :title="summaryTitle"
+    :aria-label="`${STATUS_LABEL[cellStatus]}, ${latency} milliseconds, ${loss} percent loss`"
+  >
+    <i v-if="severityOf(cellStatus) >= 2" class="bi" :class="STATUS_ICON[cellStatus]"></i>
+  </div>
+
+  <!-- Detailed: per-probe bubbles + worst metric -->
+  <div
+    v-else-if="entry && entry.probe_status.length > 0"
+    class="matrix-cell-content"
+    :class="`tint-${cellStatus}`"
+  >
     <div class="status-bubbles">
-      <span 
-        v-for="probe in entry.probe_status" 
+      <span
+        v-for="probe in entry.probe_status"
         :key="probe.type"
         class="status-bubble"
-        :class="getStatusClass(probe.status)"
-        :title="`${probe.type}: ${probe.avg_latency?.toFixed(1) || 0}ms, ${probe.packet_loss?.toFixed(1) || 0}% loss`"
+        :class="`bubble-${probe.status}`"
+        :title="`${probe.type}: ${STATUS_LABEL[probe.status as LinkStatus] ?? probe.status} · ${probe.avg_latency?.toFixed(1) || 0}ms · ${probe.packet_loss?.toFixed(1) || 0}% loss`"
       >
         {{ getProbeAbbrev(probe.type) }}
       </span>
     </div>
-    <div class="cell-metrics" :class="`metric-${cellStatus}`">{{ metricText }}</div>
+    <div class="cell-metrics nw-num" :class="`metric-${cellStatus}`">
+      <i v-if="severityOf(cellStatus) >= 2" class="bi" :class="STATUS_ICON[cellStatus]"></i>
+      <span>{{ latency }}ms</span>
+      <span class="sep">·</span>
+      <span>{{ loss }}%</span>
+    </div>
   </div>
-  <div class="matrix-cell-empty" v-else>
-    <span class="no-data">—</span>
+
+  <div v-else class="matrix-cell-empty" :class="{ compact }">
+    <span class="no-data">{{ compact ? '' : '—' }}</span>
   </div>
 </template>
 
 <style scoped>
+/* ---------- Detailed ---------- */
 .matrix-cell-content {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 4px;
   width: 100%;
   height: 100%;
-  padding: 0.125rem;
-  border-radius: 6px;
+  padding: 0.25rem;
+  border-radius: var(--nw-radius);
 }
 
 /* Problem-first tinting: issues stand out in a large grid */
-.tint-critical {
-  background: rgba(239, 68, 68, 0.12);
-}
-
-.tint-degraded {
-  background: rgba(245, 158, 11, 0.10);
-}
+.tint-critical { background: var(--nw-status-critical-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nw-status-critical) 35%, transparent); }
+.tint-degraded { background: var(--nw-status-degraded-soft); }
+.tint-blocked  { background: var(--nw-status-blocked-soft); }
 
 .status-bubbles {
   display: flex;
-  gap: 4px;
+  gap: 3px;
 }
 
 .status-bubble {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.65rem;
-  font-weight: 600;
-  color: white;
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: #fff;
   cursor: pointer;
-  transition: transform 0.15s, box-shadow 0.15s;
+  transition: transform 0.12s ease-out;
 }
 
-.status-bubble:hover {
-  transform: scale(1.15);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-}
+.status-bubble:hover { transform: scale(1.12); }
 
-.bubble-healthy {
-  background: linear-gradient(135deg, #10b981, #059669);
-}
-
-.bubble-degraded {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-}
-
-.bubble-critical {
-  background: linear-gradient(135deg, #ef4444, #dc2626);
-}
-
-.bubble-unknown {
-  background: linear-gradient(135deg, #9ca3af, #6b7280);
-}
-
-.bubble-blocked {
-  background: linear-gradient(135deg, #9ca3af, #6b7280);
-}
+.bubble-healthy  { background: var(--nw-status-healthy); }
+.bubble-degraded { background: var(--nw-status-degraded); color: #1f1300; }
+.bubble-critical { background: var(--nw-status-critical); }
+.bubble-blocked  { background: var(--nw-status-blocked); }
+.bubble-unknown  { background: var(--nw-status-unknown); }
 
 /* At-a-glance metric line: latency · loss of the worst probe */
 .cell-metrics {
-  font-size: 0.6rem;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.62rem;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
-  letter-spacing: -0.1px;
+  color: var(--nw-text-muted);
 }
 
-.metric-healthy { color: var(--bs-success, #059669); }
-.metric-degraded { color: var(--bs-warning, #d97706); }
-.metric-critical { color: var(--bs-danger, #dc2626); }
-.metric-unknown, .metric-blocked { color: var(--bs-secondary-color, #6b7280); }
+.cell-metrics i { font-size: 0.6rem; }
+.cell-metrics .sep { opacity: 0.5; }
 
+.metric-degraded { color: var(--nw-status-degraded-fg); }
+.metric-critical { color: var(--nw-status-critical-fg); }
+.metric-blocked  { color: var(--nw-status-blocked-fg); }
+
+/* ---------- Compact ---------- */
+.swatch {
+  width: 100%;
+  height: 100%;
+  min-height: 22px;
+  border-radius: var(--nw-radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  cursor: pointer;
+  transition: transform 0.1s ease-out;
+}
+
+.swatch:hover { transform: scale(1.08); }
+
+/* Healthy stays quiet so problems carry the visual weight */
+.s-healthy  { background: color-mix(in srgb, var(--nw-status-healthy) 45%, transparent); }
+.s-degraded { background: var(--nw-status-degraded); color: #1f1300; }
+.s-critical { background: var(--nw-status-critical); color: #fff; }
+.s-blocked  {
+  background: repeating-linear-gradient(135deg,
+    var(--nw-status-blocked) 0 3px,
+    color-mix(in srgb, var(--nw-status-blocked) 55%, transparent) 3px 6px);
+}
+.s-unknown  { background: var(--nw-status-unknown-soft); }
+
+/* ---------- Empty ---------- */
 .matrix-cell-empty {
   display: flex;
   align-items: center;
@@ -154,7 +187,7 @@ function getProbeAbbrev(type: string): string {
 }
 
 .no-data {
-  color: var(--bs-secondary-color, #9ca3af);
+  color: var(--nw-text-subtle);
   font-size: 1rem;
 }
 </style>
