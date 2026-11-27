@@ -53,7 +53,7 @@ func parseUintCSV(s string) []uint {
 // to a group, as a comma-joined string.
 const probeAgentsCSVExpr = `arrayStringConcat(arrayMap(x -> toString(x), groupUniqArrayIf(probe_agent_id, probe_agent_id > 0)), ',')`
 
-func getWorkspacePingMetrics(ctx context.Context, ch *sql.DB, agentIDs []uint, from time.Time) (map[string]pingStats, error) {
+func getWorkspacePingMetricsAggregated(ctx context.Context, ch *sql.DB, agentIDs []uint, from time.Time) (map[string]pingStats, error) {
 	const kind = "PING"
 	results := make(map[string]pingStats)
 	if len(agentIDs) == 0 {
@@ -120,7 +120,7 @@ GROUP BY agent_id, target
 	return results, nil
 }
 
-func getWorkspaceTrafficSimMetrics(ctx context.Context, ch *sql.DB, agentIDs []uint, from time.Time) (map[string]trafficStats, error) {
+func getWorkspaceTrafficSimMetricsAggregated(ctx context.Context, ch *sql.DB, agentIDs []uint, from time.Time) (map[string]trafficStats, error) {
 	const kind = "TRAFFICSIM"
 	results := make(map[string]trafficStats)
 	if len(agentIDs) == 0 {
@@ -196,9 +196,8 @@ func mtrHopNumExpr(field string) string {
 // getWorkspaceMTRMetrics aggregates the final hop of each MTR trace per
 // (agent, target). The pg handle is unused but kept for call-site
 // compatibility.
-func getWorkspaceMTRMetrics(ctx context.Context, ch *sql.DB, pg interface{}, agentIDs []uint, from time.Time) (map[string]mtrStats, error) {
+func getWorkspaceMTRMetricsAggregated(ctx context.Context, ch *sql.DB, agentIDs []uint, from time.Time) (map[string]mtrStats, error) {
 	const kind = "MTR"
-	_ = pg
 	results := make(map[string]mtrStats)
 	if len(agentIDs) == 0 {
 		return results, nil
@@ -287,4 +286,67 @@ GROUP BY agent_id, tgt
 // failure shows up only as a mysteriously empty view.
 func logMetricsErr(kind, stage string, agentIDs []uint, err error) {
 	log.WithError(err).Warnf("[workspace-metrics] %s rollup %s failed (agents=%d)", kind, stage, len(agentIDs))
+}
+
+// The rollups below run the ClickHouse-side aggregation and fall back to
+// the original row-scan implementation (workspace_metrics_legacy.go) when
+// it fails or finds nothing. The fallback keeps the matrix, mesh, globe
+// and network map working if the aggregation misbehaves on a particular
+// ClickHouse server, and the log line says which path was taken and why.
+
+func getWorkspacePingMetrics(ctx context.Context, ch *sql.DB, agentIDs []uint, from time.Time) (map[string]pingStats, error) {
+	return withLegacyFallback("PING", agentIDs,
+		func() (map[string]pingStats, error) {
+			return getWorkspacePingMetricsAggregated(ctx, ch, agentIDs, from)
+		},
+		func() (map[string]pingStats, error) { return getWorkspacePingMetricsLegacy(ctx, ch, agentIDs, from) })
+}
+
+func getWorkspaceTrafficSimMetrics(ctx context.Context, ch *sql.DB, agentIDs []uint, from time.Time) (map[string]trafficStats, error) {
+	return withLegacyFallback("TRAFFICSIM", agentIDs,
+		func() (map[string]trafficStats, error) {
+			return getWorkspaceTrafficSimMetricsAggregated(ctx, ch, agentIDs, from)
+		},
+		func() (map[string]trafficStats, error) {
+			return getWorkspaceTrafficSimMetricsLegacy(ctx, ch, agentIDs, from)
+		})
+}
+
+// getWorkspaceMTRMetrics keeps the pg parameter for call-site compatibility.
+func getWorkspaceMTRMetrics(ctx context.Context, ch *sql.DB, pg interface{}, agentIDs []uint, from time.Time) (map[string]mtrStats, error) {
+	_ = pg
+	return withLegacyFallback("MTR", agentIDs,
+		func() (map[string]mtrStats, error) { return getWorkspaceMTRMetricsAggregated(ctx, ch, agentIDs, from) },
+		func() (map[string]mtrStats, error) { return getWorkspaceMTRMetricsLegacy(ctx, ch, agentIDs, from) })
+}
+
+func withLegacyFallback[T any](kind string, agentIDs []uint, aggregated, legacy func() (map[string]T, error)) (map[string]T, error) {
+	res, err := aggregated()
+	if err == nil && len(res) > 0 {
+		return res, nil
+	}
+	if len(agentIDs) == 0 {
+		return res, err
+	}
+	old, oldErr := legacy()
+	switch {
+	case oldErr == nil && len(old) > 0:
+		if err != nil {
+			log.WithError(err).Warnf("[workspace-metrics] %s aggregated rollup failed; legacy rollup returned %d pairs (using legacy)", kind, len(old))
+		} else {
+			log.Warnf("[workspace-metrics] %s aggregated rollup returned no rows but legacy rollup returned %d pairs (using legacy) — please report this", kind, len(old))
+		}
+		return old, nil
+	case err != nil:
+		if oldErr != nil {
+			log.WithError(oldErr).Warnf("[workspace-metrics] %s legacy rollup also failed", kind)
+		}
+		return res, err
+	default:
+		// Both agree there is no data in the window.
+		if oldErr != nil {
+			log.WithError(oldErr).Debugf("[workspace-metrics] %s legacy rollup failed", kind)
+		}
+		return res, nil
+	}
 }

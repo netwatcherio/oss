@@ -91,3 +91,33 @@ func TestVoiceTimeFilter(t *testing.T) {
 		t.Fatalf("bounded: %s", got)
 	}
 }
+
+func TestWithLegacyFallback(t *testing.T) {
+	ok := func(n int) func() (map[string]int, error) {
+		return func() (map[string]int, error) {
+			m := map[string]int{}
+			for i := 0; i < n; i++ {
+				m[string(rune('a'+i))] = i
+			}
+			return m, nil
+		}
+	}
+	fail := func() (map[string]int, error) { return nil, errors.New("boom") }
+	ids := []uint{1}
+
+	if m, err := withLegacyFallback("T", ids, ok(2), ok(5)); err != nil || len(m) != 2 {
+		t.Fatalf("aggregated result should win: %v %v", m, err)
+	}
+	if m, err := withLegacyFallback("T", ids, ok(0), ok(3)); err != nil || len(m) != 3 {
+		t.Fatalf("empty aggregated should fall back: %v %v", m, err)
+	}
+	if m, err := withLegacyFallback("T", ids, fail, ok(3)); err != nil || len(m) != 3 {
+		t.Fatalf("failed aggregated should fall back: %v %v", m, err)
+	}
+	if _, err := withLegacyFallback("T", ids, fail, fail); err == nil {
+		t.Fatal("both failing should return an error")
+	}
+	if m, err := withLegacyFallback("T", ids, ok(0), ok(0)); err != nil || len(m) != 0 {
+		t.Fatalf("both empty is no data, not an error: %v %v", m, err)
+	}
+}
