@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	log "github.com/sirupsen/logrus"
 )
 
 // fetchVoicePathMetrics fetches voice path metrics for a given probe
@@ -64,6 +66,7 @@ WHERE type = 'TRAFFICSIM'
 
 	rows, err := ch.QueryContext(ctx, q)
 	if err != nil {
+		logVoiceFetchErr("TRAFFICSIM", probeID, err)
 		return nil, err
 	}
 	defer rows.Close()
@@ -80,6 +83,7 @@ WHERE type = 'TRAFFICSIM'
 	var maxConsecutiveLoss, totalBursts uint64
 
 	if err := rows.Scan(&avgRtt, &medianRtt, &p95Rtt, &jitterAvg, &jitterMedian, &jitterP95, &lostPackets, &totalPackets, &lossPctAvg, &outOfSeqPct, &duplicatePct, &mosScore, &sampleCount, &maxConsecutiveLoss, &totalBursts); err != nil {
+		logVoiceFetchErr("TRAFFICSIM", probeID, err)
 		return nil, err
 	}
 	if sampleCount == 0 {
@@ -181,6 +185,7 @@ FROM (
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
+		logVoiceFetchErr("PING", probeID, err)
 		return nil, err
 	}
 	if count == 0 {
@@ -262,6 +267,7 @@ LIMIT %d
 
 	rows, err := ch.QueryContext(ctx, q)
 	if err != nil {
+		logVoiceFetchErr("MTR", probeID, err)
 		return nil, err
 	}
 	defer rows.Close()
@@ -287,6 +293,7 @@ LIMIT %d
 		count++
 	}
 	if err := rows.Err(); err != nil {
+		logVoiceFetchErr("MTR", probeID, err)
 		return nil, err
 	}
 
@@ -411,4 +418,11 @@ func voiceTimeFilter(from, to time.Time) string {
 		return "created_at >= " + chQuoteTime(from)
 	}
 	return fmt.Sprintf("created_at >= %s AND created_at < %s", chQuoteTime(from), chQuoteTime(to))
+}
+
+// logVoiceFetchErr reports a failed voice-metrics fetch. The voice engine
+// treats a failed fetch like "no data", so without this a ClickHouse error
+// silently turns into an emptier report.
+func logVoiceFetchErr(kind string, probeID uint, err error) {
+	log.WithError(err).Warnf("[voice] %s metrics fetch failed (probe=%d)", kind, probeID)
 }

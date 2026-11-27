@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	log "github.com/sirupsen/logrus"
 )
 
 // agentIDInList renders agent IDs as a ClickHouse IN-list body.
@@ -52,6 +54,7 @@ func parseUintCSV(s string) []uint {
 const probeAgentsCSVExpr = `arrayStringConcat(arrayMap(x -> toString(x), groupUniqArrayIf(probe_agent_id, probe_agent_id > 0)), ',')`
 
 func getWorkspacePingMetrics(ctx context.Context, ch *sql.DB, agentIDs []uint, from time.Time) (map[string]pingStats, error) {
+	const kind = "PING"
 	results := make(map[string]pingStats)
 	if len(agentIDs) == 0 {
 		return results, nil
@@ -78,15 +81,22 @@ GROUP BY agent_id, target
 
 	rows, err := ch.QueryContext(ctx, q)
 	if err != nil {
+		logMetricsErr(kind, "query", agentIDs, err)
 		return nil, err
 	}
 	defer rows.Close()
+	var scanErrs int
+	var firstScanErr error
 
 	for rows.Next() {
 		var agentID, targetAgent, cnt uint64
 		var target, probeAgents string
 		var lat, loss float64
 		if err := rows.Scan(&agentID, &target, &targetAgent, &probeAgents, &lat, &loss, &cnt); err != nil {
+			if scanErrs == 0 {
+				firstScanErr = err
+			}
+			scanErrs++
 			continue
 		}
 		if cnt == 0 {
@@ -100,10 +110,18 @@ GROUP BY agent_id, target
 			ProbeAgents: parseUintCSV(probeAgents),
 		}
 	}
-	return results, rows.Err()
+	if scanErrs > 0 {
+		logMetricsErr(kind, fmt.Sprintf("scan (%d rows skipped)", scanErrs), agentIDs, firstScanErr)
+	}
+	if err := rows.Err(); err != nil {
+		logMetricsErr(kind, "read", agentIDs, err)
+		return results, err
+	}
+	return results, nil
 }
 
 func getWorkspaceTrafficSimMetrics(ctx context.Context, ch *sql.DB, agentIDs []uint, from time.Time) (map[string]trafficStats, error) {
+	const kind = "TRAFFICSIM"
 	results := make(map[string]trafficStats)
 	if len(agentIDs) == 0 {
 		return results, nil
@@ -130,15 +148,22 @@ GROUP BY agent_id, target
 
 	rows, err := ch.QueryContext(ctx, q)
 	if err != nil {
+		logMetricsErr(kind, "query", agentIDs, err)
 		return nil, err
 	}
 	defer rows.Close()
+	var scanErrs int
+	var firstScanErr error
 
 	for rows.Next() {
 		var agentID, targetAgent, cnt uint64
 		var target, probeAgents string
 		var rtt, loss float64
 		if err := rows.Scan(&agentID, &target, &targetAgent, &probeAgents, &rtt, &loss, &cnt); err != nil {
+			if scanErrs == 0 {
+				firstScanErr = err
+			}
+			scanErrs++
 			continue
 		}
 		if cnt == 0 {
@@ -152,7 +177,14 @@ GROUP BY agent_id, target
 			ProbeAgents: parseUintCSV(probeAgents),
 		}
 	}
-	return results, rows.Err()
+	if scanErrs > 0 {
+		logMetricsErr(kind, fmt.Sprintf("scan (%d rows skipped)", scanErrs), agentIDs, firstScanErr)
+	}
+	if err := rows.Err(); err != nil {
+		logMetricsErr(kind, "read", agentIDs, err)
+		return results, err
+	}
+	return results, nil
 }
 
 // mtrHopNumExpr reads a numeric field from the last MTR hop. The agent
@@ -165,6 +197,7 @@ func mtrHopNumExpr(field string) string {
 // (agent, target). The pg handle is unused but kept for call-site
 // compatibility.
 func getWorkspaceMTRMetrics(ctx context.Context, ch *sql.DB, pg interface{}, agentIDs []uint, from time.Time) (map[string]mtrStats, error) {
+	const kind = "MTR"
 	_ = pg
 	results := make(map[string]mtrStats)
 	if len(agentIDs) == 0 {
@@ -208,9 +241,12 @@ GROUP BY agent_id, tgt
 
 	rows, err := ch.QueryContext(ctx, q)
 	if err != nil {
+		logMetricsErr(kind, "query", agentIDs, err)
 		return nil, err
 	}
 	defer rows.Close()
+	var scanErrs int
+	var firstScanErr error
 
 	for rows.Next() {
 		var agentID, targetAgent, cnt uint64
@@ -218,6 +254,10 @@ GROUP BY agent_id, tgt
 		var lat, loss, jitter float64
 		var last time.Time
 		if err := rows.Scan(&agentID, &target, &targetAgent, &lat, &loss, &jitter, &cnt, &last); err != nil {
+			if scanErrs == 0 {
+				firstScanErr = err
+			}
+			scanErrs++
 			continue
 		}
 		if cnt == 0 {
@@ -232,5 +272,19 @@ GROUP BY agent_id, tgt
 			LastUpdated: last,
 		}
 	}
-	return results, rows.Err()
+	if scanErrs > 0 {
+		logMetricsErr(kind, fmt.Sprintf("scan (%d rows skipped)", scanErrs), agentIDs, firstScanErr)
+	}
+	if err := rows.Err(); err != nil {
+		logMetricsErr(kind, "read", agentIDs, err)
+		return results, err
+	}
+	return results, nil
+}
+
+// logMetricsErr reports a failed workspace rollup. Callers (matrix, mesh,
+// analysis) degrade to empty data on error, so without this a ClickHouse
+// failure shows up only as a mysteriously empty view.
+func logMetricsErr(kind, stage string, agentIDs []uint, err error) {
+	log.WithError(err).Warnf("[workspace-metrics] %s rollup %s failed (agents=%d)", kind, stage, len(agentIDs))
 }
