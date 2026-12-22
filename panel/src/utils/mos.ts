@@ -48,7 +48,7 @@ const QUALITY_THRESHOLDS = {
  * @example
  * ```ts
  * const result = calculateMOS(50, 5, 0.5);
- * // { mos: 4.35, rFactor: 93.2, quality: 'excellent' }
+ * // { mos: 4.34, rFactor: 90, quality: 'excellent' }
  * ```
  */
 export function calculateMOS(
@@ -106,7 +106,7 @@ export function calculateMOS(
   } else if (R >= 100) {
     mos = 4.5;
   } else {
-    mos = 1 + 0.035 * R + R * (R - 60) * (100 - R) * 1e-6;
+    mos = 1 + 0.035 * R + R * (R - 60) * (100 - R) * 7e-6;
   }
 
   // Clamp MOS to valid range

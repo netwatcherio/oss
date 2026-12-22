@@ -21,6 +21,11 @@ import {usePermissions} from "@/composables/usePermissions";
 import {useWebSocket, type ProbeDataEvent} from "@/composables/useWebSocket";
 import {useAgentStatus, type AgentStatusTier} from "@/composables/useAgentStatus";
 import core from "@/core";
+import {toast} from "@/composables/useToast";
+import {useQueryState} from "@/composables/useQueryState";
+import TabBar, {tabPanelAttrs} from "@/components/ui/TabBar.vue";
+import {errorMessage} from "@/utils/errors";
+import {saveBlob} from "@/utils/download";
 import Title from "@/components/Title.vue";
 import Chart from "@/components/Chart.vue"
 import ElementLink from "@/components/ElementLink.vue";
@@ -107,7 +112,10 @@ const loadingState = reactive<LoadingState>({
 })
 
 // Active tab for the new layout
-const activeTab = ref<'overview' | 'probes' | 'system' | 'dns' | 'web'>('overview')
+const AGENT_TABS = ['overview', 'probes', 'system', 'dns', 'web'] as const
+type AgentTab = typeof AGENT_TABS[number]
+// URL-backed (?tab=) so refresh / shared links land on the same tab.
+const activeTab = useQueryState<AgentTab>('tab', 'overview', { allowed: AGENT_TABS })
 
 // Overall loading computed
 const isInitializing = computed(() => {
@@ -685,17 +693,10 @@ async function downloadAgentReport(
   isGeneratingReport.value = true;
   try {
     const blob = await AgentService.downloadAgentReport(state.agent.id, timeRange, sections);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `agent-${state.agent.id}-voice-quality.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    saveBlob(blob, `agent-${state.agent.id}-voice-quality.pdf`);
   } catch (err) {
     console.error("Failed to download agent report:", err);
-    alert("Failed to download voice quality report. Please try again.");
+    toast.error(errorMessage(err, "Failed to download voice quality report. Please try again."));
   } finally {
     isGeneratingReport.value = false;
     showVoiceReportModal.value = false;
@@ -1083,17 +1084,23 @@ onMounted(async () => {
 
     <div v-else class="agent-content">
       <!-- Tab Navigation -->
-      <div class="agent-tabs">
-        <button type="button" class="tab-btn" :class="{ active: activeTab === 'overview' }" @click="activeTab = 'overview'"><i class="bi bi-grid-3x3-gap"></i> Overview</button>
-        <button type="button" class="tab-btn" :class="{ active: activeTab === 'probes' }" @click="activeTab = 'probes'"><i class="bi bi-diagram-2"></i> Probes <span class="tab-badge" v-if="!loadingState.probes">{{ totalProbesCount }}</span></button>
-        <button type="button" class="tab-btn" :class="{ active: activeTab === 'system' }" @click="activeTab = 'system'"><i class="bi bi-cpu"></i> System</button>
-        <button type="button" class="tab-btn" :class="{ active: activeTab === 'dns' }" @click="activeTab = 'dns'"><i class="bi bi-globe2"></i> DNS</button>
-        <button type="button" class="tab-btn" :class="{ active: activeTab === 'web' }" @click="activeTab = 'web'"><i class="bi bi-globe"></i> Web</button>
-      </div>
+      <TabBar
+        v-model="activeTab"
+        id-prefix="agent"
+        aria-label="Agent sections"
+        :tabs="[
+          { id: 'overview', label: 'Overview', icon: 'bi-grid-3x3-gap' },
+          { id: 'probes', label: 'Probes', icon: 'bi-diagram-2', badge: loadingState.probes ? null : totalProbesCount },
+          { id: 'system', label: 'System', icon: 'bi-cpu' },
+          { id: 'dns', label: 'DNS', icon: 'bi-globe2' },
+          { id: 'web', label: 'Web', icon: 'bi-globe' },
+        ]"
+      />
 
       <!-- OVERVIEW TAB -->
       <OverviewTab
         v-show="activeTab === 'overview'"
+        v-bind="tabPanelAttrs('agent', 'overview')"
         :agent="state.agent"
         :workspace-id="state.workspace.id"
         :loading-state="{ systemInfo: loadingState.systemInfo, networkInfo: loadingState.networkInfo }"
@@ -1106,6 +1113,7 @@ onMounted(async () => {
       <!-- PROBES TAB -->
       <ProbesTab
         v-show="activeTab === 'probes'"
+        v-bind="tabPanelAttrs('agent', 'probes')"
         :loading-probes="loadingState.probes"
         :total-probes="totalProbesCount"
         :target-groups="state.targetGroups"
@@ -1118,7 +1126,7 @@ onMounted(async () => {
       />
 
       <!-- DNS TAB - Dedicated DNS Monitoring Dashboard -->
-      <div v-show="activeTab === 'dns'" class="tab-panel">
+      <div v-show="activeTab === 'dns'" class="tab-panel" v-bind="tabPanelAttrs('agent', 'dns')">
         <DnsDashboard
           v-if="state.workspace.id && state.agent.id"
           :workspace-id="String(state.workspace.id)"
@@ -1127,7 +1135,7 @@ onMounted(async () => {
       </div>
 
       <!-- WEB TAB - Dedicated HTTP/TLS Monitoring Dashboard -->
-      <div v-show="activeTab === 'web'" class="tab-panel">
+      <div v-show="activeTab === 'web'" class="tab-panel" v-bind="tabPanelAttrs('agent', 'web')">
         <WebDashboard
           v-if="state.workspace.id && state.agent.id"
           :workspace-id="String(state.workspace.id)"
@@ -1138,6 +1146,7 @@ onMounted(async () => {
       <!-- SYSTEM TAB -->
       <SystemTab
         v-show="activeTab === 'system'"
+        v-bind="tabPanelAttrs('agent', 'system')"
         :loading-state="{ systemInfo: loadingState.systemInfo, networkInfo: loadingState.networkInfo, agent: loadingState.agent }"
         :system-info="state.systemInfo"
         :system-data="state.systemData"
@@ -3110,11 +3119,6 @@ onMounted(async () => {
 }
 
 /* Agent Tabs */
-.agent-tabs { display: flex; gap: 0.5rem; margin-bottom: 1.5rem; padding: 0.25rem; background: var(--bs-secondary-bg); border-radius: 12px; border: 1px solid var(--bs-border-color); }
-.tab-btn { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.75rem 1rem; border: none; border-radius: 10px; background: transparent; color: var(--bs-secondary-color); font-weight: 500; font-size: 0.9rem; cursor: pointer; transition: all 0.2s; white-space: nowrap; }
-.tab-btn:hover { color: var(--bs-body-color); background: var(--bs-tertiary-bg); }
-.tab-btn.active { background: var(--bs-body-bg); color: var(--bs-body-color); box-shadow: 0 2px 8px rgba(var(--bs-dark-rgb), 0.1); font-weight: 600; }
-.tab-badge { padding: 0.125rem 0.5rem; background: var(--bs-primary); color: var(--bs-white); border-radius: 999px; font-size: 0.7rem; font-weight: 600; margin-left: 0.25rem; }
 .tab-panel { animation: fade-in 0.2s ease-out; }
 @keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 
@@ -3131,5 +3135,5 @@ onMounted(async () => {
 .stat-value { font-weight: 600; font-size: 0.95rem; color: var(--bs-body-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stat-label { font-size: 0.75rem; color: var(--bs-secondary-color); text-transform: uppercase; letter-spacing: 0.5px; }
 
-@media (max-width: 640px) { .agent-tabs { flex-wrap: wrap; } .tab-btn { flex: 1 1 calc(50% - 0.25rem); padding: 0.625rem 0.5rem; font-size: 0.8rem; } .overview-stats { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 640px) { .overview-stats { grid-template-columns: repeat(2, 1fr); } }
 </style>

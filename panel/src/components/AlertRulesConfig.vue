@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { ref, onMounted, reactive, computed } from "vue";
 import { AlertRuleService, type AlertRule, type AlertRuleInput } from "@/services/apiService";
+import { confirmDialog } from "@/composables/useConfirm";
 
 const props = defineProps<{
   workspaceId: number | string;
@@ -170,7 +171,13 @@ async function saveRule() {
 }
 
 async function deleteRule(rule: AlertRule) {
-  if (!confirm(`Delete rule "${rule.name}"?`)) return;
+  const ok = await confirmDialog({
+    title: 'Delete alert rule?',
+    message: `"${rule.name}" will stop alerting. Existing alerts it raised are kept.`,
+    confirmLabel: 'Delete rule',
+    destructive: true,
+  });
+  if (!ok) return;
   
   try {
     await AlertRuleService.remove(props.workspaceId, rule.id);
@@ -1040,15 +1047,7 @@ onMounted(loadRules);
   from {
     opacity: 0;
   }
-  from .rule-form-modal {
-    transform: scale(0.95) translateY(10px);
-    opacity: 0;
-  }
   to {
-    opacity: 1;
-  }
-  to .rule-form-modal {
-    transform: scale(1) translateY(0);
     opacity: 1;
   }
 }

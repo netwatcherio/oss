@@ -16,6 +16,17 @@ import {AgentService, ProbeService, WorkspaceService} from "@/services/apiServic
 import type {Agent, NetInfoPayload, Workspace, Role} from "@/types"
 import {usePermissions} from "@/composables/usePermissions";
 import {useAgentStatus, type AgentStatusTier} from "@/composables/useAgentStatus";
+import {useQueryState} from "@/composables/useQueryState";
+import {toast} from "@/composables/useToast";
+import {errorMessage} from "@/utils/errors";
+
+const WORKSPACE_VIEWS = ['grid', 'network', 'globe', 'matrix', 'status', 'routes', 'mesh'] as const;
+type WorkspaceView = typeof WORKSPACE_VIEWS[number];
+const SORT_OPTIONS = ['status', 'name', 'location', 'updated'] as const;
+type SortOption = typeof SORT_OPTIONS[number];
+
+// Consecutive background refresh failures before we tell the user.
+const POLL_FAILURE_WARN_AFTER = 2;
 
 // Agent status composable for consistent status logic
 const { now, getAgentStatus, getLastSeenText, getStatusIcon, getStatusLabel, isOnline } = useAgentStatus();
@@ -31,9 +42,13 @@ const state = reactive({
   ready: false,
   loading: true,
   loadingNetInfo: false,
-  searchQuery: '',
-  sortBy: 'status' as 'status' | 'name' | 'description' | 'updated',
-  currentView: 'grid' as 'grid' | 'network' | 'globe' | 'matrix' | 'status' | 'routes' | 'mesh'
+  loadError: null as string | null,
+  pollFailures: 0,
+  // URL-backed (?q=, ?sort=, ?view=) so the view survives refresh and can be shared.
+  // reactive() unwraps these refs, so `state.currentView = 'matrix'` writes through.
+  searchQuery: useQueryState('q', ''),
+  sortBy: useQueryState<SortOption>('sort', 'status', { allowed: SORT_OPTIONS }),
+  currentView: useQueryState<WorkspaceView>('view', 'grid', { allowed: WORKSPACE_VIEWS }),
 })
 
 // Permissions based on user's role in this workspace
@@ -94,8 +109,8 @@ const filteredAgents = computed(() => {
         return statusPriority(getAgentStatus(b)) - statusPriority(getAgentStatus(a));
       case 'name':
         return a.name.localeCompare(b.name);
-      case 'description':
-        return (a.description || '').localeCompare(b.description || '');
+      case 'location':
+        return (a.location || '').localeCompare(b.location || '');
       case 'updated':
         return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
       default:
@@ -123,17 +138,24 @@ async function refreshAgents() {
   try {
     const res = await AgentService.list(id);
     state.agents = res.data;
+    if (state.pollFailures >= POLL_FAILURE_WARN_AFTER) toast.success('Reconnected. Agent status is live again.');
+    state.pollFailures = 0;
   } catch (e) {
-    // Silent fail - don't disrupt UI
+    // One blip is normal; only speak up when status is going stale.
+    state.pollFailures++;
+    if (state.pollFailures === POLL_FAILURE_WARN_AFTER) {
+      toast.warning('Agent status may be out of date. Retrying every 30 seconds.', { title: 'Lost connection', timeout: 0 });
+    }
   }
 }
 
-onMounted(async () => {
+async function loadWorkspace() {
   const id = router.currentRoute.value.params["wID"] as string
   if (!id) return
 
   try {
     state.loading = true
+    state.loadError = null
 
     const ws = await WorkspaceService.get(id)
     state.workspace = ws as Workspace
@@ -145,11 +167,18 @@ onMounted(async () => {
     // fetch all net infos for loaded agents
     await fetchAllNetInfo(id)
   } catch (e) {
-    // swallow/log as needed
-    console.log(state.netInfoByAgent)
+    console.error('Failed to load workspace:', e)
+    const status = (e as any)?.response?.status
+    state.loadError = status === 403 || status === 404
+      ? "This workspace doesn't exist, or you don't have access to it."
+      : errorMessage(e, 'Could not load this workspace.')
   } finally {
     state.loading = false
   }
+}
+
+onMounted(async () => {
+  await loadWorkspace()
 
   // Poll agents every 30 seconds to get updated_at from server
   agentPollInterval = setInterval(refreshAgents, 30000);
@@ -165,8 +194,8 @@ onUnmounted(() => {
 
 <template>
   <div class="container-fluid">
-    <Title :title="state.workspace.name || 'Loading...'" :history="[{title: 'Workspaces', link: '/workspaces'}]">
-      <div class="d-flex flex-wrap gap-2">
+    <Title :title="state.workspace.name || (state.loading ? 'Loading...' : 'Workspace')" :history="[{title: 'Workspaces', link: '/workspaces'}]">
+      <div class="d-flex flex-wrap gap-2" v-if="!state.loadError">
         <router-link 
           v-if="permissions.canManage.value" 
           :to="`/workspaces/${state.workspace.id}/edit`" 
@@ -194,7 +223,7 @@ onUnmounted(() => {
     </Title>
 
     <!-- Stats Cards -->
-    <div class="stats-container mb-4" v-if="!state.loading">
+    <div class="stats-container mb-4" v-if="!state.loading && !state.loadError">
       <div class="stat-card">
         <div class="stat-icon">
           <i class="bi bi-server"></i>
@@ -233,20 +262,88 @@ onUnmounted(() => {
       </div>
     </div>
 
+    <!-- View Toggle -->
+    <div class="view-toggle mb-3" role="group" aria-label="Workspace view" v-if="!state.loading && !state.loadError && state.agents.length > 0">
+      <button 
+        @click="state.currentView = 'grid'" 
+        class="btn" 
+        type="button"
+        :aria-pressed="state.currentView === 'grid'"
+        :class="state.currentView === 'grid' ? 'btn-primary' : 'btn-outline-secondary'"
+      >
+        <i class="bi bi-grid-3x3-gap"></i> Agents Grid
+      </button>
+      <button 
+        @click="state.currentView = 'network'" 
+        class="btn" 
+        type="button"
+        :aria-pressed="state.currentView === 'network'"
+        :class="state.currentView === 'network' ? 'btn-primary' : 'btn-outline-secondary'"
+      >
+        <i class="bi bi-diagram-3"></i> Network Map
+      </button>
+      <button
+        @click="state.currentView = 'globe'"
+        class="btn"
+        type="button"
+        :aria-pressed="state.currentView === 'globe'"
+        :class="state.currentView === 'globe' ? 'btn-primary' : 'btn-outline-secondary'"
+      >
+        <i class="bi bi-globe2"></i> Globe
+      </button>
+      <button 
+        @click="state.currentView = 'matrix'" 
+        class="btn" 
+        type="button"
+        :aria-pressed="state.currentView === 'matrix'"
+        :class="state.currentView === 'matrix' ? 'btn-primary' : 'btn-outline-secondary'"
+      >
+        <i class="bi bi-grid"></i> Connectivity Matrix
+      </button>
+      <button
+        @click="state.currentView = 'status'"
+        class="btn"
+        type="button"
+        :aria-pressed="state.currentView === 'status'"
+        :class="state.currentView === 'status' ? 'btn-primary' : 'btn-outline-secondary'"
+      >
+        <i class="bi bi-cpu"></i> Health Summary
+      </button>
+      <button
+        @click="state.currentView = 'mesh'"
+        class="btn"
+        type="button"
+        :aria-pressed="state.currentView === 'mesh'"
+        :class="state.currentView === 'mesh' ? 'btn-primary' : 'btn-outline-secondary'"
+      >
+        <i class="bi bi-bezier2"></i> Health Mesh
+      </button>
+      <button 
+        @click="state.currentView = 'routes'" 
+        class="btn" 
+        type="button"
+        :aria-pressed="state.currentView === 'routes'"
+        :class="state.currentView === 'routes' ? 'btn-primary' : 'btn-outline-secondary'"
+      >
+        <i class="bi bi-diagram-2"></i> Route Analysis
+      </button>
+    </div>
+
     <!-- Search and Filter Bar -->
-    <div class="filter-bar mb-3" v-if="state.agents.length > 0">
+    <div class="filter-bar mb-3" v-if="state.agents.length > 0 && state.currentView === 'grid'">
       <div class="search-box">
         <i class="bi bi-search search-icon"></i>
         <input 
           v-model="state.searchQuery" 
-          type="text" 
+          type="search" 
           class="form-control" 
+          aria-label="Search agents"
           placeholder="Search agents by name, location, or ID..."
         >
       </div>
       <div class="sort-dropdown">
-        <label class="d-none d-md-inline me-2">Sort by:</label>
-        <select v-model="state.sortBy" class="form-select">
+        <label for="agent-sort" class="d-none d-md-inline me-2">Sort by:</label>
+        <select id="agent-sort" v-model="state.sortBy" class="form-select">
           <option value="status">Status</option>
           <option value="name">Name</option>
           <option value="location">Location</option>
@@ -255,64 +352,10 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- View Toggle -->
-    <div class="view-toggle mb-3" v-if="!state.loading && state.agents.length > 0">
-      <button 
-        @click="state.currentView = 'grid'" 
-        class="btn" 
-        :class="state.currentView === 'grid' ? 'btn-primary' : 'btn-outline-secondary'"
-      >
-        <i class="bi bi-grid-3x3-gap"></i> Agents Grid
-      </button>
-      <button 
-        @click="state.currentView = 'network'" 
-        class="btn" 
-        :class="state.currentView === 'network' ? 'btn-primary' : 'btn-outline-secondary'"
-      >
-        <i class="bi bi-diagram-3"></i> Network Map
-      </button>
-      <button
-        @click="state.currentView = 'globe'"
-        class="btn"
-        :class="state.currentView === 'globe' ? 'btn-primary' : 'btn-outline-secondary'"
-      >
-        <i class="bi bi-globe2"></i> Globe
-      </button>
-      <button 
-        @click="state.currentView = 'matrix'" 
-        class="btn" 
-        :class="state.currentView === 'matrix' ? 'btn-primary' : 'btn-outline-secondary'"
-      >
-        <i class="bi bi-grid"></i> Connectivity Matrix
-      </button>
-      <button
-        @click="state.currentView = 'status'"
-        class="btn"
-        :class="state.currentView === 'status' ? 'btn-primary' : 'btn-outline-secondary'"
-      >
-        <i class="bi bi-cpu"></i> AI Status
-      </button>
-      <button
-        @click="state.currentView = 'mesh'"
-        class="btn"
-        :class="state.currentView === 'mesh' ? 'btn-primary' : 'btn-outline-secondary'"
-      >
-        <i class="bi bi-bezier2"></i> Health Mesh
-      </button>
-      <button 
-        @click="state.currentView = 'routes'" 
-        class="btn" 
-        :class="state.currentView === 'routes' ? 'btn-primary' : 'btn-outline-secondary'"
-      >
-        <i class="bi bi-diagram-2"></i> Route Analysis
-      </button>
-    </div>
-
     <!-- Network Map View -->
     <div v-if="state.currentView === 'network' && !state.loading && state.workspace.id" class="mb-4">
       <WorkspaceNetworkMap 
         :workspace-id="state.workspace.id"
-        @node-select="(node) => console.log('Selected node:', node)"
       />
     </div>
 
@@ -347,26 +390,39 @@ onUnmounted(() => {
       <p class="text-muted mt-3">Loading agents...</p>
     </div>
 
+    <!-- Load Error State -->
+    <div v-else-if="state.loadError" class="empty-state card">
+      <div class="empty-state-icon">
+        <i class="bi bi-exclamation-triangle"></i>
+      </div>
+      <h5>Couldn't load this workspace</h5>
+      <p class="text-muted" role="alert">{{ state.loadError }}</p>
+      <button type="button" class="btn btn-primary" @click="loadWorkspace">
+        <i class="bi bi-arrow-clockwise"></i>&nbsp;Try again
+      </button>
+    </div>
+
     <!-- Empty State -->
     <div v-else-if="state.agents.length === 0" class="empty-state card">
       <div class="empty-state-icon">
         <i class="bi bi-server"></i>
       </div>
       <h5>No agents yet</h5>
-      <p class="text-muted">Create your first agent to start monitoring your network.</p>
-      <router-link :to="`/workspaces/${state.workspace.id}/agents/new`" class="btn btn-primary">
+      <p class="text-muted" v-if="permissions.canEdit.value">Create your first agent to start monitoring your network.</p>
+      <p class="text-muted" v-else>An admin of this workspace needs to add an agent before there's anything to show.</p>
+      <router-link v-if="permissions.canEdit.value" :to="`/workspaces/${state.workspace.id}/agents/new`" class="btn btn-primary">
         <i class="bi bi-plus-lg"></i>&nbsp;Create First Agent
       </router-link>
     </div>
 
     <!-- No Results State -->
-    <div v-else-if="filteredAgents.length === 0" class="empty-state card">
+    <div v-else-if="state.currentView === 'grid' && filteredAgents.length === 0" class="empty-state card">
       <div class="empty-state-icon">
         <i class="bi bi-search"></i>
       </div>
       <h5>No agents found</h5>
       <p class="text-muted">Try adjusting your search criteria.</p>
-      <button @click="state.searchQuery = ''" class="btn btn-outline-primary">
+      <button type="button" @click="state.searchQuery = ''" class="btn btn-outline-primary">
         Clear Search
       </button>
     </div>
@@ -604,6 +660,17 @@ onUnmounted(() => {
 
 .empty-state p {
   margin-bottom: 1.5rem;
+}
+
+/* .empty-state is also a Bootstrap .card (flex column): keep actions at their
+   natural width, and undo the global `.empty-state i` icon sizing inside buttons. */
+.empty-state {
+  align-items: center;
+}
+.empty-state .btn i {
+  font-size: inherit;
+  display: inline;
+  margin: 0;
 }
 
 /* Mobile-first responsive agents grid */

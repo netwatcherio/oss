@@ -72,7 +72,6 @@ function logout() {
 
 // Navigation items for mobile menu
 const navItems = computed(() => [
-  { to: '/', icon: 'bi-house', label: 'Home' },
   { to: '/workspaces', icon: 'bi-grid', label: 'Workspaces' },
   { to: '/lookup', icon: 'bi-search', label: 'IP Lookup' },
   { to: '/workspaces/alerts', icon: 'bi-bell', label: 'Alerts', badge: alertCount.value },
@@ -92,23 +91,23 @@ const navItems = computed(() => [
       <!-- Desktop Actions -->
       <div class="navbar-actions d-none d-lg-flex">
         <!-- Theme Toggle -->
-        <button class="nav-icon-btn" title="Toggle theme" @click="toggleTheme">
+        <button class="nav-icon-btn" title="Toggle theme" aria-label="Toggle theme" @click="toggleTheme">
           <i :class="currentTheme === 'dark' ? 'bi bi-sun' : 'bi bi-moon'"></i>
         </button>
 
         <!-- IP Lookup -->
-        <router-link to="/lookup" class="nav-icon-btn" title="IP/WHOIS Lookup">
+        <router-link to="/lookup" class="nav-icon-btn" title="IP/WHOIS Lookup" aria-label="IP/WHOIS Lookup">
           <i class="bi bi-search"></i>
         </router-link>
 
         <!-- Alerts -->
-        <router-link to="/workspaces/alerts" class="nav-icon-btn" title="Alerts">
+        <router-link to="/workspaces/alerts" class="nav-icon-btn" title="Alerts" aria-label="Alerts">
           <i class="bi bi-bell"></i>
           <span v-if="alertCount > 0" class="notification-badge">{{ alertCount > 99 ? '99+' : alertCount }}</span>
         </router-link>
 
         <!-- Admin Panel (site admins only) -->
-        <router-link v-if="isSiteAdmin" to="/admin" class="nav-icon-btn admin-btn" title="Admin Panel">
+        <router-link v-if="isSiteAdmin" to="/admin" class="nav-icon-btn admin-btn" title="Admin Panel" aria-label="Admin Panel">
           <i class="bi bi-shield-lock"></i>
         </router-link>
 

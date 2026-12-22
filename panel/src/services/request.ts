@@ -2,6 +2,11 @@ import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import axios from "axios";
 import { getSession, clearSession } from "@/session";
 
+/** The controller's base URL, as used for every API call. */
+export function controllerEndpoint(): string {
+    return baseURL();
+}
+
 function baseURL(): string {
     // Prefer a global override if present (e.g., set on index.html)
     const anyWindow = window as any;

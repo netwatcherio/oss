@@ -8,6 +8,37 @@
 > composables, backend), see [Simplifications](./simplifications.md). For product features, see the
 > [Roadmap](./ROADMAP.md).
 
+## Progress
+
+First foundations pass (December 2026):
+
+- ✅ **Feedback:** `useToast()` + `<ToastHost>` and `confirmDialog()` + `<ConfirmDialog>` are mounted
+  in `App.vue`. Every `alert()`/`confirm()` is gone. The workspace page now shows a load error
+  with Retry, and warns when its 30-second status poll keeps failing (§2).
+- ✅ **Linkable state:** `useQueryState()` backs the workspace view, search and sort
+  (`?view=`, `?q=`, `?sort=`) and the agent tab (`?tab=`) (§3).
+- ✅ **Tabs:** `<TabBar>` follows the WAI-ARIA tabs pattern (roles, arrow keys/Home/End,
+  roving tabindex) and is used on the agent page (§7).
+- ✅ **Workspace page:**
+  - The search/sort bar shows only on the grid it filters.
+  - "No agents found" no longer appears under the other views.
+  - The "Location" sort works (it was a no-op).
+  - Viewers no longer see a "Create agent" button they can't use.
+  - "AI Status" is renamed to "Health Summary".
+- ✅ **Navigation and dead code:**
+  - Removed the duplicate "Home" nav item.
+  - Added `aria-label` to the icon-only header buttons.
+  - Deleted `HomeView`, `NavSidebar`, `Widget` and `ResponsiveTable`.
+- ✅ **Correctness:**
+  - The panel's MOS formula now uses the G.107 `7e-6` coefficient, matching the controller
+    and agent.
+  - `hasMinimumRole` now fails closed on an unknown required role.
+- ✅ **Tests:** 10 → 202 unit tests (status, MOS, probe grouping, permissions, agent status,
+  and the new composables and components).
+
+Still open: everything else below, notably the token migration (§1), page states (§5),
+time-range control (§6) and the `mtr-analysis-prototype/` folder (keep or delete?).
+
 ---
 
 ## Where the panel stands
@@ -22,11 +53,11 @@ The result is strong individual screens that don't quite feel like one product.
 | Hard-coded hex colours | ~2,070 across 70 files (`Agent.vue` alone: 288) | Dark mode and brand changes have to be patched screen by screen |
 | Colour systems in play | 3: Bootstrap `--bs-*`, `custom.css` (611 dark-mode overrides), `--nw-*` | e.g. "success" is `#198754` in Bootstrap but `#10b981` as `--nw-status-healthy` |
 | Very large views | `Agent.vue` 3.1k lines, `ProbesEdit.vue` 2.8k, `SharedProbe.vue` 2.6k, `Probe.vue` 2.5k, `NewProbe.vue` 2.0k | Hard to keep spacing, states and behaviour consistent |
-| Native `alert()` / `confirm()` | 9 call sites | Unstyled, blocks the page, ignores theme, inconsistent with the rest of the UI |
-| Toast / notification system | None | Successes are silent; failures are `alert()`, `console.log`, or swallowed |
+| Native `alert()` / `confirm()` | 9 call sites (now 0) | Unstyled, blocks the page, ignores theme, inconsistent with the rest of the UI |
+| Toast / notification system | None (now added) | Successes are silent; failures are `alert()`, `console.log`, or swallowed |
 | Silent `catch {}` blocks in views | ~16 | Users see stale or empty data with no explanation |
 | `aria-*` attributes | 43 across 13 files; tabs have no `role="tab"` | Custom tabs, toggles and icon buttons are hard to use with a keyboard or screen reader |
-| View state in the URL | Only IP Lookup and Route Analysis | Workspace view, agent tab and probe time range are lost on refresh and can't be shared |
+| View state in the URL | IP Lookup, Route Analysis and probe time range | Workspace view and agent tab were lost on refresh (now fixed) |
 
 What's already good and worth building on:
 
@@ -127,7 +158,7 @@ a colleague". Today most context is lost on refresh:
 | Workspace view (grid / map / globe / matrix / …) | `Workspace.vue` `state.currentView` | In memory only |
 | Workspace search and sort | `Workspace.vue` | In memory only |
 | Agent tab (overview / probes / system / dns / web) | `Agent.vue:110` `activeTab` | In memory only |
-| Probe time range | `Probe.vue` | Read *from* the URL (alert deep links), never written back |
+| Probe time range | `Probe.vue` | Already synced both ways (`?from=&to=`, `router.push`) |
 | Matrix filters | `ConnectivityMatrix.vue` | `localStorage` (per-browser) |
 
 **Suggestion:** add a small `useQueryState(key, default)` composable that syncs a ref with

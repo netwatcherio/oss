@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { ref, computed, onMounted } from 'vue';
 import { ShareLinkService, type ShareLink } from '@/services/apiService';
+import { confirmDialog } from '@/composables/useConfirm';
 
 const props = defineProps<{
     workspaceId: number | string;
@@ -89,9 +90,13 @@ async function createShareLink() {
 
 // Revoke share link
 async function revokeLink(link: ShareLink) {
-    if (!confirm('Are you sure you want to revoke this share link? Anyone with this link will no longer be able to access the agent.')) {
-        return;
-    }
+    const ok = await confirmDialog({
+        title: 'Revoke share link?',
+        message: 'Anyone with this link will immediately lose access to the agent. This can\'t be undone.',
+        confirmLabel: 'Revoke link',
+        destructive: true,
+    });
+    if (!ok) return;
     
     try {
         await ShareLinkService.remove(props.workspaceId, props.agentId, link.id);

@@ -1209,9 +1209,6 @@ async function loadProbeData(): Promise<void> {
   await Promise.allSettled(tasks);
 }
 
-function onCreate(_: any) { router.push("/workspace"); }
-function onError(response: any) { alert(response); }
-function submit() {}
 
 // ---------- Per-type reload functions for independent graph refresh ----------
 async function reloadPingData() {

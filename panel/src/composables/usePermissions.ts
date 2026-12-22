@@ -115,7 +115,9 @@ export function usePermissions(role: Role | string | undefined | null): Permissi
 export function hasMinimumRole(userRole: string | undefined, minRole: string): boolean {
     if (!userRole) return false;
     const userLevel = ROLE_LEVELS[userRole.toUpperCase()] || 0;
-    const minLevel = ROLE_LEVELS[minRole.toUpperCase()] || 0;
+    const minLevel = ROLE_LEVELS[minRole.toUpperCase()];
+    // Fail closed: a misspelled required role (e.g. in route meta) must not grant access.
+    if (minLevel === undefined) return false;
     return userLevel >= minLevel;
 }
 

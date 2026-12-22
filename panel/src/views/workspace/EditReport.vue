@@ -4,57 +4,24 @@ import { useRouter } from "vue-router";
 import Title from "@/components/Title.vue";
 import { ReportService, WorkspaceService, AgentService } from "@/services/apiService";
 import type { Workspace, ReportConfig } from "@/services/apiService";
-import { getSession } from "@/session";
+import { downloadFromController, safeFilename } from "@/utils/download";
+import { toast } from "@/composables/useToast";
+import { errorMessage } from "@/utils/errors";
 
 const router = useRouter();
 
-function getControllerEndpoint(): string {
-  const anyWindow = window as any;
-  if (anyWindow?.CONTROLLER_ENDPOINT) return anyWindow.CONTROLLER_ENDPOINT;
-  const envUrl = (import.meta as any).env?.CONTROLLER_ENDPOINT;
-  if (envUrl) return envUrl;
-  return "http://localhost:8080";
-}
-
-async function downloadReport(url: string, filename: string) {
-  const session = getSession();
-  const token = session?.token;
-  if (!token) {
-    alert("You must be logged in to download reports");
-    return;
-  }
-
+async function downloadReport(path: string, filename: string) {
   try {
-    const response = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-    }
-
-    const blob = await response.blob();
-    const blobUrl = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = blobUrl;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(blobUrl);
+    await downloadFromController(path, filename);
   } catch (err) {
     console.error("Report download failed:", err);
-    alert("Failed to download report. Please try again.");
+    toast.error(errorMessage(err, "Failed to download report. Please try again."));
   }
 }
 
 async function runNow() {
   if (!state.report) return;
-  const endpoint = getControllerEndpoint();
-  const url = `${endpoint}/workspaces/${state.workspace?.id}/reports/${state.report.id}/run`;
-  await downloadReport(url, `${state.report.name.replace(/[^a-z0-9]/gi, "_")}.pdf`);
+  await downloadReport(`/workspaces/${state.workspace?.id}/reports/${state.report.id}/run`, `${safeFilename(state.report.name, "report")}.pdf`);
 }
 
 interface EditState {
