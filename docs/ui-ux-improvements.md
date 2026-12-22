@@ -1,0 +1,328 @@
+# UI/UX Improvements & Design Suggestions
+
+> Last reviewed: December 2026 (against `master` @ `dc2ee97`)
+>
+> This is a backlog of design and UX suggestions for the panel (`panel/`). It comes from reading
+> the code, not from a live walkthrough or user research, so treat each item as a hypothesis worth
+> checking in the running app before committing to it. For code-structure cleanup (dead files,
+> composables, backend), see [Simplifications](./simplifications.md). For product features, see the
+> [Roadmap](./ROADMAP.md).
+
+---
+
+## Where the panel stands
+
+The panel has grown a lot of capable visualisation (connectivity matrix, D3 network map, WebGL
+globe, health mesh, route analysis, voice-quality reports) faster than its shared UI foundation.
+The result is strong individual screens that don't quite feel like one product.
+
+| Signal | Measurement | Why it matters |
+|---|---|---|
+| Design tokens (`--nw-*`) adopted | 6 components, ~310 uses | `src/styles/tokens.css` is the right foundation, but most screens bypass it |
+| Hard-coded hex colours | ~2,070 across 70 files (`Agent.vue` alone: 288) | Dark mode and brand changes have to be patched screen by screen |
+| Colour systems in play | 3: Bootstrap `--bs-*`, `custom.css` (611 dark-mode overrides), `--nw-*` | e.g. "success" is `#198754` in Bootstrap but `#10b981` as `--nw-status-healthy` |
+| Very large views | `Agent.vue` 3.1k lines, `ProbesEdit.vue` 2.8k, `SharedProbe.vue` 2.6k, `Probe.vue` 2.5k, `NewProbe.vue` 2.0k | Hard to keep spacing, states and behaviour consistent |
+| Native `alert()` / `confirm()` | 9 call sites | Unstyled, blocks the page, ignores theme, inconsistent with the rest of the UI |
+| Toast / notification system | None | Successes are silent; failures are `alert()`, `console.log`, or swallowed |
+| Silent `catch {}` blocks in views | ~16 | Users see stale or empty data with no explanation |
+| `aria-*` attributes | 43 across 13 files; tabs have no `role="tab"` | Custom tabs, toggles and icon buttons are hard to use with a keyboard or screen reader |
+| View state in the URL | Only IP Lookup and Route Analysis | Workspace view, agent tab and probe time range are lost on refresh and can't be shared |
+
+What's already good and worth building on:
+
+- **`src/styles/tokens.css` + `src/utils/status.ts`.** One status vocabulary (healthy / degraded /
+  critical / blocked / unknown) with matching icons, so status isn't conveyed by colour alone. The
+  matrix, history strip and globe already use it. This should become the standard everywhere.
+- **Theme service.** Follows the system preference and lets the user override it.
+- **One icon set.** Bootstrap Icons throughout; Font Awesome is gone.
+- **Loading work.** Recent commits added skeletons, loading overlays and incremental range fetching
+  on the probe pages.
+- **`prefers-reduced-motion`** is respected in 9 components, including the heavier visualisations.
+
+---
+
+## Priorities at a glance
+
+| # | Suggestion | Impact | Effort |
+|---|---|---|---|
+| 1 | Finish the token migration; retire hex literals and the parallel colour systems | High | Large (incremental) |
+| 2 | Add a toast + confirm-dialog system; remove `alert()`/`confirm()` and silent catches | High | Small |
+| 3 | Put view state in the URL (workspace view, agent tab, probe range) | High | Small |
+| 4 | Consolidate the workspace's 7 view modes | High | Medium |
+| 5 | Standard page states: loading, empty, error, stale | High | Medium |
+| 6 | A consistent time-range control with presets, live mode and a time zone label | Medium | Medium |
+| 7 | Accessibility pass: tabs, icon buttons, focus, contrast | Medium | Medium |
+| 8 | Probe creation and editing flow | Medium | Large |
+| 9 | Navigation and information architecture tidy-up | Medium | Small |
+| 10 | Share one probe page between internal and shared views | Medium | Large |
+
+---
+
+## 1. Finish the design-token migration
+
+**Today:** `tokens.css` defines surfaces, text, borders, accent and status colours for light and
+dark mode. But most components hard-code hex values, and dark mode is held up by ~611
+`[data-theme="dark"]` overrides in `public/assets/custom.css` plus 74 in `agent-shared.css`.
+Bootstrap's own variables (`--bs-success`, `--bs-danger`, …) disagree with the `--nw-status-*`
+palette, so a "healthy" badge in one card and a "healthy" cell in the matrix can be different
+greens.
+
+**Suggestions:**
+
+- **Map Bootstrap onto the tokens**, not the other way round: set `--bs-success`, `--bs-warning`,
+  `--bs-danger`, `--bs-primary`, `--bs-body-bg`, `--bs-border-color` etc. from `--nw-*` in
+  `tokens.css`. That one change brings every Bootstrap component into line with the status palette.
+- **Add the missing token tiers** that the hex literals are standing in for: a spacing scale
+  (`--nw-space-1…6`), a type scale (`--nw-text-xs…xl`), chart series colours (`--nw-series-1…8`)
+  and focus-ring tokens.
+- **Migrate worst-first**: `Agent.vue`, `Web.vue`, `Speedtests.vue`, `AlertRulesConfig.vue`,
+  `ProbesEdit.vue`, `PingGraph.vue`, `TrafficSimGraph.vue`. Each migrated file should let the
+  matching block of `custom.css` dark overrides be deleted.
+- **ApexCharts colours** should come from `statusColor()` / series tokens at render time and
+  re-render on theme change (`themeService` already has listeners).
+- **Add a lint guard**: a CI check (stylelint `color-no-hex`, or a grep) that fails when the hex
+  count goes up in `src/`. That stops new hex values while the migration is in progress.
+
+**Done when:** switching theme needs no per-component overrides, and `custom.css` is reduced to
+Bootstrap customisation.
+
+---
+
+## 2. Feedback: toasts, confirm dialogs, no silent failures
+
+**Today:**
+
+- `alert()` on failures: `Probe.vue:1213` (`onError` alerts the raw response object),
+  `Reports.vue`, `EditReport.vue`, `Agent.vue:698`.
+- `confirm()` for destructive actions: `AlertRulesConfig.vue:173`, `ShareAgentModal.vue:92`,
+  `Reports.vue:120`. Meanwhile other deletes (agent, probe, workspace, member) use full
+  confirmation *pages* (`DeleteWorkspace`, `RemoveMember`, `probeDelete` route…). That is three
+  patterns for the same intent.
+- `Workspace.vue` swallows load failures (`catch (e) { console.log(...) }`) and its 30-second
+  poll fails silently, so a lost connection looks identical to "nothing changed".
+- Successful saves give no confirmation.
+
+**Suggestions:**
+
+- Add a small `useToast()` composable plus a `<ToastHost>` mounted in the shell
+  (success / info / warning / error, auto-dismiss, `aria-live="polite"`, stacked bottom-right).
+- Add one `<ConfirmDialog>` (`useConfirm()` returning a promise) with a clear destructive style,
+  and the object's name in the body. Use it everywhere for deletes. Reserve full confirmation
+  pages for actions with side effects users must read about (agent deactivation, workspace
+  deletion).
+- Route API errors through a helper that turns server errors into readable messages. Never show
+  `[object Object]`.
+- For background polling, show a subtle "Connection lost, retrying…" banner after N consecutive
+  failures, and a "Last updated 12s ago" indicator on live pages.
+
+---
+
+## 3. Make view state linkable
+
+NetWatcher is a troubleshooting tool, and the most common action is "look at this and send it to
+a colleague". Today most context is lost on refresh:
+
+| State | Where | Today |
+|---|---|---|
+| Workspace view (grid / map / globe / matrix / …) | `Workspace.vue` `state.currentView` | In memory only |
+| Workspace search and sort | `Workspace.vue` | In memory only |
+| Agent tab (overview / probes / system / dns / web) | `Agent.vue:110` `activeTab` | In memory only |
+| Probe time range | `Probe.vue` | Read *from* the URL (alert deep links), never written back |
+| Matrix filters | `ConnectivityMatrix.vue` | `localStorage` (per-browser) |
+
+**Suggestion:** add a small `useQueryState(key, default)` composable that syncs a ref with
+`route.query` using `router.replace`, and use it for all of the above. Keep `localStorage` only as
+the *default* for personal preferences (e.g. "I like the matrix view"). Add a "Copy link" button
+next to the time-range picker on probe pages.
+
+---
+
+## 4. Consolidate the workspace view modes
+
+**Today** `Workspace.vue` offers seven peer buttons: Agents Grid, Network Map, Globe, Connectivity
+Matrix, AI Status, Health Mesh, Route Analysis. Problems:
+
+- Seven equal-weight buttons wrap awkwardly on laptops and give no hint which view to start with.
+- The search/sort bar only affects the grid, but it stays visible above every view.
+- Several views answer the same question ("which paths are unhealthy?") in different visual
+  languages: Matrix, Health Mesh, AI Status and Network Map all colour links by health.
+- "AI Status" doesn't describe what the user will see.
+
+**Suggestions:**
+
+- Group into three intents:
+  - **Agents**: the grid (default for new or small workspaces)
+  - **Health**: the matrix as the primary view, with mesh and globe as alternate layouts
+    (a segmented control inside the view)
+  - **Paths**: route analysis plus the network map
+- Show the filter bar per view, and make search filter agents in *every* view (dim
+  non-matching nodes in the map and globe, filter matrix rows).
+- Rename "AI Status" to describe the output (e.g. "Health summary").
+- Pick a smart default: the matrix when there are 3+ agents with agent-to-agent probes, otherwise
+  the grid. Remember the user's last choice (see §3).
+- Consider whether Health Mesh and the chord diagram earn their place once the matrix has
+  filters; fewer, better views are easier to learn and maintain.
+
+---
+
+## 5. Standard page states
+
+There are 27 different `Loading...` text literals, ~129 spinner usages, skeletons in only 7
+files, and the workspace title literally reads "Loading..." while fetching. Empty and error states
+are built ad hoc per screen.
+
+**Suggestions:**
+
+- Add a `<StateBlock>` (or `<AsyncView>`) component with four slots or props:
+  `loading` (skeleton shaped like the content), `empty` (icon, one sentence, primary action),
+  `error` (message + retry), and `stale` (content shown, with a "data may be out of date" note).
+- **Empty states should teach.** A new workspace with no agents should explain the
+  agent → probe → data flow and offer "Create agent". An agent with no probes should offer probe
+  templates ("Ping Google DNS", "MTR to your gateway"). A probe with no data yet should say when
+  the first result is expected, based on the interval.
+- Keep headings stable during load (use a skeleton bar instead of "Loading...") so the layout
+  doesn't jump.
+- Agent pages: distinguish *never connected* (`UninitializedState.vue`, good) from *was online,
+  now offline* (show last-seen time and the last known data, not an empty dashboard).
+
+---
+
+## 6. Time-range control
+
+Time is the central axis of every probe page, but the controls vary: `Probe.vue` uses
+`VueDatePicker` with a 3-hour default, the trafficsim graph has its own range buttons (see the
+comment at `Probe.vue:789`, which notes PING/MTR don't have them), and timestamps are formatted
+with a mix of `toLocaleString`, `toLocaleDateString` and `toLocaleTimeString` (43 call sites, one
+`Intl.DateTimeFormat`).
+
+**Suggestions:**
+
+- One `<TimeRangePicker>` used by every time-series page: presets (15m, 1h, 3h, 12h, 24h, 7d,
+  30d), custom absolute range, and a **Live** toggle that follows "now".
+- Apply the range to *all* graphs on the page, not just one. Synchronise crosshair and hover
+  across stacked charts (ping latency, loss, MOS) so a spike can be traced vertically.
+- Drag-to-zoom on any chart sets the page range; a "reset zoom" chip undoes it.
+- Show the time zone next to the picker and offer local/UTC in Profile settings. Centralise
+  formatting in `src/time.ts` (which already exists and has tests).
+- Show relative times ("3 min ago") for freshness indicators, with an absolute timestamp in the
+  tooltip.
+
+---
+
+## 7. Accessibility
+
+**Today:** custom tab bars (`Agent.vue:1087`) are plain buttons without `role="tablist"`/`"tab"`
+or arrow-key handling. Icon-only buttons in `NavHeader.vue` rely on `title=` alone. Only 3
+`tabindex` uses and 7 keyboard handlers exist, so the SVG/canvas visualisations (matrix cells,
+map nodes, globe) are mouse-only. Status pills often use light text on mid-tone fills.
+
+**Suggestions:**
+
+- A shared `<Tabs>` component with correct ARIA roles and arrow-key navigation. Use it for agent
+  tabs, workspace views and probe direction tabs.
+- `aria-label` on every icon-only button. Pair `title` tooltips with visible labels at larger
+  breakpoints.
+- Make visualisations keyboard-reachable: matrix cells focusable with arrow-key movement and
+  Enter to open the detail popup; a "View as table" alternative for map, mesh and globe.
+- A visible focus ring from a token (`--nw-accent-ring` already exists) on all interactive
+  elements.
+- Check contrast of status `*-fg` on `*-soft` pairs in both themes (aim for WCAG AA 4.5:1 for
+  text). Add the check to the token file's review process.
+- Modals: trap focus, return focus on close, close on Escape. Audit the Bootstrap-style modals (8 files) and the
+  custom ones (`MtrDetailModal`, `ShareAgentModal`, `VoiceReportModal`, `ProbeHealthPopup`).
+
+---
+
+## 8. Probe creation and editing
+
+`NewProbe.vue` (2.0k lines) and `ProbesEdit.vue` (2.8k lines) carry most of the configuration
+complexity: type selection, target configuration (host / agent / bidirectional), interface
+binding, intervals and type-specific settings.
+
+**Suggestions:**
+
+- Reuse one `<ProbeForm>` for create and edit so they can't drift apart.
+- Structure creation as three short steps: **What** (type, with a one-line description and
+  "best for" hint), **Where** (targets: hosts, agents, or both, with bidirectional explained
+  inline), **How** (interval, interface, thresholds; collapsed "Advanced" by default).
+- Offer **presets** for common setups (internet baseline: ping + MTR to 1.1.1.1/8.8.8.8; VoIP
+  path between two agents; web check with TLS expiry).
+- Validate inline as the user types (hostname/IP format, interval bounds, interface exists on the
+  agent) instead of on submit.
+- After creation, land on the new probe with a "waiting for first result" state rather than back
+  on the list.
+- Make **bulk** actions first-class in the probes tab: enable/disable, change interval, delete
+  multiple.
+
+---
+
+## 9. Navigation and information architecture
+
+- **Duplicate entries.** `/` redirects to `/workspaces`, but the mobile nav lists both "Home"
+  and "Workspaces" (`NavHeader.vue:75–76`). Drop "Home" or give it a real cross-workspace
+  overview.
+- **Alerts are global** (`/workspaces/alerts`) while everything else is per-workspace. Add a
+  workspace-scoped alerts view (or a filter that defaults to the current workspace), and show an
+  alert count on agent cards and in the workspace header.
+- **Workspace switcher.** Moving between workspaces means going back to the list. A switcher in
+  the header (with recent workspaces) would save a step for multi-site operators.
+- **Command palette (⌘K).** Jump to any agent, probe or workspace by name, and run common actions
+  ("new probe on…", "IP lookup…"). This fits the tool's power-user audience well.
+- **Breadcrumbs.** `Title.vue` takes a hand-written `history` array per page, and the agent page
+  uses its own `AgentHeader` instead. Generate breadcrumbs (workspace → agent → probe) from
+  route meta so every deep page gets the same trail.
+- **Unused UI components** worth removing so they aren't picked up by mistake: `HomeView.vue`,
+  `NavSidebar.vue`, `Widget.vue`, `ResponsiveTable.vue`, and the `mtr-analysis-prototype/`
+  folder (only referenced by its own demo). Fold any good ideas from the prototype
+  (findings list, recommendations panel) into `MtrSummary` / `RoutePathAnalysis` first.
+
+---
+
+## 10. One probe page for internal and shared views
+
+`views/probes/Probe.vue` (2.5k lines) and `views/SharedProbe.vue` (2.6k lines) render the same
+graphs from the same components, but each has its own data-loading, bucketing and layout code.
+The same applies to `Agent.vue` / `SharedAgent.vue` and `DNS.vue` / `SharedDNS.vue`. Every UX
+improvement on one has to be repeated on the other, and they visibly drift.
+
+**Suggestion:** extract a `useProbePageData(source)` composable where `source` is either the
+authenticated API or a share token, and render both routes through one `<ProbePage>` with a
+`readonly` / `shared` prop that hides editing controls. Shared pages should also get a light
+public header (workspace name, "shared view", expiry) so recipients know what they're looking at.
+
+---
+
+## Smaller polish items
+
+- **Agent cards:** show a tiny 24-hour health sparkline (the `HistoryStrip` component already
+  exists) and the worst-performing probe, not just online/offline.
+- **Stat cards** on the workspace page should be filters: clicking "Offline 3" filters the grid to
+  offline agents.
+- **Number formatting:** use consistent units and precision (e.g. latency `12.3 ms`, loss `0.4 %`,
+  throughput `940 Mbps`) through shared formatters with tabular numerals in tables.
+- **Fonts:** JetBrains Mono is loaded from Google Fonts and is the only webfont. Self-host it
+  (for air-gapped installs, which the roadmap calls out) and decide whether body text should be a
+  sans-serif, with mono kept for IPs, hostnames and numbers.
+- **Bootstrap JS and Icons from CDN** (`index.html`): bundle them via npm (both are already
+  dependencies) so the panel works offline and is pinned to one version.
+- **Report downloads:** show progress and a toast when the PDF is ready instead of `alert()`
+  on failure.
+- **Mobile:** prioritise the read-only on-call flows (alerts list → probe graph). Large
+  visualisations (globe, map, matrix) can fall back to a ranked list of problem links on narrow
+  screens.
+- **Remove debug output:** ~90 `console.log` calls in 14 files, including on user interactions
+  (`Workspace.vue` logs node selections from the network map).
+
+---
+
+## Suggested sequencing
+
+1. **Foundations (small, unblock everything):** toast + confirm (§2), `useQueryState` (§3),
+   Bootstrap→token mapping and the hex-count CI guard (§1), `<StateBlock>` (§5), `<Tabs>` (§7).
+2. **High-traffic screens:** apply the foundations to the workspace page (§4) and probe page
+   (§6), then the agent page.
+3. **Flows:** probe creation (§8), navigation (§9).
+4. **Structural:** unify shared and internal pages (§10), continuing the token migration file by
+   file throughout.
+
+Each step should ship as its own PR with before/after screenshots in light and dark mode.

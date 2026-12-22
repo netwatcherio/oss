@@ -22,6 +22,7 @@ Welcome to the NetWatcher documentation. This folder contains comprehensive tech
 | [Speedtest](./speedtest.md) | Speedtest probe configuration and server selection |
 | [Network Map](./network-map.md) | Network topology visualization |
 | [Simplifications](./simplifications.md) | Recommendations for code cleanup and improvements |
+| [UI/UX Improvements](./ui-ux-improvements.md) | Design and UX suggestions for the panel, prioritised |
 | [Sentry Integration](./sentry-integration.md) | Error tracking and performance monitoring |
 | [ClickHouse Vector Search](./clickhouse-vector-search.md) | Vector similarity search planning (future) |
 
@@ -77,6 +78,7 @@ NetWatcher is a distributed network monitoring system with three main components
 ### For Contributors
 
 1. Read [Simplifications](./simplifications.md) for cleanup opportunities
+1. Read [UI/UX Improvements](./ui-ux-improvements.md) for design and UX work
 2. Follow the coding standards in [Development Guide](./development.md)
 3. Review open TODOs in the codebase
 
