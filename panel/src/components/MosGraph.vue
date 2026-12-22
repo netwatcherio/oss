@@ -398,9 +398,10 @@ export default defineComponent({
   font-size: 1.1rem;
   font-weight: 600;
   color: #1f2937;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.3;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 /* Status-based backgrounds */
@@ -443,6 +444,9 @@ export default defineComponent({
   padding: 0.125rem 0.375rem;
   border-radius: 4px;
   margin-left: 0.5rem;
+  display: inline-block;
+  white-space: nowrap;
+  vertical-align: middle;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }

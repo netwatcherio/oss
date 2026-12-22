@@ -40,6 +40,25 @@ export interface AgentStatusResult {
     setLive: (value: boolean) => void;
 }
 
+/**
+ * When the agent last checked in, or null if it never has.
+ *
+ * Uses `last_seen_at` (bumped by the controller on every heartbeat) rather
+ * than `updated_at`, which also changes whenever someone edits the agent,
+ * so renaming a never-connected agent would otherwise make it look online.
+ * Go's zero time ("0001-01-01…", or year 0 once shifted to a local zone)
+ * means "never connected". Falls back to `updated_at` only when the
+ * controller doesn't send `last_seen_at` at all.
+ */
+export function agentLastSeen(agent: Pick<Agent, 'last_seen_at' | 'updated_at'> | null | undefined): Date | null {
+    if (!agent) return null;
+    const raw = agent.last_seen_at !== undefined ? agent.last_seen_at : agent.updated_at;
+    if (!raw) return null;
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime()) || d.getUTCFullYear() < 2000) return null;
+    return d;
+}
+
 const DEFAULT_CONFIG: Required<AgentStatusConfig> = {
     onlineThresholdMinutes: 2,
     staleThresholdMinutes: 5,
@@ -95,11 +114,11 @@ export function useAgentStatus(config: AgentStatusConfig = {}): AgentStatusResul
     }
 
     /**
-     * Calculate time difference in minutes between now and agent's last update
+     * Minutes since the agent last checked in (Infinity if never)
      */
     function getTimeDiffMinutes(agent: Agent): number {
-        if (!agent.updated_at) return Infinity;
-        const lastSeen = new Date(agent.updated_at);
+        const lastSeen = agentLastSeen(agent);
+        if (!lastSeen) return Infinity;
         const diffMs = now.value.getTime() - lastSeen.getTime();
         return diffMs / 60000;
     }
@@ -123,9 +142,9 @@ export function useAgentStatus(config: AgentStatusConfig = {}): AgentStatusResul
      * Get human-readable "last seen" text
      */
     function getLastSeenText(agent: Agent): string {
-        if (!agent.updated_at) return 'Never';
+        const lastSeen = agentLastSeen(agent);
+        if (!lastSeen) return 'Never';
 
-        const lastSeen = new Date(agent.updated_at);
         const diffMs = now.value.getTime() - lastSeen.getTime();
         const diffMins = Math.floor(diffMs / 60000);
         const diffHours = Math.floor(diffMs / 3600000);
@@ -227,9 +246,9 @@ export function getAgentStatusStandalone(
 ): AgentStatusTier {
     const mergedConfig = { ...DEFAULT_CONFIG, ...config };
 
-    if (!agent.updated_at) return 'offline';
+    const lastSeen = agentLastSeen(agent);
+    if (!lastSeen) return 'offline';
 
-    const lastSeen = new Date(agent.updated_at);
     const diffMinutes = (now.getTime() - lastSeen.getTime()) / 60000;
 
     if (diffMinutes <= mergedConfig.onlineThresholdMinutes) {

@@ -87,10 +87,13 @@ See [Permissions](../docs/permissions.md) for details.
 
 ## Screenshots
 
-![Workspaces](assets/workspaces.png)
-![Workspace Dashboard](assets/workspaceDash.png)
-![Agent Dashboard](assets/agentDash.png)
-![Traceroute Map](assets/tracerouteMap.png)
+![Workspace agents](../docs/images/screenshots/workspace-agents.png)
+![Connectivity matrix](../docs/images/screenshots/workspace-matrix.png)
+![Agent overview](../docs/images/screenshots/agent-overview.png)
+![Probe detail](../docs/images/screenshots/probe-ping.png)
+![Network map](../docs/images/screenshots/workspace-network-map.png)
+
+Regenerate with `npm run screenshots` (see [Updating screenshots](../docs/development.md#updating-screenshots)).
 
 ## Development
 

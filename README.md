@@ -10,6 +10,25 @@ NetWatcher is an open-source distributed network monitoring platform consisting 
 
 The system uses **PostgreSQL** for metadata storage and **ClickHouse** for time-series probe data.
 
+![Connectivity matrix: every agent-to-target path in a workspace, coloured by health](./docs/images/screenshots/workspace-matrix.png)
+
+<table>
+  <tr>
+    <td width="50%"><img src="./docs/images/screenshots/probe-ping.png" alt="Probe page: latency, packet loss and MOS over time for one target"><br><sub><b>Probe detail</b>: latency, loss, jitter and voice quality (MOS) over time</sub></td>
+    <td width="50%"><img src="./docs/images/screenshots/agent-overview.png" alt="Agent page: health score, CPU, memory and network details"><br><sub><b>Agent</b>: health score, host resources, network info and interfaces</sub></td>
+  </tr>
+  <tr>
+    <td><img src="./docs/images/screenshots/workspace-network-map.png" alt="Network map: topology from agents through hops to targets"><br><sub><b>Network map</b>: agents, intermediate hops and targets from MTR data</sub></td>
+    <td><img src="./docs/images/screenshots/workspace-health.png" alt="Health summary: detected issues across the workspace"><br><sub><b>Health summary</b>: issues detected across agents and probes</sub></td>
+  </tr>
+  <tr>
+    <td><img src="./docs/images/screenshots/agent-dns.png" alt="DNS tab: resolver checks with status, latency and answers"><br><sub><b>DNS monitoring</b>: per-resolver status, latency and answers</sub></td>
+    <td><img src="./docs/images/screenshots/workspace-agents-light.png" alt="Workspace agents grid in light mode with status filters"><br><sub><b>Workspace</b> (light mode): status cards double as filters</sub></td>
+  </tr>
+</table>
+
+More screenshots are in [`docs/images/screenshots/`](./docs/images/screenshots/). To refresh them, see [Updating screenshots](./docs/development.md#updating-screenshots).
+
 ## Quick Start
 
 ```bash

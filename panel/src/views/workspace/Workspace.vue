@@ -15,7 +15,7 @@ const NetworkGlobe = defineAsyncComponent(() => import("@/components/globe/Netwo
 import {AgentService, ProbeService, WorkspaceService} from "@/services/apiService";
 import type {Agent, NetInfoPayload, Workspace, Role} from "@/types"
 import {usePermissions} from "@/composables/usePermissions";
-import {useAgentStatus, type AgentStatusTier} from "@/composables/useAgentStatus";
+import {useAgentStatus, agentLastSeen, type AgentStatusTier} from "@/composables/useAgentStatus";
 import {useQueryState} from "@/composables/useQueryState";
 import {toast} from "@/composables/useToast";
 import {errorMessage} from "@/utils/errors";
@@ -130,7 +130,7 @@ const filteredAgents = computed(() => {
       case 'location':
         return (a.location || '').localeCompare(b.location || '');
       case 'updated':
-        return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+        return (agentLastSeen(b)?.getTime() ?? 0) - (agentLastSeen(a)?.getTime() ?? 0);
       default:
         return 0;
     }

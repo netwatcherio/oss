@@ -758,9 +758,12 @@ export default defineComponent({
   font-size: 1.1rem;
   font-weight: 600;
   color: #1f2937;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.3;
+  /* Wrap long values (e.g. a range) rather than truncating them. Explicit,
+     because Agent.vue's unscoped .stat-value sets nowrap + ellipsis. */
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 /* Status-based card backgrounds */
@@ -854,6 +857,9 @@ export default defineComponent({
   padding: 0.125rem 0.375rem;
   border-radius: 4px;
   margin-left: 0.375rem;
+  display: inline-block;
+  white-space: nowrap;
+  vertical-align: middle;
   text-transform: uppercase;
   letter-spacing: 0.025em;
 }

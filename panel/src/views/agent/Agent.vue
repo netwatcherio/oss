@@ -158,7 +158,7 @@ const agentStatus = useAgentStatus();
 
 // Computed properties for agent status using shared composable
 const currentAgentStatus = computed(() => {
-  if (!state.agent.updated_at || loadingState.agent) return 'offline';
+  if (!state.agent.id || loadingState.agent) return 'offline';
   return agentStatus.getAgentStatus(state.agent);
 });
 
@@ -728,8 +728,8 @@ function handleLiveProbeData(data: ProbeDataEvent) {
   liveUpdating.value = true;
   lastLiveUpdate.value = new Date();
 
-  // Update agent's last seen (shows it's still active)
-  state.agent.updated_at = new Date().toISOString();
+  // Live data means the agent is checked in right now.
+  state.agent.last_seen_at = new Date().toISOString();
 
   // Handle different probe types
   switch (data.type) {

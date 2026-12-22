@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
-import { useAgentStatus, getAgentStatusStandalone, type AgentStatusConfig, type AgentStatusResult } from './useAgentStatus'
+import { useAgentStatus, getAgentStatusStandalone, agentLastSeen, type AgentStatusConfig, type AgentStatusResult } from './useAgentStatus'
 import type { Agent } from '@/types'
 
 const NOW = new Date('2026-06-01T12:00:00Z')
@@ -158,5 +158,43 @@ describe('getAgentStatusStandalone', () => {
         vi.setSystemTime(NOW)
         expect(getAgentStatusStandalone(agent(minsAgo(1)))).toBe('online')
         vi.useRealTimers()
+    })
+})
+
+describe('agentLastSeen (heartbeat, not edits)', () => {
+    const GO_ZERO_UTC = '0001-01-01T00:00:00Z'
+    // What the controller actually sends for a zero time in a non-UTC zone.
+    const GO_ZERO_LOCAL = '0000-12-31T15:47:32-08:12'
+    const a = (last_seen_at: string | undefined, updated_at: string) =>
+        ({ id: 2, name: 'b', last_seen_at, updated_at }) as unknown as Agent
+
+    beforeEach(() => {
+        vi.useFakeTimers()
+        vi.setSystemTime(NOW)
+    })
+    afterEach(() => vi.useRealTimers())
+
+    it('prefers last_seen_at over updated_at', () => {
+        expect(agentLastSeen(a(minsAgo(30), minsAgo(0)))?.toISOString()).toBe(minsAgo(30))
+    })
+
+    it.each([GO_ZERO_UTC, GO_ZERO_LOCAL, ''])('treats %j as never seen', zero => {
+        expect(agentLastSeen(a(zero, minsAgo(0)))).toBeNull()
+    })
+
+    it('falls back to updated_at only when last_seen_at is absent', () => {
+        expect(agentLastSeen({ updated_at: minsAgo(1) } as Agent)?.toISOString()).toBe(minsAgo(1))
+    })
+
+    it('a just-edited, never-connected agent is offline and "Never" seen', () => {
+        const edited = a(GO_ZERO_LOCAL, minsAgo(0))
+        expect(getAgentStatusStandalone(edited, NOW)).toBe('offline')
+        const { result } = withSetup()
+        expect(result.getAgentStatus(edited)).toBe('offline')
+        expect(result.getLastSeenText(edited)).toBe('Never')
+    })
+
+    it('an agent that checked in recently is online even if edited long ago', () => {
+        expect(getAgentStatusStandalone(a(minsAgo(1), minsAgo(600)), NOW)).toBe('online')
     })
 })

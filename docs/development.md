@@ -239,6 +239,31 @@ SELECT * FROM probe_data ORDER BY created_at DESC LIMIT 10;
 
 ---
 
+### Panel E2E Tests
+
+The panel has a Playwright suite in `panel/e2e/` that runs against a local controller with seeded data. See [`panel/e2e/README.md`](../panel/e2e/README.md).
+
+```bash
+cd panel
+E2E_EMAIL=you@example.test E2E_PASSWORD=... npm run test:e2e
+```
+
+### Updating Screenshots
+
+The images in `docs/images/screenshots/` are captured by Playwright from a running panel
+(`panel/e2e/screenshots.capture.ts`), at 1440×900 and mostly in dark mode. To refresh them:
+
+1. Run the controller, an agent and the panel locally, with a few probes collecting data for about an hour.
+   The images show whatever is on screen, so use demo names rather than real customer or site names.
+2. Run the capture, using the same credentials and environment variables as the e2e suite:
+
+   ```bash
+   cd panel
+   E2E_EMAIL=you@example.test E2E_PASSWORD=... npm run screenshots
+   ```
+
+3. Review the PNGs before committing. Edit the `SHOTS` list in the capture script to add or remove pages.
+
 ## Debugging
 
 ### Controller Logs

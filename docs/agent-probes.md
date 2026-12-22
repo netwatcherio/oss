@@ -243,6 +243,8 @@ type NetInfoPayload struct {
 
 **Purpose:** DNS resolution monitoring with query time metrics
 
+![Agent DNS tab showing resolver checks](./images/screenshots/agent-dns.png)
+
 **Library:** `github.com/miekg/dns`
 
 **Payload:**

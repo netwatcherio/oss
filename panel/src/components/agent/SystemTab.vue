@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import type { Agent, SysInfoPayload, NetInfoPayload } from '@/types';
 import { since } from '@/time';
+import { agentLastSeen } from '@/composables/useAgentStatus';
 import ElementExpand from '@/components/ElementExpand.vue';
 
 interface SystemData {
@@ -269,7 +270,7 @@ function formatSnakeCaseToHumanCase(name: string): string {
             <span class="info-value">
               <span v-if="loadingState.agent" class="skeleton-text">------------</span>
               <span v-else :class="isOnline ? 'text-success' : 'text-muted'">
-                {{ agent.updated_at ? since(agent.updated_at, true) : 'Never' }}
+                {{ agentLastSeen(agent) ? since(agentLastSeen(agent)!.toISOString(), true) : 'Never' }}
               </span>
             </span>
           </div>

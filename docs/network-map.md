@@ -2,6 +2,8 @@
 
 The Workspace Network Map provides a visual "map of the internet" showing the network topology between your agents, intermediate hops, and destination targets. This feature aggregates data from MTR, PING, and TrafficSim probes to provide a unified view of network health across your workspace.
 
+![Workspace network map in hierarchical layout](./images/screenshots/workspace-network-map.png)
+
 ## Features
 
 - **Topology Visualization**: D3-based force-directed or hierarchical network graph

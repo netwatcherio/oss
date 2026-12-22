@@ -3,6 +3,7 @@ import type { Workspace } from "@/types";
 import { onMounted, reactive, computed } from "vue";
 import Title from "@/components/Title.vue";
 import { WorkspaceService, AgentService, AlertService } from "@/services/apiService";
+import { getAgentStatusStandalone } from "@/composables/useAgentStatus";
 
 interface WorkspaceStats {
   workspace: Workspace;
@@ -36,12 +37,6 @@ const totalAlerts = computed(() =>
 );
 
 // Check if agent is online (updated within last 2 minutes)
-function isAgentOnline(updatedAt: string): boolean {
-  const now = new Date();
-  const lastSeen = new Date(updatedAt);
-  const diffMs = now.getTime() - lastSeen.getTime();
-  return diffMs < 2 * 60 * 1000; // 2 minutes
-}
 
 async function loadWorkspaceStats(workspace: Workspace): Promise<WorkspaceStats> {
   const stats: WorkspaceStats = {
@@ -56,7 +51,7 @@ async function loadWorkspaceStats(workspace: Workspace): Promise<WorkspaceStats>
     // Fetch agents
     const agentsRes = await AgentService.list(workspace.id);
     stats.agentCount = agentsRes.total || agentsRes.data?.length || 0;
-    stats.onlineAgents = agentsRes.data?.filter(a => isAgentOnline(a.updated_at)).length || 0;
+    stats.onlineAgents = agentsRes.data?.filter(a => getAgentStatusStandalone(a) === 'online').length || 0;
   } catch (e) {
     console.warn(`Failed to load agents for workspace ${workspace.id}`, e);
   }
