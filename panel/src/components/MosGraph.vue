@@ -224,13 +224,13 @@ export default defineComponent({
               if (xaxis && xaxis.min && xaxis.max) {
                 const newFrom = new Date(xaxis.min);
                 const newTo = new Date(xaxis.max);
-                console.log('[MosGraph] Zoomed to:', newFrom.toISOString(), '->', newTo.toISOString());
+                console.debug('[MosGraph] Zoomed to:', newFrom.toISOString(), '->', newTo.toISOString());
                 emit('time-range-change', [newFrom, newTo]);
               }
             },
             beforeResetZoom: () => {
               if (props.currentTimeRange && props.currentTimeRange.length === 2) {
-                console.log('[MosGraph] Reset zoom, restoring original range');
+                console.debug('[MosGraph] Reset zoom, restoring original range');
                 emit('time-range-change', props.currentTimeRange);
               }
               return undefined;

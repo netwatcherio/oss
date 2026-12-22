@@ -7,7 +7,7 @@ import router from './router'
 const app = createApp(App)
 
 app.config.warnHandler = function (msg, vm, trace) {
-    console.log(`Warn: ${msg}\nTrace: ${trace}`);
+    console.warn(`Warn: ${msg}\nTrace: ${trace}`);
 }
 
 app.config.errorHandler = function (msg, vm, trace) {

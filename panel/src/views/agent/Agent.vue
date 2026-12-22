@@ -530,7 +530,7 @@ async function fetchPingStats(workspaceId: string, agentId: string, probes: Prob
         } as PingStats;
       } catch (err) {
         // 404 means no data yet for this probe
-        console.log(`No ping data yet for probe ${probe.id}`);
+        console.debug(`No ping data yet for probe ${probe.id}`);
         return null;
       }
     });
@@ -871,7 +871,7 @@ onMounted(async () => {
         const pinResult = await AgentService.getPendingPin(workspaceID, agentID);
         state.pendingPin = pinResult.pin || '';
       } catch (err) {
-        console.log('No pending PIN available');
+        console.debug('No pending PIN available');
       } finally {
         state.loadingPendingPin = false;
       }
@@ -890,7 +890,7 @@ onMounted(async () => {
         let pD = res as ProbeData
         // Guard against empty/null payload (agent offline or no data yet)
         if (!pD?.payload) {
-          console.log('No system info data available (agent may be offline)');
+          console.debug('No system info data available (agent may be offline)');
           return;
         }
         state.systemInfo = pD.payload as SysInfoPayload

@@ -516,14 +516,14 @@ export default defineComponent({
               if (xaxis && xaxis.min && xaxis.max) {
                 const newFrom = new Date(xaxis.min);
                 const newTo = new Date(xaxis.max);
-                console.log('[PingGraph] Zoomed to:', newFrom.toISOString(), '->', newTo.toISOString());
+                console.debug('[PingGraph] Zoomed to:', newFrom.toISOString(), '->', newTo.toISOString());
                 emit('time-range-change', [newFrom, newTo]);
               }
             },
             // Emit original time range when user resets zoom
             beforeResetZoom: () => {
               if (props.currentTimeRange && props.currentTimeRange.length === 2) {
-                console.log('[PingGraph] Reset zoom, restoring original range');
+                console.debug('[PingGraph] Reset zoom, restoring original range');
                 emit('time-range-change', props.currentTimeRange);
               }
               return undefined; // Allow default behavior
@@ -715,7 +715,7 @@ export default defineComponent({
 
 .stats-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 0.75rem;
   margin-bottom: 1.25rem;
 }

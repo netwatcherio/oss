@@ -566,7 +566,7 @@ onUnmounted(() => {
             <i class="bi bi-diagram-3 me-1"></i>Route Analysis
           </h5>
           <div class="header-actions">
-            <button class="btn btn-sm btn-outline-secondary" @click="compactMode = !compactMode" :title="compactMode ? 'Expand all' : 'Collapse all'">
+            <button class="btn btn-sm btn-outline-secondary" @click="compactMode = !compactMode" :title="compactMode ? 'Expand all' : 'Collapse all'" :aria-label="compactMode ? 'Expand all' : 'Collapse all'">
               <i :class="compactMode ? 'bi bi-arrows-expand' : 'bi bi-arrows-collapse'"></i>
             </button>
             <button class="btn btn-sm btn-outline-secondary" @click="expandedAgents.size ? collapseAll() : expandAll()">

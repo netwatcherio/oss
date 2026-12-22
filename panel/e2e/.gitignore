@@ -1,0 +1,4 @@
+# Playwright artifacts (see ../playwright.config.ts)
+.auth/
+test-results/
+playwright-report/

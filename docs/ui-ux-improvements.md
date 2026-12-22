@@ -36,8 +36,34 @@ First foundations pass (December 2026):
 - ✅ **Tests:** 10 → 202 unit tests (status, MOS, probe grouping, permissions, agent status,
   and the new composables and components).
 
-Still open: everything else below, notably the token migration (§1), page states (§5),
-time-range control (§6) and the `mtr-analysis-prototype/` folder (keep or delete?).
+Second pass (quick wins + e2e):
+
+- ✅ **Errors surface:**
+  - Alert acknowledge/resolve failures now show a toast.
+  - Failed probe data fetches (internal and shared probe pages) raise one "Partial data" warning
+    instead of leaving charts silently empty.
+  - Alert-rule and share-link errors are readable.
+- ✅ **`<StateBlock>`** for loading/empty/error, used on the workspace and reports pages. Empty
+  states explain what agents and reports are (§5).
+- ✅ **Stat cards are filters:** Online/Stale/Offline toggle `?status=`; "Clear filters" resets
+  search and status.
+- ✅ **Visual fixes:**
+  - A global dark-mode wildcard (`[class*="stat-"]`) painted a slate box behind every stat label
+    and value. Text pieces are now exempt.
+  - The probe page's stat values no longer truncate.
+  - A leftover `.bi::before { content: "" }` in `Probe.vue` had hidden every icon on the probe
+    page since January, including its reload buttons.
+- ✅ **Console:** the 90 `console.log` calls are now `console.debug` (hidden by default), and Vue
+  warnings use `console.warn`.
+- ✅ **E2E:** Playwright suite in `panel/e2e/` (20 tests; see its README). It caught, and we fixed:
+  - The confirm dialog opened *behind* the share modal (z-index 1080 vs 9999). It now stacks
+    above every modal.
+  - 41 icon-only buttons had no accessible name. They now have `aria-label`.
+  - The user menu always said "Administrator". It now shows "Site admin" or the user's email.
+
+Still open: the token migration (§1), time-range control (§6), view consolidation (§4),
+shared/internal page unification (§10), probe form (§8) and the `mtr-analysis-prototype/`
+folder (keep or delete?).
 
 ---
 

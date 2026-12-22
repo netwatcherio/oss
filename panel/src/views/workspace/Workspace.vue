@@ -2,7 +2,7 @@
 import {computed, defineAsyncComponent, onMounted, onUnmounted, reactive, ref} from "vue";
 import core from "@/core";
 import Title from "@/components/Title.vue";
-import Loader from "@/components/Loader.vue";
+import StateBlock from "@/components/ui/StateBlock.vue";
 import Code from "@/components/Code.vue";
 import AgentCard from "@/components/AgentCard.vue";
 import WorkspaceNetworkMap from "@/components/WorkspaceNetworkMap.vue";
@@ -24,6 +24,8 @@ const WORKSPACE_VIEWS = ['grid', 'network', 'globe', 'matrix', 'status', 'routes
 type WorkspaceView = typeof WORKSPACE_VIEWS[number];
 const SORT_OPTIONS = ['status', 'name', 'location', 'updated'] as const;
 type SortOption = typeof SORT_OPTIONS[number];
+const STATUS_FILTERS = ['', 'online', 'stale', 'offline'] as const;
+type StatusFilter = typeof STATUS_FILTERS[number];
 
 // Consecutive background refresh failures before we tell the user.
 const POLL_FAILURE_WARN_AFTER = 2;
@@ -49,7 +51,19 @@ const state = reactive({
   searchQuery: useQueryState('q', ''),
   sortBy: useQueryState<SortOption>('sort', 'status', { allowed: SORT_OPTIONS }),
   currentView: useQueryState<WorkspaceView>('view', 'grid', { allowed: WORKSPACE_VIEWS }),
+  statusFilter: useQueryState<StatusFilter>('status', '', { allowed: STATUS_FILTERS }),
 })
+
+/** Stat-card click: toggle a status filter and show the grid it applies to. */
+function setStatusFilter(status: StatusFilter) {
+  state.statusFilter = state.statusFilter === status ? '' : status
+  if (state.statusFilter) state.currentView = 'grid'
+}
+
+function clearFilters() {
+  state.searchQuery = ''
+  state.statusFilter = ''
+}
 
 // Permissions based on user's role in this workspace
 const permissions = computed(() => usePermissions(state.workspace.my_role));
@@ -81,6 +95,10 @@ let router = core.router()
 // Computed properties for filtering and sorting
 const filteredAgents = computed(() => {
   let filtered = state.agents;
+
+  if (state.statusFilter) {
+    filtered = filtered.filter(agent => getAgentStatus(agent) === state.statusFilter);
+  }
 
   // Apply search filter
   if (state.searchQuery) {
@@ -223,43 +241,40 @@ onUnmounted(() => {
     </Title>
 
     <!-- Stats Cards -->
-    <div class="stats-container mb-4" v-if="!state.loading && !state.loadError">
-      <div class="stat-card">
-        <div class="stat-icon">
-          <i class="bi bi-server"></i>
-        </div>
-        <div class="stat-content">
-          <div class="stat-value">{{ state.agents.length }}</div>
-          <div class="stat-label">Total Agents</div>
-        </div>
-      </div>
-      <div class="stat-card success">
-        <div class="stat-icon">
-          <i class="bi bi-check-circle-fill"></i>
-        </div>
-        <div class="stat-content">
-          <div class="stat-value">{{ onlineAgentsCount }}</div>
-          <div class="stat-label">Online</div>
-        </div>
-      </div>
-      <div class="stat-card warning" v-if="staleAgentsCount > 0">
-        <div class="stat-icon">
-          <i class="bi bi-exclamation-circle-fill"></i>
-        </div>
-        <div class="stat-content">
-          <div class="stat-value">{{ staleAgentsCount }}</div>
-          <div class="stat-label">Stale</div>
-        </div>
-      </div>
-      <div class="stat-card danger">
-        <div class="stat-icon">
-          <i class="bi bi-x-circle-fill"></i>
-        </div>
-        <div class="stat-content">
-          <div class="stat-value">{{ offlineAgentsCount }}</div>
-          <div class="stat-label">Offline</div>
-        </div>
-      </div>
+    <!-- Status stat cards double as grid filters (?status=) -->
+    <div class="stats-container mb-4" role="group" aria-label="Filter agents by status" v-if="!state.loading && !state.loadError">
+      <button type="button" class="stat-card" :aria-pressed="!state.statusFilter" @click="setStatusFilter('')">
+        <span class="stat-icon"><i class="bi bi-server" aria-hidden="true"></i></span>
+        <span class="stat-content">
+          <span class="stat-value">{{ state.agents.length }}</span>
+          <span class="stat-label">Total agents</span>
+        </span>
+      </button>
+      <button type="button" class="stat-card success" :class="{ active: state.statusFilter === 'online' }"
+              :aria-pressed="state.statusFilter === 'online'" @click="setStatusFilter('online')">
+        <span class="stat-icon"><i class="bi bi-check-circle-fill" aria-hidden="true"></i></span>
+        <span class="stat-content">
+          <span class="stat-value">{{ onlineAgentsCount }}</span>
+          <span class="stat-label">Online</span>
+        </span>
+      </button>
+      <button type="button" class="stat-card warning" v-if="staleAgentsCount > 0 || state.statusFilter === 'stale'"
+              :class="{ active: state.statusFilter === 'stale' }"
+              :aria-pressed="state.statusFilter === 'stale'" @click="setStatusFilter('stale')">
+        <span class="stat-icon"><i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i></span>
+        <span class="stat-content">
+          <span class="stat-value">{{ staleAgentsCount }}</span>
+          <span class="stat-label">Stale</span>
+        </span>
+      </button>
+      <button type="button" class="stat-card danger" :class="{ active: state.statusFilter === 'offline' }"
+              :aria-pressed="state.statusFilter === 'offline'" @click="setStatusFilter('offline')">
+        <span class="stat-icon"><i class="bi bi-x-circle-fill" aria-hidden="true"></i></span>
+        <span class="stat-content">
+          <span class="stat-value">{{ offlineAgentsCount }}</span>
+          <span class="stat-label">Offline</span>
+        </span>
+      </button>
     </div>
 
     <!-- View Toggle -->
@@ -384,48 +399,40 @@ onUnmounted(() => {
       <RoutePathAnalysis :workspace-id="state.workspace.id" />
     </div>
 
-    <!-- Loading State -->
-    <div v-if="state.loading" class="text-center py-5">
-      <Loader />
-      <p class="text-muted mt-3">Loading agents...</p>
-    </div>
+    <!-- Loading / error / empty states -->
+    <StateBlock v-if="state.loading" kind="loading" title="Loading agents…" />
 
-    <!-- Load Error State -->
-    <div v-else-if="state.loadError" class="empty-state card">
-      <div class="empty-state-icon">
-        <i class="bi bi-exclamation-triangle"></i>
-      </div>
-      <h5>Couldn't load this workspace</h5>
-      <p class="text-muted" role="alert">{{ state.loadError }}</p>
-      <button type="button" class="btn btn-primary" @click="loadWorkspace">
-        <i class="bi bi-arrow-clockwise"></i>&nbsp;Try again
-      </button>
-    </div>
+    <StateBlock
+      v-else-if="state.loadError"
+      kind="error"
+      class="card"
+      title="Couldn't load this workspace"
+      :message="state.loadError"
+      action-label="Try again"
+      @action="loadWorkspace"
+    />
 
-    <!-- Empty State -->
-    <div v-else-if="state.agents.length === 0" class="empty-state card">
-      <div class="empty-state-icon">
-        <i class="bi bi-server"></i>
-      </div>
-      <h5>No agents yet</h5>
-      <p class="text-muted" v-if="permissions.canEdit.value">Create your first agent to start monitoring your network.</p>
-      <p class="text-muted" v-else>An admin of this workspace needs to add an agent before there's anything to show.</p>
-      <router-link v-if="permissions.canEdit.value" :to="`/workspaces/${state.workspace.id}/agents/new`" class="btn btn-primary">
-        <i class="bi bi-plus-lg"></i>&nbsp;Create First Agent
-      </router-link>
-    </div>
+    <StateBlock
+      v-else-if="state.agents.length === 0"
+      class="card"
+      icon="bi-server"
+      title="No agents yet"
+      :message="permissions.canEdit.value
+        ? 'An agent is a small service you install on a machine. It runs probes (ping, traceroute, DNS, speedtests) from there and reports back here.'
+        : 'An admin of this workspace needs to add an agent before there\'s anything to show.'"
+      :action-label="permissions.canEdit.value ? 'Create first agent' : undefined"
+      :action-to="`/workspaces/${state.workspace.id}/agents/new`"
+    />
 
-    <!-- No Results State -->
-    <div v-else-if="state.currentView === 'grid' && filteredAgents.length === 0" class="empty-state card">
-      <div class="empty-state-icon">
-        <i class="bi bi-search"></i>
-      </div>
-      <h5>No agents found</h5>
-      <p class="text-muted">Try adjusting your search criteria.</p>
-      <button type="button" @click="state.searchQuery = ''" class="btn btn-outline-primary">
-        Clear Search
-      </button>
-    </div>
+    <StateBlock
+      v-else-if="state.currentView === 'grid' && filteredAgents.length === 0"
+      class="card"
+      icon="bi-search"
+      title="No agents match"
+      :message="state.statusFilter ? 'No agents match this search and status filter.' : 'Nothing matches that search. Try a name, location or agent ID.'"
+    >
+      <button type="button" class="btn btn-outline-primary" @click="clearFilters">Clear filters</button>
+    </StateBlock>
 
     <!-- Agents Grid -->
     <div class="agents-grid" v-else-if="state.currentView === 'grid'">
@@ -538,8 +545,31 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 1rem;
-  transition: all 0.2s;
+  transition: box-shadow 0.2s, transform 0.2s, outline-color 0.2s;
+  /* it's a <button> (filter toggle) */
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
 }
+
+.stat-card:focus-visible {
+  outline-color: var(--nw-accent-ring);
+}
+
+.stat-card.active {
+  outline-color: currentColor;
+}
+.stat-card.success.active { color: var(--nw-status-healthy); }
+.stat-card.warning.active { color: var(--nw-status-degraded); }
+.stat-card.danger.active  { color: var(--nw-status-critical); }
+
+.stat-content { display: flex; flex-direction: column; }
+.stat-value,
+.stat-label { display: block; }
 
 .stat-card:hover {
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
@@ -640,38 +670,6 @@ onUnmounted(() => {
 }
 
 /* Empty States */
-.empty-state {
-  text-align: center;
-  padding: 4rem 2rem;
-  background: white;
-  border-radius: 8px;
-}
-
-.empty-state-icon {
-  font-size: 4rem;
-  color: #e5e7eb;
-  margin-bottom: 1.5rem;
-}
-
-.empty-state h5 {
-  margin-bottom: 0.75rem;
-  color: #1f2937;
-}
-
-.empty-state p {
-  margin-bottom: 1.5rem;
-}
-
-/* .empty-state is also a Bootstrap .card (flex column): keep actions at their
-   natural width, and undo the global `.empty-state i` icon sizing inside buttons. */
-.empty-state {
-  align-items: center;
-}
-.empty-state .btn i {
-  font-size: inherit;
-  display: inline;
-  margin: 0;
-}
 
 /* Mobile-first responsive agents grid */
 .agents-grid {

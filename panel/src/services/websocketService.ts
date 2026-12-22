@@ -85,23 +85,23 @@ class WebSocketService {
     async connect(): Promise<void> {
         const session = getSession();
         if (!session?.token) {
-            console.log('[WebSocket] No session token, skipping connection');
+            console.debug('[WebSocket] No session token, skipping connection');
             return;
         }
 
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-            console.log('[WebSocket] Already connected');
+            console.debug('[WebSocket] Already connected');
             return;
         }
 
         const url = this.getWebSocketUrl(session.token);
-        console.log('[WebSocket] Connecting to', url.replace(/token=[^&]+/, 'token=***'));
+        console.debug('[WebSocket] Connecting to', url.replace(/token=[^&]+/, 'token=***'));
 
         try {
             this.ws = new WebSocket(url);
 
             this.ws.onopen = () => {
-                console.log('[WebSocket] Connected');
+                console.debug('[WebSocket] Connected');
                 this.connected = true;
                 this.reconnectAttempts = 0;
                 this.onConnectHandlers.forEach(h => h());
@@ -118,7 +118,7 @@ class WebSocketService {
             };
 
             this.ws.onclose = (event) => {
-                console.log('[WebSocket] Disconnected', event.code, event.reason);
+                console.debug('[WebSocket] Disconnected', event.code, event.reason);
                 this.connected = false;
                 this.onDisconnectHandlers.forEach(h => h());
                 this.scheduleReconnect();
@@ -149,7 +149,7 @@ class WebSocketService {
                     break;
 
                 case 'subscribe_ok':
-                    console.log('[WebSocket] Subscription confirmed:', msg.data);
+                    console.debug('[WebSocket] Subscription confirmed:', msg.data);
                     break;
 
                 case 'pong':
@@ -157,7 +157,7 @@ class WebSocketService {
                     break;
 
                 default:
-                    console.log('[WebSocket] Unknown event:', msg.event);
+                    console.debug('[WebSocket] Unknown event:', msg.event);
             }
         } catch (e) {
             console.error('[WebSocket] Failed to parse message:', e);
@@ -206,12 +206,12 @@ class WebSocketService {
      */
     private scheduleReconnect(): void {
         if (this.reconnectAttempts >= this.maxReconnectAttempts) {
-            console.log('[WebSocket] Max reconnect attempts reached');
+            console.debug('[WebSocket] Max reconnect attempts reached');
             return;
         }
 
         const delay = this.baseReconnectDelay * Math.pow(2, this.reconnectAttempts);
-        console.log(`[WebSocket] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts + 1})`);
+        console.debug(`[WebSocket] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts + 1})`);
 
         this.reconnectTimer = setTimeout(() => {
             this.reconnectAttempts++;

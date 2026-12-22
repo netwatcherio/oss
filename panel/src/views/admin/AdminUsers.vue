@@ -64,14 +64,14 @@
                   :class="user.role === 'SITE_ADMIN' ? 'btn-outline-warning' : 'btn-outline-success'"
                   @click="toggleAdmin(user)"
                   :disabled="user.id === currentUserId"
-                  :title="user.id === currentUserId ? 'Cannot change own role' : ''"
+                  :title="user.id === currentUserId ? 'Cannot change own role' : ''" :aria-label="user.id === currentUserId ? 'Cannot change own role' : ''"
                 >
                   <i class="bi" :class="user.role === 'SITE_ADMIN' ? 'bi-shield-minus' : 'bi-shield-plus'"></i>
                 </button>
                 <button
                   class="btn btn-sm btn-outline-info"
                   @click="confirmResetPassword(user)"
-                  :title="'Send password reset email to ' + user.email"
+                  :title="'Send password reset email to ' + user.email" :aria-label="'Send password reset email to ' + user.email"
                 >
                   <i class="bi bi-key"></i>
                 </button>

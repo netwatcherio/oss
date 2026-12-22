@@ -3,6 +3,7 @@ import { ref, onMounted, onUnmounted, computed, reactive, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { PublicShareService } from '@/services/apiService';
 import { since } from '@/time';
+import { toast } from '@/composables/useToast';
 import LatencyGraph from '@/components/PingGraph.vue';
 import TrafficSimGraph from '@/components/TrafficSimGraph.vue';
 import MosGraph from '@/components/MosGraph.vue';
@@ -27,6 +28,11 @@ const probeId = computed(() => Number(route.params.probeId));
 
 // Session storage key for password
 const getSessionKey = () => `share_password_${token.value}`;
+
+// One toast for any failed data fetch; identical toasts collapse.
+function notifyDataLoadFailure() {
+    toast.warning("Some probe data couldn't be loaded, so charts may be incomplete. Try reloading the page.", { title: 'Partial data' });
+}
 
 // Theme detection for date picker and toggle
 const isDark = ref(themeService.getTheme() === 'dark');
@@ -453,20 +459,20 @@ async function loadProbeData() {
             );
             if (reciprocal) {
                 state.reciprocalProbe = reciprocal;
-                console.log('[SharedProbe] Found reciprocal AGENT probe:', reciprocal.id);
+                console.debug('[SharedProbe] Found reciprocal AGENT probe:', reciprocal.id);
             }
         }
         
         // Find all probes that share the same target (like Probe.vue does)
         // This ensures MTR+PING probes targeting the same host are all loaded
         state.matchingProbes = findProbesByInitialTarget(probe.value, probes.value);
-        console.log(`[SharedProbe] Found ${state.matchingProbes.length} matching probes:`, state.matchingProbes.map(p => `${p.type}#${p.id}`));
+        console.debug(`[SharedProbe] Found ${state.matchingProbes.length} matching probes:`, state.matchingProbes.map(p => `${p.type}#${p.id}`));
         
         // Load probe data with aggregation based on time range
         const [from, to] = state.timeRange;
         const aggregateSec = calculateAggregateBucket(from, to);
         state.aggregationBucketSec = aggregateSec;
-        console.log(`[SharedProbe] Loading data: aggregateSec=${aggregateSec}`);
+        console.debug(`[SharedProbe] Loading data: aggregateSec=${aggregateSec}`);
         
         const baseParams = {
             from: toRFC3339(from),
@@ -524,23 +530,26 @@ async function loadProbeData() {
             // Process results - failures don't block other types
             if (pingResult.status === 'fulfilled') {
                 state.pingData = parseDataResult(pingResult.value, probeId.value);
-                console.log(`[SharedProbe] PING: ${state.pingData.length} ${pingAgg ? 'aggregated' : 'raw'} rows`);
+                console.debug(`[SharedProbe] PING: ${state.pingData.length} ${pingAgg ? 'aggregated' : 'raw'} rows`);
             } else {
                 console.warn('[SharedProbe] Failed to fetch PING:', pingResult.reason);
+                notifyDataLoadFailure();
             }
             
             if (mtrResult.status === 'fulfilled') {
                 state.mtrData = parseDataResult(mtrResult.value, probeId.value);
-                console.log(`[SharedProbe] MTR: ${state.mtrData.length} raw rows`);
+                console.debug(`[SharedProbe] MTR: ${state.mtrData.length} raw rows`);
             } else {
                 console.warn('[SharedProbe] Failed to fetch MTR:', mtrResult.reason);
+                notifyDataLoadFailure();
             }
             
             if (trafficResult.status === 'fulfilled') {
                 state.trafficSimData = parseDataResult(trafficResult.value, probeId.value);
-                console.log(`[SharedProbe] TRAFFICSIM: ${state.trafficSimData.length} ${trafficAgg ? 'aggregated' : 'raw'} rows`);
+                console.debug(`[SharedProbe] TRAFFICSIM: ${state.trafficSimData.length} ${trafficAgg ? 'aggregated' : 'raw'} rows`);
             } else {
                 console.warn('[SharedProbe] Failed to fetch TRAFFICSIM:', trafficResult.reason);
+                notifyDataLoadFailure();
             }
         } else {
             // Non-AGENT probes: fetch ALL matching probes IN PARALLEL
@@ -592,13 +601,13 @@ async function loadProbeData() {
                     
                     if (type === 'PING') {
                         state.pingData.push(...rows);
-                        console.log(`[SharedProbe] PING#${fetchedProbeId}: ${rows.length} ${useAgg ? 'aggregated' : 'raw'} rows`);
+                        console.debug(`[SharedProbe] PING#${fetchedProbeId}: ${rows.length} ${useAgg ? 'aggregated' : 'raw'} rows`);
                     } else if (type === 'MTR') {
                         state.mtrData.push(...rows);
-                        console.log(`[SharedProbe] MTR#${fetchedProbeId}: ${rows.length} raw rows`);
+                        console.debug(`[SharedProbe] MTR#${fetchedProbeId}: ${rows.length} raw rows`);
                     } else if (type === 'TRAFFICSIM') {
                         state.trafficSimData.push(...rows);
-                        console.log(`[SharedProbe] TRAFFICSIM#${fetchedProbeId}: ${rows.length} ${useAgg ? 'aggregated' : 'raw'} rows`);
+                        console.debug(`[SharedProbe] TRAFFICSIM#${fetchedProbeId}: ${rows.length} ${useAgg ? 'aggregated' : 'raw'} rows`);
                     } else {
                         // Fallback: distribute by type
                         state.pingData.push(...rows.filter(d => d.type === 'PING'));
@@ -607,10 +616,11 @@ async function loadProbeData() {
                     }
                 } else {
                     console.warn(`[SharedProbe] Failed to fetch probe data:`, result.reason);
+                    notifyDataLoadFailure();
                 }
             }
             
-            console.log(`[SharedProbe] Total loaded: PING=${state.pingData.length}, MTR=${state.mtrData.length}, TRAFFICSIM=${state.trafficSimData.length}`);
+            console.debug(`[SharedProbe] Total loaded: PING=${state.pingData.length}, MTR=${state.mtrData.length}, TRAFFICSIM=${state.trafficSimData.length}`);
         }
         
         // For AGENT probes, also load reverse direction and build agentPairData
@@ -655,13 +665,13 @@ async function loadProbeData() {
                         ? parseDataResult(trafficResult.value, recipProbeId) : [];
 
                     if (pingResult.status === 'fulfilled') {
-                        console.log(`[SharedProbe] Reverse PING: ${recipPing.length} ${pingAgg ? 'aggregated' : 'raw'} rows`);
+                        console.debug(`[SharedProbe] Reverse PING: ${recipPing.length} ${pingAgg ? 'aggregated' : 'raw'} rows`);
                     }
                     if (mtrResult.status === 'fulfilled') {
-                        console.log(`[SharedProbe] Reverse MTR: ${recipMtr.length} raw rows`);
+                        console.debug(`[SharedProbe] Reverse MTR: ${recipMtr.length} raw rows`);
                     }
                     if (trafficResult.status === 'fulfilled') {
-                        console.log(`[SharedProbe] Reverse TRAFFICSIM: ${recipTraffic.length} ${trafficAgg ? 'aggregated' : 'raw'} rows`);
+                        console.debug(`[SharedProbe] Reverse TRAFFICSIM: ${recipTraffic.length} ${trafficAgg ? 'aggregated' : 'raw'} rows`);
                     }
 
                     // Store reciprocal data separately so it survives rebuildAgentPairData
@@ -671,9 +681,10 @@ async function loadProbeData() {
                         mtrData: recipMtr,
                         trafficSimData: recipTraffic,
                     };
-                    console.log('[SharedProbe] Loaded reverse direction data');
+                    console.debug('[SharedProbe] Loaded reverse direction data');
                 } catch (err) {
                     console.warn('[SharedProbe] Failed to load reciprocal probe data:', err);
+                    notifyDataLoadFailure();
                 }
             }
 
@@ -757,7 +768,7 @@ async function loadMissingTrafficSimData(from: Date, to: Date): Promise<void> {
     try {
         const gaps = computeGapsForRange(state.trafficSimData, from, to);
         if (gaps.length === 0) {
-            console.log('[SharedProbe] No missing trafficsim data; skipping fetch');
+            console.debug('[SharedProbe] No missing trafficsim data; skipping fetch');
             return;
         }
 
@@ -785,9 +796,10 @@ async function loadMissingTrafficSimData(from: Date, to: Date): Promise<void> {
                         addProbeDataUnique(state.probeData, d);
                         addProbeDataUnique(state.trafficSimData, d);
                     }
-                    console.log(`[SharedProbe] Incremental TRAFFICSIM gap [${gap.from.toISOString()}..${gap.to.toISOString()}]: +${rows.length} rows`);
+                    console.debug(`[SharedProbe] Incremental TRAFFICSIM gap [${gap.from.toISOString()}..${gap.to.toISOString()}]: +${rows.length} rows`);
                 } catch (err) {
                     console.warn('[SharedProbe] Incremental TRAFFICSIM fetch failed:', err);
+                    notifyDataLoadFailure();
                 }
             })());
         }
@@ -804,7 +816,7 @@ async function loadMissingPingData(from: Date, to: Date): Promise<void> {
     try {
         const gaps = computeGapsForRange(state.pingData, from, to);
         if (gaps.length === 0) {
-            console.log('[SharedProbe] No missing ping data; skipping fetch');
+            console.debug('[SharedProbe] No missing ping data; skipping fetch');
             return;
         }
 
@@ -832,9 +844,10 @@ async function loadMissingPingData(from: Date, to: Date): Promise<void> {
                         addProbeDataUnique(state.probeData, d);
                         addProbeDataUnique(state.pingData, d);
                     }
-                    console.log(`[SharedProbe] Incremental PING gap [${gap.from.toISOString()}..${gap.to.toISOString()}]: +${rows.length} rows`);
+                    console.debug(`[SharedProbe] Incremental PING gap [${gap.from.toISOString()}..${gap.to.toISOString()}]: +${rows.length} rows`);
                 } catch (err) {
                     console.warn('[SharedProbe] Incremental PING fetch failed:', err);
+                    notifyDataLoadFailure();
                 }
             })());
         }
@@ -851,7 +864,7 @@ async function loadMissingMtrData(from: Date, to: Date): Promise<void> {
     try {
         const gaps = computeGapsForRange(state.mtrData, from, to);
         if (gaps.length === 0) {
-            console.log('[SharedProbe] No missing mtr data; skipping fetch');
+            console.debug('[SharedProbe] No missing mtr data; skipping fetch');
             return;
         }
 
@@ -876,9 +889,10 @@ async function loadMissingMtrData(from: Date, to: Date): Promise<void> {
                         addProbeDataUnique(state.probeData, d);
                         addProbeDataUnique(state.mtrData, d);
                     }
-                    console.log(`[SharedProbe] Incremental MTR gap [${gap.from.toISOString()}..${gap.to.toISOString()}]: +${rows.length} rows`);
+                    console.debug(`[SharedProbe] Incremental MTR gap [${gap.from.toISOString()}..${gap.to.toISOString()}]: +${rows.length} rows`);
                 } catch (err) {
                     console.warn('[SharedProbe] Incremental MTR fetch failed:', err);
+                    notifyDataLoadFailure();
                 }
             })());
         }
@@ -970,13 +984,13 @@ function rebuildAgentPairData(): void {
 // WebSocket connection for real-time probe data updates
 async function connectWebSocket() {
     try {
-        console.log('[SharedProbe] Connecting WebSocket for real-time updates...');
+        console.debug('[SharedProbe] Connecting WebSocket for real-time updates...');
         await SharedWebSocketService.connect(token.value, authenticatedPassword.value);
         
         // Subscribe to this probe's data (probeId 0 = all probes for this agent)
         SharedWebSocketService.subscribe(probeId.value, handleWebSocketData);
         
-        console.log('[SharedProbe] WebSocket connected, subscribed to probe', probeId.value);
+        console.debug('[SharedProbe] WebSocket connected, subscribed to probe', probeId.value);
     } catch (err) {
         console.warn('[SharedProbe] WebSocket connection failed, will rely on cached data:', err);
     }
@@ -1007,7 +1021,7 @@ function handleWebSocketData(data: ProbeDataPayload) {
         triggered_reason: '',
     };
     
-    console.log(`[SharedProbe] Real-time ${data.type} data received for probe ${data.probe_id}`);
+    console.debug(`[SharedProbe] Real-time ${data.type} data received for probe ${data.probe_id}`);
     
     // Add to appropriate data array based on type
     if (data.type === 'PING') {
@@ -1054,7 +1068,7 @@ const onTimeRangeUpdate = (newRange: [Date, Date] | null) => {
         console.warn('[SharedProbe] Invalid time range update:', newRange);
         return;
     }
-    console.log('[SharedProbe] Time range updated:', newRange[0].toISOString(), 'to', newRange[1].toISOString());
+    console.debug('[SharedProbe] Time range updated:', newRange[0].toISOString(), 'to', newRange[1].toISOString());
 
     // Handle 'all' range signal (from TrafficSimGraph)
     const isResetAll = newRange[0].getTime() === 0 && newRange[1].getTime() === 0;
@@ -1120,7 +1134,7 @@ async function reloadPingData() {
         state.pingData = parseDataResult(result, probeId.value);
         state.aggregationBucketSec = aggregateSec;
         rebuildAgentPairData();
-        console.log(`[SharedProbe Reload] PING: ${state.pingData.length} rows`);
+        console.debug(`[SharedProbe Reload] PING: ${state.pingData.length} rows`);
     } catch (e) {
         console.error('[SharedProbe Reload] PING failed:', e);
     } finally {
@@ -1142,7 +1156,7 @@ async function reloadMtrData() {
 
         state.mtrData = parseDataResult(result, probeId.value);
         rebuildAgentPairData();
-        console.log(`[SharedProbe Reload] MTR: ${state.mtrData.length} rows`);
+        console.debug(`[SharedProbe Reload] MTR: ${state.mtrData.length} rows`);
     } catch (e) {
         console.error('[SharedProbe Reload] MTR failed:', e);
     } finally {
@@ -1167,7 +1181,7 @@ async function reloadTrafficSimData() {
         state.trafficSimData = parseDataResult(result, probeId.value);
         state.aggregationBucketSec = aggregateSec;
         rebuildAgentPairData();
-        console.log(`[SharedProbe Reload] TRAFFICSIM: ${state.trafficSimData.length} rows`);
+        console.debug(`[SharedProbe Reload] TRAFFICSIM: ${state.trafficSimData.length} rows`);
     } catch (e) {
         console.error('[SharedProbe Reload] TRAFFICSIM failed:', e);
     } finally {
@@ -1213,7 +1227,7 @@ watch(
         if (!newVal[0] || !newVal[1]) return;
         if (oldVal && newVal[0] === oldVal[0] && newVal[1] === oldVal[1]) return;
 
-        console.log('[SharedProbe] Time range changed, debouncing...');
+        console.debug('[SharedProbe] Time range changed, debouncing...');
 
         if (timeRangeDebounceTimer) {
             clearTimeout(timeRangeDebounceTimer);
@@ -1231,11 +1245,11 @@ watch(
                 state.pingData.length > 0 ||
                 state.mtrData.length > 0;
             if (!hasAnyData) {
-                console.log('[SharedProbe] No data yet — full loadProbeData()');
+                console.debug('[SharedProbe] No data yet — full loadProbeData()');
                 PublicShareService.clearCache(token.value);
                 loadProbeData();
             } else {
-                console.log(`[SharedProbe] Incremental fetch for [${from.toISOString()}..${to.toISOString()}]`);
+                console.debug(`[SharedProbe] Incremental fetch for [${from.toISOString()}..${to.toISOString()}]`);
                 Promise.allSettled([
                     loadMissingTrafficSimData(from, to),
                     loadMissingPingData(from, to),
@@ -1267,7 +1281,7 @@ watch(
                     <span class="badge">Shared View</span>
                 </div>
                 <div class="header-actions">
-                    <button class="theme-toggle-btn" @click="toggleTheme" :title="currentTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'">
+                    <button class="theme-toggle-btn" @click="toggleTheme" :title="currentTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'" :aria-label="currentTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'">
                         <i :class="currentTheme === 'dark' ? 'bi bi-sun' : 'bi bi-moon'"></i>
                     </button>
                 </div>
@@ -1432,7 +1446,7 @@ watch(
                                 class="reload-btn"
                                 @click="reloadTrafficSimData"
                                 :disabled="state.loadingTrafficSim"
-                                title="Reload traffic simulation data"
+                                title="Reload traffic simulation data" aria-label="Reload traffic simulation data"
                             >
                                 <i class="bi" :class="state.loadingTrafficSim ? 'bi-arrow-repeat spin' : 'bi-arrow-clockwise'"></i>
                             </button>
@@ -1487,7 +1501,7 @@ watch(
                                 class="reload-btn"
                                 @click="reloadPingData"
                                 :disabled="state.loadingPing"
-                                title="Reload latency data"
+                                title="Reload latency data" aria-label="Reload latency data"
                             >
                                 <i class="bi" :class="state.loadingPing ? 'bi-arrow-repeat spin' : 'bi-arrow-clockwise'"></i>
                             </button>
@@ -1526,7 +1540,7 @@ watch(
                                 class="reload-btn"
                                 @click="reloadMtrData"
                                 :disabled="state.loadingMtr"
-                                title="Reload traceroute data"
+                                title="Reload traceroute data" aria-label="Reload traceroute data"
                             >
                                 <i class="bi" :class="state.loadingMtr ? 'bi-arrow-repeat spin' : 'bi-arrow-clockwise'"></i>
                             </button>

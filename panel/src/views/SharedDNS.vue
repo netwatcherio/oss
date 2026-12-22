@@ -290,7 +290,7 @@ onUnmounted(() => {
                         <span class="badge">Shared View</span>
                     </div>
                     <div class="header-actions">
-                        <button class="theme-toggle-btn" @click="toggleTheme" :title="currentTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'">
+                        <button class="theme-toggle-btn" @click="toggleTheme" :title="currentTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'" :aria-label="currentTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'">
                             <i :class="currentTheme === 'dark' ? 'bi bi-sun' : 'bi bi-moon'"></i>
                         </button>
                     </div>
@@ -454,7 +454,7 @@ onUnmounted(() => {
                                                         <i class="bi" :class="expandedServers[`${host.target}::${srv.server}`] ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
                                                         {{ srv.history.length }}
                                                     </button>
-                                                    <button @click="toggleRaw(`${host.target}::${srv.server}::latest`)" class="raw-toggle-btn" title="View raw DNS response">
+                                                    <button @click="toggleRaw(`${host.target}::${srv.server}::latest`)" class="raw-toggle-btn" title="View raw DNS response" aria-label="View raw DNS response">
                                                         <i class="bi bi-code-slash"></i>
                                                     </button>
                                                 </td>
@@ -504,7 +504,7 @@ onUnmounted(() => {
                                                                         {{ answersPreview(h.payload?.answers || []) }}
                                                                     </td>
                                                                     <td class="action-cell">
-                                                                        <button @click="toggleRaw(`${host.target}::${srv.server}::${hIdx}`)" class="raw-toggle-btn sm" title="Raw">
+                                                                        <button @click="toggleRaw(`${host.target}::${srv.server}::${hIdx}`)" class="raw-toggle-btn sm" title="Raw" aria-label="Raw">
                                                                             <i class="bi bi-code-slash"></i>
                                                                         </button>
                                                                     </td>

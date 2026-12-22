@@ -2,6 +2,7 @@
 import { ref, onMounted, reactive, computed } from "vue";
 import { AlertRuleService, type AlertRule, type AlertRuleInput } from "@/services/apiService";
 import { confirmDialog } from "@/composables/useConfirm";
+import { errorMessage } from "@/utils/errors";
 
 const props = defineProps<{
   workspaceId: number | string;
@@ -92,7 +93,7 @@ async function loadRules() {
     state.loading = true;
     state.rules = await AlertRuleService.list(props.workspaceId);
   } catch (e: any) {
-    state.error = e.message || 'Failed to load alert rules';
+    state.error = errorMessage(e, 'Failed to load alert rules');
   } finally {
     state.loading = false;
   }
@@ -164,7 +165,7 @@ async function saveRule() {
     closeForm();
     emit('updated');
   } catch (e: any) {
-    state.error = e.message || 'Failed to save rule';
+    state.error = errorMessage(e, 'Failed to save rule');
   } finally {
     state.saving = false;
   }
@@ -184,7 +185,7 @@ async function deleteRule(rule: AlertRule) {
     await loadRules();
     emit('updated');
   } catch (e: any) {
-    state.error = e.message || 'Failed to delete rule';
+    state.error = errorMessage(e, 'Failed to delete rule');
   }
 }
 
@@ -193,7 +194,7 @@ async function toggleEnabled(rule: AlertRule) {
     await AlertRuleService.update(props.workspaceId, rule.id, { enabled: !rule.enabled });
     rule.enabled = !rule.enabled;
   } catch (e: any) {
-    state.error = e.message || 'Failed to update rule';
+    state.error = errorMessage(e, 'Failed to update rule');
   }
 }
 
@@ -299,13 +300,13 @@ onMounted(loadRules);
             </div>
           </div>
           <div class="btn-group btn-group-sm">
-            <button class="btn btn-outline-secondary" @click="toggleEnabled(rule)" :title="rule.enabled ? 'Disable' : 'Enable'">
+            <button class="btn btn-outline-secondary" @click="toggleEnabled(rule)" :title="rule.enabled ? 'Disable' : 'Enable'" :aria-label="rule.enabled ? 'Disable' : 'Enable'">
               <i :class="rule.enabled ? 'bi bi-pause' : 'bi bi-play'"></i>
             </button>
-            <button class="btn btn-outline-secondary" @click="openEditForm(rule)" title="Edit">
+            <button class="btn btn-outline-secondary" @click="openEditForm(rule)" title="Edit" aria-label="Edit">
               <i class="bi bi-pencil"></i>
             </button>
-            <button class="btn btn-outline-danger" @click="deleteRule(rule)" title="Delete">
+            <button class="btn btn-outline-danger" @click="deleteRule(rule)" title="Delete" aria-label="Delete">
               <i class="bi bi-trash"></i>
             </button>
           </div>

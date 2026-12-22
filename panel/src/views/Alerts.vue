@@ -4,6 +4,8 @@ import { useRouter } from "vue-router";
 import Title from "@/components/Title.vue";
 import { AlertService, WorkspaceService, type Alert } from "@/services/apiService";
 import type { Workspace } from "@/types";
+import { toast } from "@/composables/useToast";
+import { errorMessage } from "@/utils/errors";
 
 const router = useRouter();
 
@@ -90,6 +92,7 @@ async function acknowledge(alert: Alert) {
     alert.acknowledged_at = new Date().toISOString();
   } catch (e) {
     console.error('Failed to acknowledge alert:', e);
+    toast.error(errorMessage(e, 'Failed to acknowledge the alert. Please try again.'));
   }
 }
 
@@ -100,6 +103,7 @@ async function resolve(alert: Alert) {
     alert.resolved_at = new Date().toISOString();
   } catch (e) {
     console.error('Failed to resolve alert:', e);
+    toast.error(errorMessage(e, 'Failed to resolve the alert. Please try again.'));
   }
 }
 
@@ -301,7 +305,7 @@ onMounted(loadData);
                     v-if="alert.status === 'active'"
                     class="btn btn-outline-warning"
                     @click="acknowledge(alert)"
-                    title="Acknowledge"
+                    title="Acknowledge" aria-label="Acknowledge"
                   >
                     <i class="bi bi-eye"></i>
                   </button>
@@ -309,7 +313,7 @@ onMounted(loadData);
                     v-if="alert.status !== 'resolved'"
                     class="btn btn-outline-success"
                     @click="resolve(alert)"
-                    title="Resolve"
+                    title="Resolve" aria-label="Resolve"
                   >
                     <i class="bi bi-check-lg"></i>
                   </button>

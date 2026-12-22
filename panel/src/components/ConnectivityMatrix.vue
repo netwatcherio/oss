@@ -518,7 +518,7 @@ usePolling(fetchMatrix, 30000)
           <option :value="360">Last 6 hours</option>
           <option :value="1440">Last 24 hours</option>
         </select>
-        <button @click="fetchMatrix" class="control-btn icon-only" :disabled="loading" title="Refresh">
+        <button @click="fetchMatrix" class="control-btn icon-only" :disabled="loading" title="Refresh" aria-label="Refresh">
           <i class="bi bi-arrow-clockwise" :class="{ 'spin': loading }"></i>
         </button>
       </div>

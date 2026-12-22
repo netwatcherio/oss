@@ -88,7 +88,7 @@ function onKeydown(e: KeyboardEvent) {
 .nw-confirm-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1080;
+  z-index: 10050; /* above every modal (highest is 9999) */
   display: flex;
   align-items: center;
   justify-content: center;

@@ -321,7 +321,7 @@ onMounted(async () => {
     // This bypasses the broken probe_id in historical ClickHouse records
     try {
       const probeData = await ProbeDataService.speedtestsByAgent(workspaceId, agentId, 25) as ProbeData[];
-      console.log('[Speedtest] Loaded probeData:', probeData?.length ?? 0, 'items for agent', agentId);
+      console.debug('[Speedtest] Loaded probeData:', probeData?.length ?? 0, 'items for agent', agentId);
       if (probeData && Array.isArray(probeData)) {
         for (const data of probeData) {
           try {
@@ -360,7 +360,7 @@ onMounted(async () => {
       
       // Register handler for speedtest updates for this agent
       unsubscribeSpeedtest = websocketService.onSpeedtestUpdate(wsId, aId, async (update: SpeedtestUpdateEvent) => {
-        console.log('[Speedtest] WebSocket update:', update);
+        console.debug('[Speedtest] WebSocket update:', update);
         
         // Remove from pending items if completed or failed
         if (update.status === 'completed' || update.status === 'failed') {

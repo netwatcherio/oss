@@ -324,7 +324,7 @@ onMounted(fetchData)
                     <button
                       @click="toggleRaw(`${host.target}::${srv.server}::latest`)"
                       class="raw-toggle-btn"
-                      title="View raw DNS response"
+                      title="View raw DNS response" aria-label="View raw DNS response"
                     >
                       <i class="bi bi-code-slash"></i>
                     </button>
@@ -379,7 +379,7 @@ onMounted(fetchData)
                                 <button
                                   @click="toggleRaw(`${host.target}::${srv.server}::${hIdx}`)"
                                   class="raw-toggle-btn sm"
-                                  title="Raw"
+                                  title="Raw" aria-label="Raw"
                                 >
                                   <i class="bi bi-code-slash"></i>
                                 </button>

@@ -122,7 +122,7 @@ function getLocalAddresses(addresses: string[]): string[] {
                   class="copy-btn" 
                   @click.stop="copyToClipboard(networkInfo.public_address, 'publicIp')" 
                   :class="{ copied: copiedField === 'publicIp' }" 
-                  :title="copiedField === 'publicIp' ? 'Copied!' : 'Copy to clipboard'"
+                  :title="copiedField === 'publicIp' ? 'Copied!' : 'Copy to clipboard'" :aria-label="copiedField === 'publicIp' ? 'Copied!' : 'Copy to clipboard'"
                 >
                   <i :class="copiedField === 'publicIp' ? 'bi bi-check-lg' : 'bi bi-clipboard'"></i>
                 </button>
@@ -149,7 +149,7 @@ function getLocalAddresses(addresses: string[]): string[] {
                   class="copy-btn" 
                   @click.stop="copyToClipboard(networkInfo.default_gateway, 'gateway')" 
                   :class="{ copied: copiedField === 'gateway' }" 
-                  :title="copiedField === 'gateway' ? 'Copied!' : 'Copy to clipboard'"
+                  :title="copiedField === 'gateway' ? 'Copied!' : 'Copy to clipboard'" :aria-label="copiedField === 'gateway' ? 'Copied!' : 'Copy to clipboard'"
                 >
                   <i :class="copiedField === 'gateway' ? 'bi bi-check-lg' : 'bi bi-clipboard'"></i>
                 </button>

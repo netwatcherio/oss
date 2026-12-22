@@ -19,16 +19,16 @@
           <i class="bi bi-arrow-clockwise" :class="{ 'spin': loading }"></i>
           Refresh
         </button>
-        <button @click="zoomIn" class="control-btn" title="Zoom In (+)">
+        <button @click="zoomIn" class="control-btn" title="Zoom In (+)" aria-label="Zoom In (+)">
           <i class="bi bi-plus-lg"></i>
         </button>
-        <button @click="zoomOut" class="control-btn" title="Zoom Out (-)">
+        <button @click="zoomOut" class="control-btn" title="Zoom Out (-)" aria-label="Zoom Out (-)">
           <i class="bi bi-dash-lg"></i>
         </button>
-        <button @click="fitToScreen" class="control-btn" title="Fit to Screen (F)">
+        <button @click="fitToScreen" class="control-btn" title="Fit to Screen (F)" aria-label="Fit to Screen (F)">
           <i class="bi bi-arrows-fullscreen"></i>
         </button>
-        <button @click="toggleFullscreen" class="control-btn" title="Fullscreen (Shift+F)">
+        <button @click="toggleFullscreen" class="control-btn" title="Fullscreen (Shift+F)" aria-label="Fullscreen (Shift+F)">
           <i :class="isFullscreen ? 'bi bi-fullscreen-exit' : 'bi bi-fullscreen'"></i>
         </button>
         <div class="control-divider"></div>
@@ -41,7 +41,7 @@
           PNG
         </button>
         <div class="control-divider"></div>
-        <button @click="resetView" class="control-btn" title="Reset Zoom">
+        <button @click="resetView" class="control-btn" title="Reset Zoom" aria-label="Reset Zoom">
           <i class="bi bi-aspect-ratio"></i>
         </button>
         <div class="layout-toggle">
@@ -312,13 +312,13 @@
       <div class="panel-header">
         <h4 v-show="!panelMinimized">{{ selectedNode.hostname || selectedNode.label || selectedNode.ip || 'Unknown' }}</h4>
         <div class="panel-controls">
-          <button class="panel-btn" @click="panelLocked = !panelLocked" :class="{ active: panelLocked }" title="Lock panel">
+          <button class="panel-btn" @click="panelLocked = !panelLocked" :class="{ active: panelLocked }" title="Lock panel" aria-label="Lock panel">
             <i :class="panelLocked ? 'bi bi-lock-fill' : 'bi bi-unlock'"></i>
           </button>
-          <button class="panel-btn" @click="panelMinimized = !panelMinimized" title="Minimize">
+          <button class="panel-btn" @click="panelMinimized = !panelMinimized" title="Minimize" aria-label="Minimize">
             <i :class="panelMinimized ? 'bi bi-chevron-expand' : 'bi bi-dash-lg'"></i>
           </button>
-          <button class="panel-btn close" @click="closePanel" title="Close">
+          <button class="panel-btn close" @click="closePanel" title="Close" aria-label="Close">
             <i class="bi bi-x-lg"></i>
           </button>
         </div>

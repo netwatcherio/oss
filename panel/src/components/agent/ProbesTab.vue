@@ -225,7 +225,7 @@ function closeDetail() {
                 </router-link>
 
                 <!-- AI Analysis Button -->
-                <button class="ai-analysis-btn" @click.prevent="show" title="AI Analysis">
+                <button class="ai-analysis-btn" @click.prevent="show" title="AI Analysis" aria-label="AI Analysis">
                   <i class="bi bi-robot"></i>
                 </button>
               </div>

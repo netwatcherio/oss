@@ -41,7 +41,7 @@ const ICON: Record<ToastKind, string> = {
   position: fixed;
   right: 1rem;
   bottom: 1rem;
-  z-index: 1090; /* above Bootstrap modals (1055) */
+  z-index: 10060; /* above modals and the confirm dialog */
   display: flex;
   flex-direction: column;
   gap: 0.5rem;

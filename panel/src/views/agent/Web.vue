@@ -410,7 +410,7 @@ onMounted(fetchData)
                         <button
                           @click="viewHTTPDetails(entry)"
                           class="details-btn"
-                          title="View HTTP details"
+                          title="View HTTP details" aria-label="View HTTP details"
                         >
                           <i class="bi bi-rulers"></i>
                         </button>
@@ -494,7 +494,7 @@ onMounted(fetchData)
                         <button
                           @click="viewHTTPDetails(entry)"
                           class="details-btn"
-                          title="View HTTP details"
+                          title="View HTTP details" aria-label="View HTTP details"
                         >
                           <i class="bi bi-rulers"></i>
                         </button>
@@ -581,7 +581,7 @@ onMounted(fetchData)
                         <button
                           @click="viewTLSDetails(entry)"
                           class="details-btn"
-                          title="View TLS details"
+                          title="View TLS details" aria-label="View TLS details"
                         >
                           <i class="bi bi-shield-check"></i>
                         </button>

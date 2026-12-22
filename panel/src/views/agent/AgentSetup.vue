@@ -95,7 +95,7 @@ onMounted(async () => {
       const pinResult = await AgentService.getPendingPin(workspaceID, agentID);
       state.agentPin = pinResult.pin || "";
     } catch {
-      console.log("No pending PIN available");
+      console.debug("No pending PIN available");
     } finally {
       state.loadingPin = false;
     }

@@ -2,6 +2,7 @@
 import { onMounted, reactive } from "vue";
 import { useRouter } from "vue-router";
 import Title from "@/components/Title.vue";
+import StateBlock from "@/components/ui/StateBlock.vue";
 import { ReportService, type ReportConfig, WorkspaceService } from "@/services/apiService";
 import type { Workspace } from "@/types";
 import { downloadFromController, safeFilename } from "@/utils/download";
@@ -141,20 +142,19 @@ onMounted(async () => {
       </button>
     </Title>
 
-    <div v-if="state.loading" class="text-center py-5">
-      <div class="spinner-border" role="status"></div>
-    </div>
+    <StateBlock v-if="state.loading" kind="loading" title="Loading reports…" />
 
-    <div v-else-if="state.error" class="alert alert-danger mt-4">{{ state.error }}</div>
+    <StateBlock v-else-if="state.error" kind="error" class="card mt-4" title="Couldn't load reports" :message="state.error" />
 
-    <div v-else-if="state.reports.length === 0" class="text-center py-5">
-      <i class="bi bi-file-earmark-pdf" style="font-size: 4rem; color: #ccc;"></i>
-      <h4 class="mt-3 text-muted">No reports yet</h4>
-      <p class="text-muted">Create your first report to start monitoring your network.</p>
-      <button class="btn btn-primary mt-2" @click="navigateToNew">
-        <i class="bi bi-plus-circle me-1"></i>Create Report
-      </button>
-    </div>
+    <StateBlock
+      v-else-if="state.reports.length === 0"
+      class="card mt-4"
+      icon="bi-file-earmark-pdf"
+      title="No reports yet"
+      message="Reports summarise your agents' health over a time range as a PDF, on demand or on a schedule by email."
+      action-label="Create report"
+      @action="navigateToNew"
+    />
 
     <div v-else class="row mt-4">
       <div class="col-12">
@@ -199,13 +199,13 @@ onMounted(async () => {
                   </td>
                   <td>
                     <div class="btn-group btn-group-sm">
-                      <button class="btn btn-outline-primary" @click="runReport(report)" title="Run now">
+                      <button class="btn btn-outline-primary" @click="runReport(report)" title="Run now" :aria-label="'Run now ' + report.name">
                         <i class="bi bi-play"></i>
                       </button>
-                      <button class="btn btn-outline-secondary" @click="navigateToEdit(report)" title="Edit">
+                      <button class="btn btn-outline-secondary" @click="navigateToEdit(report)" title="Edit" :aria-label="'Edit ' + report.name">
                         <i class="bi bi-pencil"></i>
                       </button>
-                      <button class="btn btn-outline-danger" @click="deleteReport(report)" title="Delete">
+                      <button class="btn btn-outline-danger" @click="deleteReport(report)" title="Delete" :aria-label="'Delete ' + report.name">
                         <i class="bi bi-trash"></i>
                       </button>
                     </div>

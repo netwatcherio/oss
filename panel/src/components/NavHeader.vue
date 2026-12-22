@@ -129,7 +129,7 @@ const navItems = computed(() => [
               <span class="user-name">
                 {{ session.user?.name }}
               </span>
-              <span class="user-role">Administrator</span>
+              <span class="user-role">{{ isSiteAdmin ? 'Site admin' : (session.user?.email || '') }}</span>
             </div>
             <i class="bi bi-chevron-down dropdown-indicator"></i>
           </button>
@@ -177,7 +177,7 @@ const navItems = computed(() => [
             </div>
             <div class="mobile-user-info">
               <span class="mobile-user-name">{{ session.user?.name }}</span>
-              <span class="mobile-user-role">Administrator</span>
+              <span class="mobile-user-role">{{ isSiteAdmin ? 'Site admin' : (session.user?.email || '') }}</span>
             </div>
           </div>
           

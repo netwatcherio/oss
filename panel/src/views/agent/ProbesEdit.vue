@@ -771,14 +771,14 @@ async function saveProbeSettings() {
                 <div class="probe-actions">
                   <button
                     class="probe-action info"
-                    title="View details"
+                    title="View details" aria-label="View details"
                     @click.stop="openProbeDetails(probe)"
                   >
                     <i class="bi bi-info-circle"></i>
                   </button>
                   <button
                       class="probe-action delete"
-                      title="View & delete probe"
+                      title="View & delete probe" aria-label="View & delete probe"
                       @click.stop="openProbeDetails(probe)"
                   >
                     <i class="bi bi-trash"></i>

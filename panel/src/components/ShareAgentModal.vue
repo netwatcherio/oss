@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { ShareLinkService, type ShareLink } from '@/services/apiService';
 import { confirmDialog } from '@/composables/useConfirm';
+import { errorMessage } from '@/utils/errors';
 
 const props = defineProps<{
     workspaceId: number | string;
@@ -52,7 +53,7 @@ async function loadShareLinks() {
     try {
         shareLinks.value = await ShareLinkService.list(props.workspaceId, props.agentId);
     } catch (err: any) {
-        error.value = err.message || 'Failed to load share links';
+        error.value = errorMessage(err, 'Failed to load share links');
     } finally {
         loading.value = false;
     }
@@ -82,7 +83,7 @@ async function createShareLink() {
         password.value = '';
         usePassword.value = false;
     } catch (err: any) {
-        error.value = err.message || 'Failed to create share link';
+        error.value = errorMessage(err, 'Failed to create share link');
     } finally {
         creating.value = false;
     }
@@ -108,7 +109,7 @@ async function revokeLink(link: ShareLink) {
             generatedLink.value = null;
         }
     } catch (err: any) {
-        error.value = err.message || 'Failed to revoke share link';
+        error.value = errorMessage(err, 'Failed to revoke share link');
     }
 }
 
@@ -292,7 +293,7 @@ onMounted(() => {
                             <button 
                                 class="revoke-btn" 
                                 @click="revokeLink(link)"
-                                title="Revoke this link"
+                                title="Revoke this link" aria-label="Revoke this link"
                             >
                                 <i class="bi bi-trash"></i>
                             </button>

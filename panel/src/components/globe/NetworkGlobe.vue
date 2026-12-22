@@ -220,7 +220,7 @@ onUnmounted(() => {
           <option :value="360">Last 6 hours</option>
           <option :value="1440">Last 24 hours</option>
         </select>
-        <button class="ctl icon" :disabled="loading" title="Refresh" @click="fetchData">
+        <button class="ctl icon" :disabled="loading" title="Refresh" aria-label="Refresh" @click="fetchData">
           <i class="bi bi-arrow-clockwise" :class="{ spin: loading }"></i>
         </button>
       </div>

@@ -142,7 +142,7 @@ onMounted(async () => {
       filteredOptions.value = state.options;
     } catch (serverError) {
       // No servers cached yet - this is OK, the agent just hasn't reported yet
-      console.log('No cached servers yet (agent may not have connected)');
+      console.debug('No cached servers yet (agent may not have connected)');
       state.servers = [];
     }
 

@@ -25,7 +25,7 @@
               </div>
               <div class="command-box">
                 <code>{{ test.command_example }}</code>
-                <button class="copy-btn" @click="copyCommand(test.command_example)" :title="'Copy command'">
+                <button class="copy-btn" @click="copyCommand(test.command_example)" :title="'Copy command'" :aria-label="'Copy command'">
                   <i class="bi bi-clipboard"></i>
                 </button>
               </div>

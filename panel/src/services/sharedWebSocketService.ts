@@ -89,7 +89,7 @@ function connect(token: string, password?: string | null): Promise<void> {
         state.password = password || null;
 
         const wsUrl = getWsUrl(token, password);
-        console.log('[SharedWS] Connecting to', wsUrl.replace(/password=[^&]+/, 'password=***'));
+        console.debug('[SharedWS] Connecting to', wsUrl.replace(/password=[^&]+/, 'password=***'));
 
         try {
             state.ws = new WebSocket(wsUrl);
@@ -100,7 +100,7 @@ function connect(token: string, password?: string | null): Promise<void> {
         }
 
         state.ws.onopen = () => {
-            console.log('[SharedWS] Connected');
+            console.debug('[SharedWS] Connected');
             state.connected = true;
             state.reconnectAttempts = 0;
 
@@ -146,7 +146,7 @@ function connect(token: string, password?: string | null): Promise<void> {
                         }
                     }
                 } else if (msg.event === 'subscribe_ok') {
-                    console.log('[SharedWS] Subscribed to agent', msg.data.agent_id, 'probe', msg.data.probe_id);
+                    console.debug('[SharedWS] Subscribed to agent', msg.data.agent_id, 'probe', msg.data.probe_id);
                     state.agentId = msg.data.agent_id;
                 } else if (msg.event === 'pong') {
                     // Heartbeat response, connection is alive
@@ -157,7 +157,7 @@ function connect(token: string, password?: string | null): Promise<void> {
         };
 
         state.ws.onclose = (event) => {
-            console.log('[SharedWS] Disconnected:', event.code, event.reason);
+            console.debug('[SharedWS] Disconnected:', event.code, event.reason);
             state.connected = false;
 
             if (state.pingTimer) {
@@ -168,7 +168,7 @@ function connect(token: string, password?: string | null): Promise<void> {
             // Attempt reconnect with exponential backoff (max 30 seconds)
             if (state.token && state.reconnectAttempts < 10) {
                 const delay = Math.min(1000 * Math.pow(2, state.reconnectAttempts), 30000);
-                console.log(`[SharedWS] Reconnecting in ${delay}ms (attempt ${state.reconnectAttempts + 1})`);
+                console.debug(`[SharedWS] Reconnecting in ${delay}ms (attempt ${state.reconnectAttempts + 1})`);
                 state.reconnectAttempts++;
                 state.reconnectTimer = setTimeout(() => {
                     connect(state.token, state.password).catch(console.error);

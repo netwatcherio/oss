@@ -686,7 +686,7 @@ function createChartOptions(
           if (xaxis && xaxis.min && xaxis.max) {
             const newFrom = new Date(xaxis.min);
             const newTo = new Date(xaxis.max);
-            console.log('[TrafficSimGraph] Zoomed to:', newFrom.toISOString(), '->', newTo.toISOString());
+            console.debug('[TrafficSimGraph] Zoomed to:', newFrom.toISOString(), '->', newTo.toISOString());
             // Mark the next trafficResults re-render as "caused by us" so
             // the watch skips drawGraph — otherwise updateOptions resets
             // the zoom right back to the data range (feedback loop).
@@ -696,7 +696,7 @@ function createChartOptions(
         },
         beforeResetZoom: () => {
           if (props?.currentTimeRange && props.currentTimeRange.length === 2) {
-            console.log('[TrafficSimGraph] Reset zoom, restoring original range');
+            console.debug('[TrafficSimGraph] Reset zoom, restoring original range');
             notifyZoomFromChart?.();
             emit?.('time-range-change', props.currentTimeRange);
           }

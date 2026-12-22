@@ -13353,6 +13353,14 @@ code {
   border-color: #374151 !important;
 }
 
+/* The wildcards above are meant for stat/metric *containers*. Without this,
+   the text pieces inside a card (label, value, …) each get their own slate
+   box on top of the card's gradient. */
+[data-theme="dark"] :is(.stat-content, .stat-label, .stat-value, .stat-text, .stat-unit, .stat-num,
+  .metric-value, .metric-label, .metric-val, .metric-lbl, .metric-group-label) {
+  background-color: transparent !important;
+}
+
 /* Probe cards and info cards */
 [data-theme="dark"] .probe-card,
 [data-theme="dark"] .monitoring-card,
