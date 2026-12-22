@@ -52,25 +52,35 @@ const ICON: Record<ToastKind, string> = {
 .nw-toast {
   pointer-events: auto;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.625rem;
-  padding: 0.75rem 0.75rem 0.75rem 0.875rem;
+  padding: 0.75rem;
   background: var(--nw-surface);
   color: var(--nw-text);
   border: 1px solid var(--nw-border);
-  border-left: 4px solid var(--toast-accent);
   border-radius: var(--nw-radius);
   box-shadow: var(--nw-shadow-pop);
   font-size: 0.875rem;
   line-height: 1.4;
 }
 
-.nw-toast--success { --toast-accent: var(--nw-status-healthy); }
-.nw-toast--info    { --toast-accent: var(--nw-accent); }
-.nw-toast--warning { --toast-accent: var(--nw-status-degraded); }
-.nw-toast--error   { --toast-accent: var(--nw-status-critical); }
+.nw-toast--success { --toast-accent: var(--nw-status-healthy);  --toast-soft: var(--nw-status-healthy-soft); }
+.nw-toast--info    { --toast-accent: var(--nw-accent);          --toast-soft: var(--nw-accent-soft); }
+.nw-toast--warning { --toast-accent: var(--nw-status-degraded); --toast-soft: var(--nw-status-degraded-soft); }
+.nw-toast--error   { --toast-accent: var(--nw-status-critical); --toast-soft: var(--nw-status-critical-soft); }
 
-.nw-toast__icon { color: var(--toast-accent); font-size: 1rem; margin-top: 0.05rem; }
+.nw-toast__icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: var(--toast-soft);
+  color: var(--toast-accent);
+  font-size: 0.95rem;
+}
 .nw-toast__body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .nw-toast__title { font-weight: 600; margin-bottom: 0.125rem; }
 .nw-toast__message { color: var(--nw-text); }
