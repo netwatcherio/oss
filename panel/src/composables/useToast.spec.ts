@@ -54,7 +54,7 @@ describe('useToast', () => {
         const { toasts } = useToast()
         for (let i = 0; i < MAX_TOASTS + 2; i++) toast.info(`m${i}`)
         expect(toasts).toHaveLength(MAX_TOASTS)
-        expect(toasts[0].message).toBe('m2')
+        expect(toasts[0]?.message).toBe('m2')
     })
 
     it('dismissing an unknown id is a no-op', () => {

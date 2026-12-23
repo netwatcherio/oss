@@ -13,7 +13,7 @@ concurrency:
 jobs:
   # Panel (Vue/TypeScript) Quality Checks
   panel:
-    name: Panel - Lint & Typecheck
+    name: Panel - Typecheck, Test & Build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -36,12 +36,15 @@ jobs:
       - name: TypeScript typecheck
         run: npm run typecheck
 
+      - name: Unit tests
+        run: npm run test:unit -- --run
+
       - name: Build check
         run: npm run build
 
   # Controller (Go) Quality Checks
   controller:
-    name: Controller - Lint & Vet
+    name: Controller - Vet, Build & Test
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -54,7 +57,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version-file: controller/go.mod
           cache-dependency-path: controller/go.sum
 
       - name: Verify dependencies
@@ -65,6 +68,9 @@ jobs:
 
       - name: Build check
         run: go build -v ./...
+
+      - name: Tests
+        run: go test ./...
 
   # CodeQL Security Analysis
   codeql:
@@ -92,7 +98,7 @@ jobs:
         if: matrix.language == 'go'
         uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version-file: controller/go.mod
           cache-dependency-path: controller/go.sum
 
       - name: Setup Node.js

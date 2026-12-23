@@ -211,6 +211,7 @@ export class GlobeScene {
     this.resizeObs = new ResizeObserver(() => this.resize())
     this.resizeObs.observe(container)
     this.intersectObs = new IntersectionObserver(([e]) => {
+      if (!e) return
       this.visible = e.isIntersecting
       if (this.visible) this.invalidate()
     })
@@ -375,7 +376,7 @@ export class GlobeScene {
 
   /** Re-read colour tokens (call on theme change) */
   applyTheme() {
-    this.glow.material.uniforms.glowColor.value.set(cssVar('--nw-globe-glow', '#3b82f6'))
+    this.glow.material.uniforms.glowColor?.value.set(cssVar('--nw-globe-glow', '#3b82f6'))
     this.drawTexture()
     for (const n of this.nodes) {
       n.dot.material.color.set(this.colorFor(n.node.online ? n.node.status : 'unknown'))
@@ -432,7 +433,7 @@ export class GlobeScene {
   private paintArc(geom: THREE.TubeGeometry, link: GlobeLink) {
     const fwd = this.colorFor(link.forwardStatus ?? link.reverseStatus ?? 'unknown')
     const rev = this.colorFor(link.reverseStatus ?? link.forwardStatus ?? 'unknown')
-    const pos = geom.attributes.position
+    const pos = geom.getAttribute('position')
     const segs = geom.parameters.tubularSegments
     const radial = geom.parameters.radialSegments
     const colors = new Float32Array(pos.count * 3)

@@ -49,7 +49,7 @@ describe('downloadFromController', () => {
 
         await downloadFromController('/workspaces/1/reports/2/run', 'r.pdf')
 
-        const [url, init] = fetchMock.mock.calls[0]
+        const [url, init] = fetchMock.mock.calls[0]!
         expect(url).toMatch(/\/workspaces\/1\/reports\/2\/run$/)
         expect(init.headers.Authorization).toBe('Bearer tkn')
         expect(click).toHaveBeenCalledOnce()
