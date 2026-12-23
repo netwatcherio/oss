@@ -115,6 +115,22 @@ func panelAgents(api fiber.Router, db *gorm.DB, ch *sql.DB, deletionStore *delet
 		return c.Status(http.StatusCreated).JSON(out)
 	})
 
+	// GET /workspaces/{id}/agents/global — all global agents visible to this
+	// workspace (own workspace + cross-workspace). The panel deduplicates
+	// against the local agent list and labels every entry with a "[Global]"
+	// prefix in the probe-create target dropdown.
+	//
+	// Must be registered before the /:agentID group: Fiber matches routes in
+	// registration order, so otherwise "global" is taken as an agent ID and
+	// the request 404s.
+	as.Get("/global", func(c *fiber.Ctx) error {
+		globals, err := agent.ListGlobalAgentsForWorkspace(c.UserContext(), db)
+		if err != nil {
+			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		}
+		return c.JSON(fiber.Map{"data": globals})
+	})
+
 	// /workspaces/{id}/agents/{agentID}
 	aid := as.Group("/:agentID")
 
@@ -349,15 +365,4 @@ func panelAgents(api fiber.Router, db *gorm.DB, ch *sql.DB, deletionStore *delet
 		return c.JSON(fiber.Map{"pin": pin, "initialized": false})
 	})
 
-	// GET /workspaces/{id}/available-global-agents — all global agents visible
-	// to this workspace (own workspace + cross-workspace). The panel deduplicates
-	// against the local agent list and labels every entry with a "[Global]"
-	// prefix in the probe-create target dropdown.
-	as.Get("/global", func(c *fiber.Ctx) error {
-		globals, err := agent.ListGlobalAgentsForWorkspace(c.UserContext(), db)
-		if err != nil {
-			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-		}
-		return c.JSON(fiber.Map{"data": globals})
-	})
 }

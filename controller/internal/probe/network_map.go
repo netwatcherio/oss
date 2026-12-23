@@ -246,7 +246,7 @@ func getWorkspaceAgents(ctx context.Context, pg *gorm.DB, workspaceID uint) ([]a
 	err := pg.WithContext(ctx).
 		Table("agents").
 		Select("id, name, description, public_ip_override, location, updated_at, last_seen_at").
-		Where("workspace_id = ?", workspaceID).
+		Where("workspace_id = ? AND deleted_at IS NULL", workspaceID).
 		Scan(&agents).Error
 	if err != nil {
 		return nil, err

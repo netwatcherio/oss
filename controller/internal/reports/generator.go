@@ -1347,8 +1347,10 @@ func (g *Generator) fetchAgentStatuses(ctx context.Context, workspaceID uint) ([
 	var agents []Agent
 	err := g.db.WithContext(ctx).
 		Table("agents").
-		Select("agents.id, agents.name, agents.ip_address, agents.last_seen, 'online' as status").
-		Where("workspace_id = ?", workspaceID).
+		// The agents table has no ip_address / last_seen columns: alias the real
+		// ones, or the query errors and the report silently loses its agents.
+		Select("agents.id, agents.name, agents.public_ip_override AS ip_address, agents.last_seen_at AS last_seen, 'online' as status").
+		Where("workspace_id = ? AND deleted_at IS NULL", workspaceID).
 		Find(&agents).Error
 	if err != nil {
 		return nil, err

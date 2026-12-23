@@ -113,13 +113,13 @@ func GetStats(ctx context.Context, db *gorm.DB) (*Stats, error) {
 	}
 
 	// Count agents
-	if err := db.WithContext(ctx).Table("agents").Count(&stats.TotalAgents).Error; err != nil {
+	if err := db.WithContext(ctx).Table("agents").Where("deleted_at IS NULL").Count(&stats.TotalAgents).Error; err != nil {
 		return nil, err
 	}
 
 	// Count active agents (seen in last 5 minutes)
 	fiveMinutesAgo := time.Now().Add(-5 * time.Minute)
-	if err := db.WithContext(ctx).Table("agents").Where("last_seen_at > ?", fiveMinutesAgo).Count(&stats.ActiveAgents).Error; err != nil {
+	if err := db.WithContext(ctx).Table("agents").Where("last_seen_at > ? AND deleted_at IS NULL", fiveMinutesAgo).Count(&stats.ActiveAgents).Error; err != nil {
 		return nil, err
 	}
 
@@ -166,11 +166,11 @@ func GetWorkspaceStats(ctx context.Context, db *gorm.DB) ([]WorkspaceStats, erro
 			Count(&stats.MemberCount)
 
 		db.WithContext(ctx).Table("agents").
-			Where("workspace_id = ?", ws.ID).
+			Where("workspace_id = ? AND deleted_at IS NULL", ws.ID).
 			Count(&stats.AgentCount)
 
 		db.WithContext(ctx).Table("agents").
-			Where("workspace_id = ? AND last_seen_at > ?", ws.ID, fiveMinutesAgo).
+			Where("workspace_id = ? AND last_seen_at > ? AND deleted_at IS NULL", ws.ID, fiveMinutesAgo).
 			Count(&stats.ActiveAgents)
 
 		db.WithContext(ctx).Table("probes").
@@ -205,7 +205,7 @@ func ListAllAgents(ctx context.Context, db *gorm.DB, limit, offset int) ([]Agent
 	}
 
 	var total int64
-	if err := db.WithContext(ctx).Table("agents").Count(&total).Error; err != nil {
+	if err := db.WithContext(ctx).Table("agents").Where("deleted_at IS NULL").Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
@@ -215,6 +215,7 @@ func ListAllAgents(ctx context.Context, db *gorm.DB, limit, offset int) ([]Agent
 		Table("agents").
 		Select("agents.id, agents.workspace_id, workspaces.name as workspace_name, agents.name, agents.description, agents.version, agents.location, agents.last_seen_at, agents.initialized, agents.created_at").
 		Joins("LEFT JOIN workspaces ON workspaces.id = agents.workspace_id").
+		Where("agents.deleted_at IS NULL").
 		Order("agents.id DESC").
 		Limit(limit).
 		Offset(offset).
@@ -272,7 +273,7 @@ func ListGlobalAgents(ctx context.Context, db *gorm.DB) ([]GlobalAgentInfo, erro
 		Table("agents").
 		Select("agents.id, agents.workspace_id, workspaces.name as workspace_name, agents.name, agents.description, agents.version, agents.location, agents.last_seen_at, agents.initialized, agents.created_at, agents.is_global, agents.bidirectional_default").
 		Joins("LEFT JOIN workspaces ON workspaces.id = agents.workspace_id").
-		Where("agents.is_global = ?", true).
+		Where("agents.is_global = ? AND agents.deleted_at IS NULL", true).
 		Order("agents.id DESC").
 		Rows()
 	if err != nil {
