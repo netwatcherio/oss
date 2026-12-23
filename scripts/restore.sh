@@ -144,6 +144,10 @@ log "  public tables: $PG_TABLES (backup had $PG_EXPECTED)"
 # ---- 5. ClickHouse ----
 log "Restoring ClickHouse database '$CH_DB'"
 ch "-q 'CREATE DATABASE IF NOT EXISTS \`$CH_DB\`'"
+# Small insert blocks so a low-RAM server (ClickHouse caps itself at ~90% of
+# RAM) does not run out of memory: by default the server buffers up to 256 MB
+# of incoming rows per block before writing a part.
+CH_INSERT_SETTINGS="--max_insert_block_size=50000 --min_insert_block_size_rows=50000 --min_insert_block_size_bytes=16777216 --max_threads=1 --max_insert_threads=1"
 FAIL=0
 # fd 3: docker compose exec reads stdin and would swallow the table list.
 while read -r t expected <&3; do
@@ -151,7 +155,7 @@ while read -r t expected <&3; do
     ch "-q 'DROP TABLE IF EXISTS \`$CH_DB\`.\`$t\` SYNC'"
     ch "--multiquery" < "$SRC/clickhouse/schema/$t.sql"
     if [[ -s "$SRC/clickhouse/data/$t.native" ]]; then
-        ch "-q 'INSERT INTO \`$CH_DB\`.\`$t\` FORMAT Native'" < "$SRC/clickhouse/data/$t.native"
+        ch "$CH_INSERT_SETTINGS -q 'INSERT INTO \`$CH_DB\`.\`$t\` FORMAT Native'" < "$SRC/clickhouse/data/$t.native"
     fi
     got="$(ch "-q 'SELECT count() FROM \`$CH_DB\`.\`$t\`'" | tr -d '\r')"
     if [[ "$got" -ge "$expected" ]]; then
