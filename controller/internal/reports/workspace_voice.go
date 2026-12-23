@@ -110,7 +110,7 @@ func (g *Generator) fetchWorkspaceVoiceSummary(ctx context.Context, workspaceID 
 		wsName = "Unknown"
 	}
 	var agentIDs []uint
-	if err := g.db.WithContext(ctx).Table("agents").Select("id").Where("workspace_id = ?", workspaceID).Scan(&agentIDs).Error; err != nil {
+	if err := g.db.WithContext(ctx).Table("agents").Select("id").Where("workspace_id = ? AND deleted_at IS NULL", workspaceID).Scan(&agentIDs).Error; err != nil {
 		return nil, fmt.Errorf("list agents: %w", err)
 	}
 
