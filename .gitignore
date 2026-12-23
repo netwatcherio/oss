@@ -5,3 +5,6 @@
 # Local runtime artifacts
 .codegraph/
 data/
+
+# Backup archives (contain .env secrets)
+backups/
