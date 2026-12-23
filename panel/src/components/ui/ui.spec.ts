@@ -36,19 +36,19 @@ describe('TabBar', () => {
         const tabs = wrapper.findAll('[role=tab]')
         expect(tabs.map(t => t.attributes('aria-selected'))).toEqual(['false', 'true', 'false'])
         expect(tabs.map(t => t.attributes('tabindex'))).toEqual(['-1', '0', '-1'])
-        expect(tabs[1].attributes('aria-controls')).toBe('t-panel-probes')
-        expect(tabs[1].text()).toContain('3')
+        expect(tabs[1]!.attributes('aria-controls')).toBe('t-panel-probes')
+        expect(tabs[1]!.text()).toContain('3')
     })
 
     it('selects on click', async () => {
         const { wrapper, model } = mountTabs()
-        await wrapper.findAll('[role=tab]')[2].trigger('click')
+        await wrapper.findAll('[role=tab]')[2]!.trigger('click')
         expect(model.value).toBe('system')
     })
 
     it('moves with arrow keys, wrapping, and Home/End', async () => {
         const { wrapper, model } = mountTabs()
-        const tab = (i: number) => wrapper.findAll('[role=tab]')[i]
+        const tab = (i: number) => wrapper.findAll('[role=tab]')[i]!
         await tab(0).trigger('keydown', { key: 'ArrowRight' })
         expect(model.value).toBe('probes')
         await tab(1).trigger('keydown', { key: 'ArrowLeft' })
@@ -64,7 +64,7 @@ describe('TabBar', () => {
 
     it('ignores other keys', async () => {
         const { wrapper, model } = mountTabs()
-        await wrapper.findAll('[role=tab]')[0].trigger('keydown', { key: 'a' })
+        await wrapper.findAll('[role=tab]')[0]!.trigger('keydown', { key: 'a' })
         expect(model.value).toBe('overview')
     })
 })

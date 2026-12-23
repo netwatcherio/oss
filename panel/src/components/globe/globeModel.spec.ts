@@ -43,7 +43,7 @@ describe('buildGlobeModel', () => {
 
   it('merges both directions of an agent pair into one asymmetric arc', () => {
     expect(model.links).toHaveLength(1)
-    const link = model.links[0]
+    const link = model.links[0]!
     expect(link.id).toBe('1-2')
     expect(link.forwardStatus).toBe('healthy')
     expect(link.reverseStatus).toBe('critical')

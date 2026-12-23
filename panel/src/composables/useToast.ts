@@ -59,7 +59,8 @@ export function showToast(kind: ToastKind, message: string, opts: ToastOptions =
     const timeout = opts.timeout ?? DEFAULT_TIMEOUT[kind];
     state.items.push({ id, kind, message, title: opts.title, timeout });
 
-    while (state.items.length > MAX_TOASTS) dismissToast(state.items[0].id);
+    // Non-null: the loop condition guarantees the array is non-empty.
+    while (state.items.length > MAX_TOASTS) dismissToast(state.items[0]!.id);
 
     if (timeout > 0) timers.set(id, setTimeout(() => dismissToast(id), timeout));
     return id;
