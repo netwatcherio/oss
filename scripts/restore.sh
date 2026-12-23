@@ -19,6 +19,8 @@
 #   --yes           do not ask before overwriting the databases
 #   --skip-config   restore the databases only, leave config files alone
 #   --no-start      do not start the rest of the stack at the end
+#   --work-dir DIR    scratch space for the unpacked dumps (default: ./backups).
+#                     Not /tmp: on many servers it is a small RAM disk.
 
 set -Eeuo pipefail
 
@@ -26,6 +28,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 ARCHIVE=""
 COMPOSE_FILES=()
+WORK_BASE="${WORK_DIR:-./backups}"
 ASSUME_YES=0
 SKIP_CONFIG=0
 NO_START=0
@@ -36,7 +39,8 @@ while [[ $# -gt 0 ]]; do
         --yes|-y) ASSUME_YES=1; shift ;;
         --skip-config) SKIP_CONFIG=1; shift ;;
         --no-start) NO_START=1; shift ;;
-        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+        --work-dir) WORK_BASE="$2"; shift 2 ;;
+        -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
         -*) echo "Unknown option: $1" >&2; exit 2 ;;
         *) ARCHIVE="$1"; shift ;;
     esac
@@ -68,7 +72,9 @@ else
     warn "no $ARCHIVE.sha256 next to the archive; skipping checksum"
 fi
 
-WORK="$(mktemp -d)"
+# Scratch space on real disk, not /tmp (often a small tmpfs).
+mkdir -p "$WORK_BASE"
+WORK="$(mktemp -d "$(cd "$WORK_BASE" && pwd)/.work.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 tar -C "$WORK" -xzf "$ARCHIVE"
 SRC="$(find "$WORK" -mindepth 1 -maxdepth 1 -type d -name 'netwatcher-backup-*' | head -n1)"

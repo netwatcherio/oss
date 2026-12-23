@@ -20,6 +20,8 @@
 #   --stop-app    stop the controller during the dump so no rows arrive mid-backup,
 #                 then start it again. Use this for the final migration backup.
 #   --no-geo      leave out geoip/ and oui/ (re-download them with the update scripts)
+#   --work-dir DIR  scratch space for the unpacked dumps (default: ./backups).
+#                   Not /tmp: on many servers it is a small RAM disk.
 #
 # The archive contains secrets (.env): it is written with mode 600.
 
@@ -30,6 +32,7 @@ cd "$ROOT"
 
 OUT_DIR="./backups"
 COMPOSE_FILES=()
+WORK_BASE="${WORK_DIR:-./backups}"
 STOP_APP=0
 INCLUDE_GEO=1
 
@@ -39,7 +42,8 @@ while [[ $# -gt 0 ]]; do
         -f) COMPOSE_FILES+=("$2"); shift 2 ;;
         --stop-app) STOP_APP=1; shift ;;
         --no-geo) INCLUDE_GEO=0; shift ;;
-        -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+        --work-dir) WORK_BASE="$2"; shift 2 ;;
+        -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -76,7 +80,9 @@ ch()  { "${DC[@]}" exec -T clickhouse sh -c "clickhouse-client --user \"\${CLICK
 CH_DB="$(env_get CLICKHOUSE_DB default)"
 STAMP="$(date -u +%Y%m%d-%H%M%S)"
 NAME="netwatcher-backup-${STAMP}"
-WORK="$(mktemp -d)"
+# Scratch space on real disk, not /tmp (often a small tmpfs).
+mkdir -p "$WORK_BASE"
+WORK="$(mktemp -d "$(cd "$WORK_BASE" && pwd)/.work.XXXXXX")"
 STAGE="$WORK/$NAME"
 mkdir -p "$STAGE"/{config,postgres,clickhouse/schema,clickhouse/data}
 
