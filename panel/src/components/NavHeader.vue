@@ -327,12 +327,12 @@ const navItems = computed(() => [
 
 /* Admin Button */
 .admin-btn {
-  color: #8b5cf6;
+  color: var(--nw-status-blocked);
 }
 
 .admin-btn:hover {
-  background: rgba(139, 92, 246, 0.1);
-  color: #7c3aed;
+  background: var(--nw-status-blocked-soft);
+  color: var(--nw-status-blocked-fg);
 }
 
 /* Notification Badge */
@@ -340,7 +340,7 @@ const navItems = computed(() => [
   position: absolute;
   top: 6px;
   right: 6px;
-  background: #ef4444;
+  background: var(--nw-status-critical);
   color: white;
   font-size: 0.625rem;
   font-weight: 600;
@@ -458,12 +458,12 @@ const navItems = computed(() => [
 }
 
 .dropdown-item.text-danger {
-  color: #ef4444;
+  color: var(--nw-status-critical);
 }
 
 .dropdown-item.text-danger:hover {
-  background: #fef2f2;
-  color: #dc2626;
+  background: var(--nw-status-critical-soft);
+  color: var(--nw-status-critical-fg);
 }
 
 .dropdown-divider {
@@ -601,7 +601,7 @@ const navItems = computed(() => [
 
 .mobile-badge {
   margin-left: auto;
-  background: #ef4444;
+  background: var(--nw-status-critical);
   color: white;
   font-size: 0.75rem;
   font-weight: 600;
@@ -648,9 +648,9 @@ const navItems = computed(() => [
   align-items: center;
   gap: 1rem;
   padding: 1rem;
-  background: rgba(239, 68, 68, 0.1);
+  background: var(--nw-status-critical-soft);
   border: none;
-  color: #ef4444;
+  color: var(--nw-status-critical);
   font-size: 1rem;
   font-weight: 500;
   border-radius: 12px;
@@ -660,7 +660,7 @@ const navItems = computed(() => [
 }
 
 .mobile-logout:hover {
-  background: rgba(239, 68, 68, 0.2);
+  background: color-mix(in srgb, var(--nw-status-critical) 20%, transparent);
 }
 
 .mobile-logout i {
@@ -676,7 +676,7 @@ const navItems = computed(() => [
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--nw-backdrop);
   z-index: 1029;
   backdrop-filter: blur(4px);
 }

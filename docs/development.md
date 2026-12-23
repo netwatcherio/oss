@@ -264,6 +264,48 @@ The images in `docs/images/screenshots/` are captured by Playwright from a runni
 
 3. Review the PNGs before committing. Edit the `SHOTS` list in the capture script to add or remove pages.
 
+### Page Sweep (every page, both themes)
+
+Any UI/UX change should finish with screenshots of every page. `npm run screenshots:themes`
+(`panel/e2e/theme-sweep.capture.ts`) captures each route in light and dark mode, full height, into
+`panel/e2e/theme-sweep/<label>/`, which is gitignored. It also writes an `index.html` there that
+shows each page's light and dark shots side by side. That's about 57 pages and 114 images, and it
+takes around 6 minutes.
+
+```bash
+cd panel
+SWEEP_LABEL=before E2E_EMAIL=you@example.test E2E_PASSWORD=... npm run screenshots:themes
+# … make the change …
+SWEEP_LABEL=after  E2E_EMAIL=you@example.test E2E_PASSWORD=... npm run screenshots:themes
+open e2e/theme-sweep/after/index.html
+```
+
+- **Signed-out pages** (login, register, reset, invite) use a fresh browser session.
+- **Share-link pages:** the sweep creates a share link for agent 1 at the start of the run and revokes it at the end.
+- **Admin pages** are captured only if the account has the `SITE_ADMIN` role; otherwise they're skipped.
+  On a local dev database you can grant that role for a run with
+  `update users set role='SITE_ADMIN' where id=…`. Set it back to `USER` afterwards, because the e2e
+  suite expects a normal user.
+- **New routes:** when you add a route to `src/router/index.ts`, add it to `PAGES` in the sweep. If it
+  needs data the seed doesn't have, list it in the note at the top of the file instead.
+- **Probe IDs:** the sweep expects the seeded MTR, DNS and HTTP probes. Override the IDs with
+  `E2E_MTR_PROBE_ID`, `E2E_DNS_PROBE_ID` and `E2E_HTTP_PROBE_ID`.
+- **Never-connected agent:** its bootstrap PIN expires after 24 hours. After that, the agent page and
+  the e2e test no longer show a PIN, so generate a fresh one before you capture.
+
+### Colours and Theming
+
+Use the `--nw-*` design tokens in `panel/src/styles/tokens.css` rather than hex values. They switch
+between light and dark mode automatically, so a component rarely needs its own `[data-theme="dark"]`
+rule. In TypeScript (ApexCharts, D3, canvas), read them at render time with `cssVar()`,
+`seriesColors()` and `chartChrome()` from `src/utils/tokens.ts`, or `statusColor()` from
+`src/utils/status.ts`.
+
+A unit test (`src/styles/colorBudget.spec.ts`) fails if the number of hex colours in `src/` goes
+up. When you migrate a file and the count drops, lower `HEX_BUDGET`. In a scoped `<style>`, write
+`[data-theme="dark"] .x`, not `:global([data-theme="dark"]) .x`. The second form compiles to a rule
+on `<html>` alone.
+
 ## Debugging
 
 ### Controller Logs

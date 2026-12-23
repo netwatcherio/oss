@@ -1308,7 +1308,7 @@ async function saveProbeSettings() {
 .setting-label {
   flex: 0 0 120px;
   font-size: 0.82rem;
-  color: var(--text-muted, #8b8fa3);
+  color: var(--nw-text-muted);
   white-space: nowrap;
   margin: 0;
 }
@@ -1327,7 +1327,7 @@ async function saveProbeSettings() {
 
 .setting-unit {
   font-size: 0.78rem;
-  color: var(--text-muted, #8b8fa3);
+  color: var(--nw-text-muted);
   white-space: nowrap;
 }
 
@@ -1971,14 +1971,14 @@ async function saveProbeSettings() {
 }
 
 .probe-action.info:hover {
-  background: #dbeafe;
-  color: #2563eb;
+  background: var(--nw-accent-soft);
+  color: var(--nw-accent);
 }
 
 /* More pill for truncated targets */
 .target-more {
-  background: #f9fafb;
-  color: #6b7280;
+  background: var(--nw-surface-sunken);
+  color: var(--nw-text-muted);
   font-style: italic;
 }
 
@@ -1989,7 +1989,7 @@ async function saveProbeSettings() {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--nw-backdrop);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2004,7 +2004,7 @@ async function saveProbeSettings() {
 }
 
 .modal-dialog {
-  background: white;
+  background: var(--nw-surface);
   border-radius: 12px;
   width: 100%;
   max-width: 520px;
@@ -2035,7 +2035,7 @@ async function saveProbeSettings() {
   align-items: flex-start;
   justify-content: space-between;
   padding: 1.25rem;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--nw-border);
   gap: 1rem;
 }
 
@@ -2061,13 +2061,13 @@ async function saveProbeSettings() {
   margin: 0;
   font-size: 1.125rem;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--nw-text);
 }
 
 .modal-subtitle {
   margin: 0.25rem 0 0 0;
   font-size: 0.813rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 
 .modal-close {
@@ -2075,15 +2075,15 @@ async function saveProbeSettings() {
   border: none;
   padding: 0.5rem;
   cursor: pointer;
-  color: #9ca3af;
+  color: var(--nw-text-subtle);
   border-radius: 6px;
   transition: all 0.15s;
   flex-shrink: 0;
 }
 
 .modal-close:hover {
-  background: #f3f4f6;
-  color: #374151;
+  background: var(--nw-surface-hover);
+  color: var(--nw-text);
 }
 
 .modal-body {
@@ -2103,7 +2103,7 @@ async function saveProbeSettings() {
 .detail-label {
   font-size: 0.75rem;
   font-weight: 600;
-  color: #6b7280;
+  color: var(--nw-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin: 0 0 0.5rem 0;
@@ -2123,12 +2123,12 @@ async function saveProbeSettings() {
 
 .detail-key {
   font-size: 0.75rem;
-  color: #9ca3af;
+  color: var(--nw-text-subtle);
 }
 
 .detail-value {
   font-size: 0.875rem;
-  color: #1f2937;
+  color: var(--nw-text);
   font-weight: 500;
 }
 
@@ -2149,13 +2149,13 @@ async function saveProbeSettings() {
 }
 
 .status-badge.enabled {
-  background: #d1fae5;
-  color: #065f46;
+  background: var(--nw-status-healthy-soft);
+  color: var(--nw-status-healthy-fg);
 }
 
 .status-badge.disabled {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--nw-status-degraded-soft);
+  color: var(--nw-status-degraded-fg);
 }
 
 .status-badge i {
@@ -2195,30 +2195,30 @@ async function saveProbeSettings() {
 
 /* Target row colors */
 .target-row.target-agent {
-  background: #eff6ff;
-  color: #1e40af;
+  background: var(--nw-accent-soft);
+  color: var(--nw-accent-fg);
 }
 
 .target-row.target-agent i {
-  color: #3b82f6;
+  color: var(--nw-accent);
 }
 
 .target-row.target-group {
-  background: #f5f3ff;
-  color: #5b21b6;
+  background: var(--nw-status-blocked-soft);
+  color: var(--nw-status-blocked-fg);
 }
 
 .target-row.target-group i {
-  color: #7c3aed;
+  color: var(--nw-status-blocked);
 }
 
 .target-row.target-literal {
-  background: #f9fafb;
-  color: #374151;
+  background: var(--nw-surface-sunken);
+  color: var(--nw-text);
 }
 
 .target-row.target-literal i {
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 
 /* Modal Footer */
@@ -2227,8 +2227,8 @@ async function saveProbeSettings() {
   align-items: center;
   gap: 0.75rem;
   padding: 1rem 1.25rem;
-  border-top: 1px solid #e5e7eb;
-  background: #f9fafb;
+  border-top: 1px solid var(--nw-border);
+  background: var(--nw-surface-sunken);
 }
 
 .modal-hint {
@@ -2238,11 +2238,11 @@ async function saveProbeSettings() {
   gap: 0.375rem;
   margin: 0;
   font-size: 0.75rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 
 .modal-hint i {
-  color: #9ca3af;
+  color: var(--nw-text-subtle);
 }
 
 .modal-footer .btn {
@@ -2281,8 +2281,8 @@ async function saveProbeSettings() {
 }
 
 .selection-section {
-  background: #f9fafb;
-  border: 1px solid #e5e7eb;
+  background: var(--nw-surface-sunken);
+  border: 1px solid var(--nw-border);
   border-radius: 8px;
   padding: 1rem;
 }
@@ -2294,11 +2294,11 @@ async function saveProbeSettings() {
   margin: 0 0 0.75rem 0;
   font-size: 0.875rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--nw-text);
 }
 
 .section-label i {
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 
 .section-label .badge {
@@ -2320,8 +2320,8 @@ async function saveProbeSettings() {
   align-items: center;
   gap: 0.75rem;
   padding: 0.625rem 0.75rem;
-  background: white;
-  border: 1px solid #e5e7eb;
+  background: var(--nw-surface);
+  border: 1px solid var(--nw-border);
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.15s;
@@ -2329,22 +2329,22 @@ async function saveProbeSettings() {
 }
 
 .selection-item:hover {
-  border-color: #3b82f6;
-  background: #eff6ff;
+  border-color: var(--nw-accent);
+  background: var(--nw-surface-hover);
 }
 
 .selection-item.selected {
-  border-color: #3b82f6;
-  background: #dbeafe;
+  border-color: var(--nw-accent);
+  background: var(--nw-accent-soft);
 }
 
 .item-check {
   font-size: 1.125rem;
-  color: #9ca3af;
+  color: var(--nw-text-subtle);
 }
 
 .selection-item.selected .item-check {
-  color: #3b82f6;
+  color: var(--nw-accent);
 }
 
 .item-info {
@@ -2358,13 +2358,13 @@ async function saveProbeSettings() {
 .item-type {
   font-size: 0.875rem;
   font-weight: 500;
-  color: #111827;
+  color: var(--nw-text);
 }
 
 .item-target,
 .item-location {
   font-size: 0.75rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2373,13 +2373,13 @@ async function saveProbeSettings() {
 .item-name {
   font-size: 0.875rem;
   font-weight: 500;
-  color: #111827;
+  color: var(--nw-text);
 }
 
 .empty-selection {
   text-align: center;
   padding: 1.5rem;
-  color: #9ca3af;
+  color: var(--nw-text-subtle);
   font-size: 0.875rem;
 }
 
@@ -2391,7 +2391,7 @@ async function saveProbeSettings() {
 
 .copy-options {
   padding: 0.75rem;
-  background: #f3f4f6;
+  background: var(--nw-surface-sunken);
   border-radius: 6px;
 }
 
@@ -2400,14 +2400,14 @@ async function saveProbeSettings() {
   align-items: center;
   gap: 0.5rem;
   font-size: 0.875rem;
-  color: #374151;
+  color: var(--nw-text);
   cursor: pointer;
 }
 
 .option-item input[type="checkbox"] {
   width: 16px;
   height: 16px;
-  accent-color: #3b82f6;
+  accent-color: var(--nw-accent);
 }
 
 .option-note {
@@ -2415,11 +2415,11 @@ async function saveProbeSettings() {
   align-items: flex-start;
   gap: 0.25rem;
   padding: 0.5rem 0.75rem;
-  background: #f3f4f6;
-  border: 1px solid #e5e7eb;
+  background: var(--nw-surface-sunken);
+  border: 1px solid var(--nw-border);
   border-radius: 6px;
   font-size: 0.8125rem;
-  color: #4b5563;
+  color: var(--nw-text-muted);
   line-height: 1.4;
 }
 
@@ -2448,30 +2448,30 @@ async function saveProbeSettings() {
 }
 
 .result-stat.success {
-  background: #d1fae5;
-  color: #065f46;
+  background: var(--nw-status-healthy-soft);
+  color: var(--nw-status-healthy-fg);
 }
 
 .result-stat.success i {
-  color: #10b981;
+  color: var(--nw-status-healthy);
 }
 
 .result-stat.warning {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--nw-status-degraded-soft);
+  color: var(--nw-status-degraded-fg);
 }
 
 .result-stat.warning i {
-  color: #f59e0b;
+  color: var(--nw-status-degraded);
 }
 
 .result-stat.error {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--nw-status-critical-soft);
+  color: var(--nw-status-critical-fg);
 }
 
 .result-stat.error i {
-  color: #ef4444;
+  color: var(--nw-status-critical);
 }
 
 /* Spin animation for loading */
@@ -2485,75 +2485,22 @@ async function saveProbeSettings() {
   animation: spin-animation 1s linear infinite;
 }
 
-/* Dark Mode Overrides */
+/* Dark Mode Overrides: only what the tokens don't already cover */
 [data-theme="dark"] .modal-dialog {
-  background: #1e293b !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
-}
-
-[data-theme="dark"] .modal-header {
-  border-bottom-color: rgba(255, 255, 255, 0.1) !important;
-}
-
-[data-theme="dark"] .modal-title {
-  color: #f1f5f9 !important;
-}
-
-[data-theme="dark"] .modal-subtitle {
-  color: #94a3b8 !important;
-}
-
-[data-theme="dark"] .modal-body {
-  background: #1e293b !important;
-}
-
-[data-theme="dark"] .modal-footer {
-  background: #0f172a !important;
-  border-top-color: rgba(255, 255, 255, 0.1) !important;
-}
-
-[data-theme="dark"] .selection-section {
-  background: #0f172a !important;
-  border-color: rgba(255, 255, 255, 0.1) !important;
-}
-
-[data-theme="dark"] .section-label {
-  color: #e2e8f0 !important;
-}
-
-[data-theme="dark"] .selection-item {
-  background: #1e293b !important;
-  border-color: rgba(255, 255, 255, 0.08) !important;
-  color: #e2e8f0 !important;
-}
-
-[data-theme="dark"] .selection-item:hover {
-  background: #334155 !important;
-}
-
-[data-theme="dark"] .selection-item.selected {
-  background: rgba(59, 130, 246, 0.2) !important;
-  border-color: rgba(59, 130, 246, 0.5) !important;
-}
-
-[data-theme="dark"] .item-type {
-  color: #f1f5f9 !important;
-}
-
-[data-theme="dark"] .item-target {
-  color: #94a3b8 !important;
 }
 
 [data-theme="dark"] .item-info-secondary {
-  color: #64748b !important;
+  color: var(--nw-text-subtle) !important;
 }
 
-[data-theme="dark"] .option-row {
-  color: #e2e8f0 !important;
+[data-theme="dark"] .option-row,
+[data-theme="dark"] .option-row label {
+  color: var(--nw-text) !important;
 }
 
 [data-theme="dark"] .option-description {
-  color: #94a3b8 !important;
+  color: var(--nw-text-muted) !important;
 }
 
 [data-theme="dark"] .probe-card {
@@ -2572,20 +2519,20 @@ async function saveProbeSettings() {
 }
 
 [data-theme="dark"] .probe-type {
-  color: #f1f5f9 !important;
+  color: var(--nw-text) !important;
 }
 
 [data-theme="dark"] .probe-description {
-  color: #94a3b8 !important;
+  color: var(--nw-text-muted) !important;
 }
 
 [data-theme="dark"] .section-title {
-  color: #e2e8f0 !important;
+  color: var(--nw-text) !important;
 }
 
 [data-theme="dark"] .target-pill {
   background: rgba(255, 255, 255, 0.08) !important;
-  color: #e2e8f0 !important;
+  color: var(--nw-text) !important;
 }
 
 [data-theme="dark"] .filters-section {
@@ -2594,7 +2541,7 @@ async function saveProbeSettings() {
 
 [data-theme="dark"] .stat-chip {
   background: rgba(255, 255, 255, 0.05) !important;
-  color: #e2e8f0 !important;
+  color: var(--nw-text) !important;
 }
 
 /* Dark Mode - Selection List Items */
@@ -2602,12 +2549,13 @@ async function saveProbeSettings() {
   background: transparent !important;
 }
 
+/* Brighter than --nw-text-subtle so the unchecked box stays visible on dark */
 [data-theme="dark"] .item-check i {
-  color: #94a3b8 !important;
+  color: var(--nw-text-muted) !important;
 }
 
 [data-theme="dark"] .selection-item.selected .item-check i {
-  color: #3b82f6 !important;
+  color: var(--nw-accent) !important;
 }
 
 /* Dark Mode - Probe Details Modal */
@@ -2615,70 +2563,44 @@ async function saveProbeSettings() {
   background: transparent !important;
 }
 
-[data-theme="dark"] .detail-label {
-  color: #94a3b8 !important;
-}
-
 [data-theme="dark"] .detail-grid {
   background: rgba(255, 255, 255, 0.03) !important;
   border-color: rgba(255, 255, 255, 0.08) !important;
 }
 
-[data-theme="dark"] .detail-key {
-  color: #94a3b8 !important;
-}
-
-[data-theme="dark"] .detail-value {
-  color: #f1f5f9 !important;
+/* Brighter than --nw-text-subtle for contrast on the dark surface */
+[data-theme="dark"] .detail-key,
+[data-theme="dark"] .target-label-modal {
+  color: var(--nw-text-muted) !important;
 }
 
 [data-theme="dark"] .detail-value.mono {
-  color: #93c5fd !important;
+  color: var(--nw-accent-fg) !important;
 }
 
 [data-theme="dark"] .targets-list {
   background: transparent !important;
 }
 
+/* Target rows are neutral in dark mode (tinted per type in light) */
 [data-theme="dark"] .target-row {
   background: rgba(255, 255, 255, 0.03) !important;
   border-color: rgba(255, 255, 255, 0.08) !important;
-  color: #e2e8f0 !important;
-}
-
-[data-theme="dark"] .target-label-modal {
-  color: #94a3b8 !important;
+  color: var(--nw-text) !important;
 }
 
 [data-theme="dark"] .target-value-modal {
-  color: #f1f5f9 !important;
+  color: var(--nw-text) !important;
 }
 
-[data-theme="dark"] .status-badge.enabled {
-  background: rgba(16, 185, 129, 0.15) !important;
-  color: #34d399 !important;
-}
-
+/* Disabled reads red in dark mode (amber in light); preserved as-is */
 [data-theme="dark"] .status-badge.disabled {
-  background: rgba(239, 68, 68, 0.15) !important;
-  color: #f87171 !important;
-}
-
-[data-theme="dark"] .modal-hint {
-  color: #94a3b8 !important;
-}
-
-[data-theme="dark"] .option-row label {
-  color: #e2e8f0 !important;
-}
-
-/* Dark Mode - Agent Names in Destination List */
-[data-theme="dark"] .item-name {
-  color: #f1f5f9 !important;
+  background: var(--nw-status-critical-soft) !important;
+  color: var(--nw-status-critical) !important;
 }
 
 [data-theme="dark"] .item-secondary {
-  color: #94a3b8 !important;
+  color: var(--nw-text-muted) !important;
 }
 
 /* Dark Mode - Copy Options (Bidirectional/Skip) */
@@ -2686,47 +2608,32 @@ async function saveProbeSettings() {
   background: rgba(255, 255, 255, 0.05) !important;
 }
 
-[data-theme="dark"] .option-item {
-  color: #e2e8f0 !important;
-}
-
 [data-theme="dark"] .option-note {
   background: rgba(255, 255, 255, 0.05) !important;
-  border-color: #374151 !important;
-  color: #cbd5e1 !important;
-}
-
-[data-theme="dark"] .empty-selection {
-  color: #64748b !important;
 }
 
 /* Dark Mode - Modal Footer Buttons */
-[data-theme="dark"] .modal-close:hover {
-  background: #334155 !important;
-  color: #f1f5f9 !important;
-}
-
 [data-theme="dark"] .modal-footer .btn-secondary,
 [data-theme="dark"] .modal-footer .btn {
-  background: #334155 !important;
-  border-color: #475569 !important;
-  color: #e2e8f0 !important;
+  background: var(--nw-surface-active) !important;
+  border-color: var(--nw-border-strong) !important;
+  color: var(--nw-text) !important;
 }
 
 /* Must come AFTER the generic .btn rule to override it for delete button */
 [data-theme="dark"] .modal-footer .btn-outline-danger,
 [data-theme="dark"] .modal-footer .btn.btn-outline-danger,
 [data-theme="dark"] .btn-outline-danger {
-  color: #f87171 !important;
-  border-color: #f87171 !important;
+  color: var(--nw-status-critical) !important;
+  border-color: var(--nw-status-critical) !important;
   background: transparent !important;
 }
 
 [data-theme="dark"] .modal-footer .btn-outline-danger:hover,
 [data-theme="dark"] .btn-outline-danger:hover {
-  background: rgba(248, 113, 113, 0.15) !important;
-  color: #fca5a5 !important;
-  border-color: #fca5a5 !important;
+  background: var(--nw-status-critical-soft) !important;
+  color: var(--nw-status-critical-fg) !important;
+  border-color: var(--nw-status-critical-fg) !important;
 }
 
 /* --- Reverse probes (configured elsewhere, targeting this agent) --- */

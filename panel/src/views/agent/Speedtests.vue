@@ -703,8 +703,8 @@ onUnmounted(() => {
 <style scoped>
 /* Pending Queue Section */
 .pending-queue-section {
-  background: white;
-  border: 1px solid #e5e7eb;
+  background: var(--nw-surface);
+  border: 1px solid var(--nw-border);
   border-radius: 8px;
   margin-bottom: 1.5rem;
   overflow: hidden;
@@ -715,15 +715,15 @@ onUnmounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 1rem 1.25rem;
-  background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
-  border-bottom: 1px solid #fbbf24;
+  background: linear-gradient(135deg, var(--nw-status-degraded-soft) 0%, color-mix(in srgb, var(--nw-status-degraded) 32%, transparent) 100%);
+  border-bottom: 1px solid var(--nw-status-degraded);
 }
 
 .pending-queue-header h6 {
   margin: 0;
   font-size: 0.95rem;
   font-weight: 600;
-  color: #92400e;
+  color: var(--nw-status-degraded-fg);
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -739,7 +739,7 @@ onUnmounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 1rem 1.25rem;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--nw-border);
   transition: background 0.15s;
 }
 
@@ -748,7 +748,7 @@ onUnmounted(() => {
 }
 
 .pending-queue-item:hover {
-  background: #fffbeb;
+  background: color-mix(in srgb, var(--nw-status-degraded) 7%, transparent);
 }
 
 .pending-item-info {
@@ -758,7 +758,7 @@ onUnmounted(() => {
 
 .pending-item-server {
   font-weight: 600;
-  color: #1f2937;
+  color: var(--nw-text);
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -769,7 +769,7 @@ onUnmounted(() => {
   display: flex;
   gap: 1.5rem;
   font-size: 0.875rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 
 .pending-item-time,
@@ -780,7 +780,7 @@ onUnmounted(() => {
 }
 
 .pending-item-expires {
-  color: #d97706;
+  color: var(--nw-status-degraded-fg);
   font-weight: 500;
 }
 
@@ -795,26 +795,26 @@ onUnmounted(() => {
 
 /* Pending Test Card */
 .pending-test-card {
-  background: linear-gradient(135deg, #fef3c7 0%, #fed7aa 100%);
-  border: 1px solid #fbbf24;
+  background: linear-gradient(135deg, var(--nw-status-degraded-soft) 0%, color-mix(in srgb, var(--nw-series-7) 28%, transparent) 100%), var(--nw-surface);
+  border: 1px solid var(--nw-status-degraded);
   border-radius: 8px;
   padding: 1.25rem;
   margin-bottom: 1.5rem;
   display: flex;
   align-items: center;
   gap: 1rem;
-  box-shadow: 0 2px 4px rgba(251, 191, 36, 0.1);
+  box-shadow: 0 2px 4px color-mix(in srgb, var(--nw-status-degraded) 10%, transparent);
 }
 
 .pending-icon {
   width: 3rem;
   height: 3rem;
-  background: white;
+  background: var(--nw-surface);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #f59e0b;
+  color: var(--nw-status-degraded);
   font-size: 1.5rem;
   flex-shrink: 0;
   animation: pulse 2s infinite;
@@ -822,13 +822,13 @@ onUnmounted(() => {
 
 @keyframes pulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.4);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--nw-status-degraded) 40%, transparent);
   }
   70% {
-    box-shadow: 0 0 0 10px rgba(245, 158, 11, 0);
+    box-shadow: 0 0 0 10px transparent;
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+    box-shadow: 0 0 0 0 transparent;
   }
 }
 
@@ -840,17 +840,17 @@ onUnmounted(() => {
   margin: 0 0 0.25rem 0;
   font-size: 1rem;
   font-weight: 600;
-  color: #92400e;
+  color: var(--nw-status-degraded-fg);
 }
 
 .pending-description {
   margin: 0 0 0.5rem 0;
   font-size: 0.875rem;
-  color: #78350f;
+  color: var(--nw-status-degraded-fg);
 }
 
 .pending-description strong {
-  color: #92400e;
+  color: var(--nw-status-degraded-fg);
   font-family: monospace;
 }
 
@@ -859,7 +859,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 0.5rem;
   font-size: 0.875rem;
-  color: #92400e;
+  color: var(--nw-status-degraded-fg);
   font-weight: 500;
 }
 
@@ -876,8 +876,8 @@ onUnmounted(() => {
 }
 
 .stat-card {
-  background: white;
-  border: 1px solid #e5e7eb;
+  background: var(--nw-surface);
+  border: 1px solid var(--nw-border);
   border-radius: 8px;
   padding: 1.25rem;
   display: flex;
@@ -902,23 +902,23 @@ onUnmounted(() => {
 }
 
 .stat-icon.download {
-  background: #dbeafe;
-  color: #3b82f6;
+  background: var(--nw-accent-soft);
+  color: var(--nw-accent);
 }
 
 .stat-icon.upload {
-  background: #d1fae5;
-  color: #10b981;
+  background: var(--nw-status-healthy-soft);
+  color: var(--nw-status-healthy);
 }
 
 .stat-icon.latency {
-  background: #fef3c7;
-  color: #f59e0b;
+  background: var(--nw-status-degraded-soft);
+  color: var(--nw-status-degraded);
 }
 
 .stat-icon.tests {
-  background: #ede9fe;
-  color: #8b5cf6;
+  background: var(--nw-status-blocked-soft);
+  color: var(--nw-status-blocked);
 }
 
 .stat-content {
@@ -927,27 +927,27 @@ onUnmounted(() => {
 
 .stat-label {
   font-size: 0.875rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
   margin-bottom: 0.25rem;
 }
 
 .stat-value {
   font-size: 1.75rem;
   font-weight: 700;
-  color: #1f2937;
+  color: var(--nw-text);
   line-height: 1;
 }
 
 .stat-unit {
   font-size: 1rem;
   font-weight: 500;
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 
 /* Content Card */
 .content-card {
-  background: white;
-  border: 1px solid #e5e7eb;
+  background: var(--nw-surface);
+  border: 1px solid var(--nw-border);
   border-radius: 8px;
   padding: 2rem;
 }
@@ -960,7 +960,7 @@ onUnmounted(() => {
 
 .loading-text {
   margin-top: 1rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 
 /* Empty State */
@@ -969,26 +969,26 @@ onUnmounted(() => {
   padding: 3rem 0;
 }
 
-.empty-state i {
+.empty-state > i {
   font-size: 3rem;
-  color: #e5e7eb;
+  color: var(--nw-text-subtle);
   margin-bottom: 1rem;
 }
 
 .empty-state h5 {
-  color: #1f2937;
+  color: var(--nw-text);
   margin-bottom: 0.5rem;
 }
 
 .empty-state p {
-  color: #6b7280;
+  color: var(--nw-text-muted);
   margin-bottom: 1.5rem;
 }
 
 /* Results Section */
 .speedtest-results {
-  background: white;
-  border: 1px solid #e5e7eb;
+  background: var(--nw-surface);
+  border: 1px solid var(--nw-border);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -998,20 +998,20 @@ onUnmounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 1.25rem;
-  border-bottom: 1px solid #e5e7eb;
-  background: #f9fafb;
+  border-bottom: 1px solid var(--nw-border);
+  background: var(--nw-surface-sunken);
 }
 
 .results-title {
   margin: 0;
   font-size: 1.125rem;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--nw-text);
 }
 
 .results-count {
   font-size: 0.875rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 
 /* Test List */
@@ -1021,7 +1021,7 @@ onUnmounted(() => {
 }
 
 .test-item {
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--nw-border);
   transition: all 0.2s;
 }
 
@@ -1030,7 +1030,7 @@ onUnmounted(() => {
 }
 
 .test-item:hover {
-  background: #f9fafb;
+  background: var(--nw-surface-hover);
 }
 
 .test-header {
@@ -1049,7 +1049,7 @@ onUnmounted(() => {
 
 .test-time {
   font-size: 0.875rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
   margin-bottom: 0.25rem;
   display: flex;
   align-items: center;
@@ -1058,7 +1058,7 @@ onUnmounted(() => {
 
 .test-server {
   font-weight: 600;
-  color: #1f2937;
+  color: var(--nw-text);
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1067,14 +1067,14 @@ onUnmounted(() => {
 
 .server-location {
   font-weight: 400;
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 
 .server-distance {
   font-size: 0.875rem;
-  color: #9ca3af;
+  color: var(--nw-text-subtle);
   padding: 0.125rem 0.5rem;
-  background: #f3f4f6;
+  background: var(--nw-surface-sunken);
   border-radius: 4px;
 }
 
@@ -1101,48 +1101,48 @@ onUnmounted(() => {
 
 /* Speed Classes */
 .speed-excellent {
-  background: #d1fae5;
-  color: #065f46;
+  background: var(--nw-status-healthy-soft);
+  color: var(--nw-status-healthy-fg);
 }
 
 .speed-good {
-  background: #dbeafe;
-  color: #1e40af;
+  background: var(--nw-accent-soft);
+  color: var(--nw-accent-fg);
 }
 
 .speed-fair {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--nw-status-degraded-soft);
+  color: var(--nw-status-degraded-fg);
 }
 
 .speed-poor {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--nw-status-critical-soft);
+  color: var(--nw-status-critical-fg);
 }
 
 /* Latency Classes */
 .latency-excellent {
-  background: #d1fae5;
-  color: #065f46;
+  background: var(--nw-status-healthy-soft);
+  color: var(--nw-status-healthy-fg);
 }
 
 .latency-good {
-  background: #dbeafe;
-  color: #1e40af;
+  background: var(--nw-accent-soft);
+  color: var(--nw-accent-fg);
 }
 
 .latency-fair {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--nw-status-degraded-soft);
+  color: var(--nw-status-degraded-fg);
 }
 
 .latency-poor {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--nw-status-critical-soft);
+  color: var(--nw-status-critical-fg);
 }
 
 .test-toggle {
-  color: #9ca3af;
+  color: var(--nw-text-subtle);
   transition: transform 0.2s;
 }
 
@@ -1153,8 +1153,8 @@ onUnmounted(() => {
 /* Test Details */
 .test-details {
   padding: 0 1.25rem 1.25rem;
-  background: #f9fafb;
-  border-top: 1px solid #e5e7eb;
+  background: var(--nw-surface-sunken);
+  border-top: 1px solid var(--nw-border);
 }
 
 .details-grid {
@@ -1167,7 +1167,7 @@ onUnmounted(() => {
 .detail-section h6 {
   font-size: 0.875rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--nw-text);
   margin-bottom: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -1177,7 +1177,7 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   padding: 0.5rem 0;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--nw-border);
 }
 
 .detail-row:last-child {
@@ -1186,12 +1186,12 @@ onUnmounted(() => {
 
 .detail-label {
   font-size: 0.875rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 
 .detail-value {
   font-size: 0.875rem;
-  color: #1f2937;
+  color: var(--nw-text);
   font-weight: 500;
   font-family: monospace;
 }
@@ -1249,235 +1249,5 @@ onUnmounted(() => {
     display: block;
     width: 100%;
   }
-}
-</style>
-
-<!-- Dark Mode Styles (unscoped to access ancestor data-bs-theme attribute) -->
-<style>
-html[data-bs-theme="dark"] .pending-queue-section {
-  background: #1e293b;
-  border-color: #334155;
-}
-
-html[data-bs-theme="dark"] .pending-queue-header {
-  background: linear-gradient(135deg, #78350f 0%, #92400e 100%);
-  border-bottom-color: #b45309;
-}
-
-html[data-bs-theme="dark"] .pending-queue-header h6 {
-  color: #fef3c7;
-}
-
-html[data-bs-theme="dark"] .pending-queue-item {
-  border-bottom-color: #334155;
-}
-
-html[data-bs-theme="dark"] .pending-queue-item:hover {
-  background: #334155;
-}
-
-html[data-bs-theme="dark"] .pending-item-server {
-  color: #f1f5f9;
-}
-
-html[data-bs-theme="dark"] .pending-item-meta {
-  color: #94a3b8;
-}
-
-html[data-bs-theme="dark"] .pending-item-expires {
-  color: #fbbf24;
-}
-
-html[data-bs-theme="dark"] .pending-test-card {
-  background: linear-gradient(135deg, #78350f 0%, #92400e 100%);
-  border-color: #b45309;
-}
-
-html[data-bs-theme="dark"] .pending-icon {
-  background: #1e293b;
-  color: #fbbf24;
-}
-
-html[data-bs-theme="dark"] .pending-title {
-  color: #fef3c7;
-}
-
-html[data-bs-theme="dark"] .pending-description {
-  color: #fde68a;
-}
-
-html[data-bs-theme="dark"] .pending-description strong {
-  color: #fef3c7;
-}
-
-html[data-bs-theme="dark"] .pending-time {
-  color: #fef3c7;
-}
-
-html[data-bs-theme="dark"] .stat-card {
-  background: #1e293b;
-  border-color: #334155;
-}
-
-html[data-bs-theme="dark"] .stat-card:hover {
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);
-}
-
-html[data-bs-theme="dark"] .stat-icon.download {
-  background: rgba(59, 130, 246, 0.2);
-}
-
-html[data-bs-theme="dark"] .stat-icon.upload {
-  background: rgba(16, 185, 129, 0.2);
-}
-
-html[data-bs-theme="dark"] .stat-icon.latency {
-  background: rgba(245, 158, 11, 0.2);
-}
-
-html[data-bs-theme="dark"] .stat-icon.tests {
-  background: rgba(139, 92, 246, 0.2);
-}
-
-html[data-bs-theme="dark"] .stat-label {
-  color: #94a3b8;
-}
-
-html[data-bs-theme="dark"] .stat-value {
-  color: #f1f5f9;
-}
-
-html[data-bs-theme="dark"] .stat-unit {
-  color: #94a3b8;
-}
-
-html[data-bs-theme="dark"] .content-card {
-  background: #1e293b;
-  border-color: #334155;
-}
-
-html[data-bs-theme="dark"] .loading-text {
-  color: #94a3b8;
-}
-
-html[data-bs-theme="dark"] .empty-state i {
-  color: #475569;
-}
-
-html[data-bs-theme="dark"] .empty-state h5 {
-  color: #f1f5f9;
-}
-
-html[data-bs-theme="dark"] .empty-state p {
-  color: #94a3b8;
-}
-
-html[data-bs-theme="dark"] .speedtest-results {
-  background: #1e293b;
-  border-color: #334155;
-}
-
-html[data-bs-theme="dark"] .results-header {
-  background: #0f172a;
-  border-bottom-color: #334155;
-}
-
-html[data-bs-theme="dark"] .results-title {
-  color: #f1f5f9;
-}
-
-html[data-bs-theme="dark"] .results-count {
-  color: #94a3b8;
-}
-
-html[data-bs-theme="dark"] .test-item {
-  border-bottom-color: #334155;
-}
-
-html[data-bs-theme="dark"] .test-item:hover {
-  background: #334155;
-}
-
-html[data-bs-theme="dark"] .test-time {
-  color: #94a3b8;
-}
-
-html[data-bs-theme="dark"] .test-server {
-  color: #f1f5f9;
-}
-
-html[data-bs-theme="dark"] .server-location {
-  color: #94a3b8;
-}
-
-html[data-bs-theme="dark"] .server-distance {
-  color: #94a3b8;
-  background: #334155;
-}
-
-html[data-bs-theme="dark"] .test-toggle {
-  color: #64748b;
-}
-
-html[data-bs-theme="dark"] .test-details {
-  background: #0f172a;
-  border-top-color: #334155;
-}
-
-html[data-bs-theme="dark"] .detail-section h6 {
-  color: #94a3b8;
-}
-
-html[data-bs-theme="dark"] .detail-row {
-  border-bottom-color: #334155;
-}
-
-html[data-bs-theme="dark"] .detail-label {
-  color: #94a3b8;
-}
-
-html[data-bs-theme="dark"] .detail-value {
-  color: #f1f5f9;
-}
-
-/* Dark mode for speed/latency metric pills */
-html[data-bs-theme="dark"] .speed-excellent {
-  background: rgba(16, 185, 129, 0.2);
-  color: #34d399;
-}
-
-html[data-bs-theme="dark"] .speed-good {
-  background: rgba(59, 130, 246, 0.2);
-  color: #60a5fa;
-}
-
-html[data-bs-theme="dark"] .speed-fair {
-  background: rgba(245, 158, 11, 0.2);
-  color: #fbbf24;
-}
-
-html[data-bs-theme="dark"] .speed-poor {
-  background: rgba(239, 68, 68, 0.2);
-  color: #f87171;
-}
-
-html[data-bs-theme="dark"] .latency-excellent {
-  background: rgba(16, 185, 129, 0.2);
-  color: #34d399;
-}
-
-html[data-bs-theme="dark"] .latency-good {
-  background: rgba(59, 130, 246, 0.2);
-  color: #60a5fa;
-}
-
-html[data-bs-theme="dark"] .latency-fair {
-  background: rgba(245, 158, 11, 0.2);
-  color: #fbbf24;
-}
-
-html[data-bs-theme="dark"] .latency-poor {
-  background: rgba(239, 68, 68, 0.2);
-  color: #f87171;
 }
 </style>

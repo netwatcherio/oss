@@ -125,9 +125,9 @@ function getAgentStatus(agent: any): 'online' | 'stale' | 'offline' {
 // Get status color
 function getStatusColor(status: string): string {
     switch (status) {
-        case 'online': return '#22c55e';
-        case 'stale': return '#f59e0b';
-        default: return '#ef4444';
+        case 'online': return 'var(--nw-status-healthy)';
+        case 'stale': return 'var(--nw-status-degraded)';
+        default: return 'var(--nw-status-critical)';
     }
 }
 
@@ -626,7 +626,7 @@ onUnmounted(() => {
 }
 
 .brand .badge {
-    background: linear-gradient(135deg, #3b82f6, #10b981);
+    background: linear-gradient(135deg, #3b82f6, #10b981); /* brand gradient */
     color: white;
     padding: 0.25rem 0.625rem;
     border-radius: 4px;
@@ -665,11 +665,11 @@ onUnmounted(() => {
 .error-state i, .expired-state i {
     font-size: 4rem;
     margin-bottom: 1.5rem;
-    color: #ef4444;
+    color: var(--nw-status-critical);
 }
 
 .expired-state i {
-    color: #f59e0b;
+    color: var(--nw-status-degraded);
 }
 
 .error-state h2, .expired-state h2 {
@@ -730,8 +730,8 @@ onUnmounted(() => {
 }
 
 .password-error {
-    background: rgba(239, 68, 68, 0.15);
-    color: #ef4444;
+    background: var(--nw-status-critical-soft);
+    color: var(--nw-status-critical);
     padding: 0.75rem;
     border-radius: 8px;
     font-size: 0.875rem;
@@ -752,7 +752,7 @@ onUnmounted(() => {
 .password-input:focus {
     outline: none;
     border-color: var(--bs-primary);
-    box-shadow: 0 0 0 3px rgba(var(--bs-primary-rgb), 0.25);
+    box-shadow: var(--nw-focus-ring);
 }
 
 .password-btn {
@@ -782,9 +782,9 @@ onUnmounted(() => {
 
 /* Agent Content */
 .expiry-notice {
-    background: rgba(245, 158, 11, 0.15);
-    border: 1px solid rgba(245, 158, 11, 0.3);
-    color: #f59e0b;
+    background: var(--nw-status-degraded-soft);
+    border: 1px solid color-mix(in srgb, var(--nw-status-degraded) 30%, transparent);
+    color: var(--nw-status-degraded);
     padding: 0.75rem 1rem;
     border-radius: 8px;
     margin-bottom: 1rem;
@@ -795,9 +795,9 @@ onUnmounted(() => {
 }
 
 .speedtest-notice {
-    background: rgba(34, 197, 94, 0.15);
-    border: 1px solid rgba(34, 197, 94, 0.3);
-    color: #22c55e;
+    background: var(--nw-status-healthy-soft);
+    border: 1px solid color-mix(in srgb, var(--nw-status-healthy) 30%, transparent);
+    color: var(--nw-status-healthy);
     padding: 0.75rem 1rem;
     border-radius: 8px;
     margin-bottom: 1.5rem;
@@ -1057,14 +1057,14 @@ onUnmounted(() => {
 }
 
 .probe-type-badge.inactive {
-    background: rgba(239, 68, 68, 0.2);
-    color: #ef4444;
+    background: var(--nw-status-critical-soft);
+    color: var(--nw-status-critical);
 }
 
-.probe-type-badge.ping { background: rgba(34, 197, 94, 0.2); color: #16a34a; }
-.probe-type-badge.mtr { background: rgba(59, 130, 246, 0.2); color: #2563eb; }
-.probe-type-badge.trafficsim { background: rgba(168, 85, 247, 0.2); color: #9333ea; }
-.probe-type-badge.agent { background: rgba(236, 72, 153, 0.2); color: #db2777; }
+.probe-type-badge.ping { background: var(--nw-status-healthy-soft); color: var(--nw-status-healthy-fg); }
+.probe-type-badge.mtr { background: var(--nw-accent-soft); color: var(--nw-accent-fg); }
+.probe-type-badge.trafficsim { background: var(--nw-status-blocked-soft); color: var(--nw-status-blocked-fg); }
+.probe-type-badge.agent { background: rgba(236, 72, 153, 0.2); color: #db2777; } /* pink: no token */
 
 .probe-stats {
     display: flex;
@@ -1235,17 +1235,17 @@ onUnmounted(() => {
 }
 
 /* Dark mode support via data-theme attribute */
-:global([data-theme="dark"]) .password-card,
-:global([data-theme="dark"]) .info-card,
-:global([data-theme="dark"]) .probe-card {
+[data-theme="dark"] .password-card,
+[data-theme="dark"] .info-card,
+[data-theme="dark"] .probe-card {
     background: var(--bs-dark);
 }
 
-:global([data-theme="dark"]) .shared-header {
+[data-theme="dark"] .shared-header {
     background: rgba(0, 0, 0, 0.2);
 }
 
-:global([data-theme="dark"]) .dns-card {
+[data-theme="dark"] .dns-card {
     background: var(--bs-dark);
 }
 </style>

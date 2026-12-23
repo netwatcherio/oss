@@ -917,59 +917,59 @@ watch(() => props.probeId, fetchAnalysis)
 /* ===== LIGHT theme overrides - now using Bootstrap variables ===== */
 /* No longer needed as all styles use Bootstrap CSS variables */
 [data-theme="light"] .path-stat {
-  background: #f9fafb;
-  border-color: #e5e7eb;
+  background: var(--nw-surface-sunken);
+  border-color: var(--nw-border);
 }
 [data-theme="light"] .stat-value {
-  color: #1f2937;
+  color: var(--nw-text);
 }
 [data-theme="light"] .stat-label {
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 [data-theme="light"] .signal-card {
-  background: #f9fafb;
-  border-color: #e5e7eb;
+  background: var(--nw-surface-sunken);
+  border-color: var(--nw-border);
 }
 [data-theme="light"] .signal-title {
-  color: #1f2937;
+  color: var(--nw-text);
 }
 [data-theme="light"] .signal-evidence {
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 [data-theme="light"] .signal-meta {
-  color: #9ca3af;
+  color: var(--nw-text-subtle);
 }
 [data-theme="light"] .signal-type {
-  background: #e5e7eb;
+  background: var(--nw-surface-active);
 }
 [data-theme="light"] .finding-card {
-  background: #f9fafb;
-  border-color: #e5e7eb;
+  background: var(--nw-surface-sunken);
+  border-color: var(--nw-border);
 }
 [data-theme="light"] .finding-title {
-  color: #1f2937;
+  color: var(--nw-text);
 }
 [data-theme="light"] .finding-category {
-  background: #e5e7eb;
-  color: #6b7280;
+  background: var(--nw-surface-active);
+  color: var(--nw-text-muted);
 }
 [data-theme="light"] .finding-summary {
-  color: #4b5563;
+  color: var(--nw-text-muted);
 }
 [data-theme="light"] .finding-evidence {
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 [data-theme="light"] .finding-steps ol {
-  color: #4b5563;
+  color: var(--nw-text-muted);
 }
 [data-theme="light"] .tab-btn {
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 [data-theme="light"] .tab-btn:hover {
-  color: #1f2937;
+  color: var(--nw-text);
 }
 [data-theme="light"] .analysis-tabs {
-  border-bottom-color: #e5e7eb;
+  border-bottom-color: var(--nw-border);
 }
 
 /* Hop List (vertical table — no side scroll) */
@@ -1071,9 +1071,9 @@ watch(() => props.probeId, fetchAnalysis)
   text-align: right;
   justify-content: flex-end;
 }
-.hop-cell-metric.healthy { color: #10b981; }
-.hop-cell-metric.degraded { color: #f59e0b; }
-.hop-cell-metric.poor { color: #ef4444; }
+.hop-cell-metric.healthy { color: var(--nw-status-healthy); }
+.hop-cell-metric.degraded { color: var(--nw-status-degraded); }
+.hop-cell-metric.poor { color: var(--nw-status-critical); }
 .hop-badge-icmp {
   font-size: 8px;
   font-weight: 600;

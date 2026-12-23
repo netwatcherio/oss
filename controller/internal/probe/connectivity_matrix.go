@@ -145,7 +145,7 @@ func GetWorkspaceConnectivityMatrix(ctx context.Context, ch *sql.DB, pg *gorm.DB
 		sourceAgents[i] = AgentSummary{
 			ID:       a.ID,
 			Name:     a.Name,
-			IsOnline: time.Since(a.UpdatedAt) < time.Minute,
+			IsOnline: time.Since(a.LastSeenAt) < time.Minute,
 			Geo:      agentGeoFromNetInfo(netInfo[a.ID]),
 		}
 	}

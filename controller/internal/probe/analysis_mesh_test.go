@@ -8,9 +8,9 @@ import (
 func meshTestAgents() []agentInfo {
 	now := time.Now().UTC()
 	return []agentInfo{
-		{ID: 1, Name: "HQ", UpdatedAt: now},
-		{ID: 2, Name: "Branch", UpdatedAt: now},
-		{ID: 3, Name: "Fax Server", UpdatedAt: now},
+		{ID: 1, Name: "HQ", UpdatedAt: now, LastSeenAt: now},
+		{ID: 2, Name: "Branch", UpdatedAt: now, LastSeenAt: now},
+		{ID: 3, Name: "Fax Server", UpdatedAt: now, LastSeenAt: now},
 	}
 }
 

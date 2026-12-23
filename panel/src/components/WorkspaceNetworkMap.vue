@@ -137,8 +137,8 @@
       </div>
       <div class="map-legend" aria-label="Map legend">
         <span class="legend-group">
-          <span class="legend-item"><span class="lg-dot" style="background:#3b82f6"></span>Agent</span>
-          <span class="legend-item"><span class="lg-dot" style="background:#9ca3af"></span>Agent offline</span>
+          <span class="legend-item"><span class="lg-dot" style="background:var(--nw-accent-solid)"></span>Agent</span>
+          <span class="legend-item"><span class="lg-dot" style="background:var(--nw-status-unknown)"></span>Agent offline</span>
           <span class="legend-item"><span class="lg-square" style="background:var(--bs-secondary-color)"></span>Destination</span>
           <span class="legend-item"><span class="lg-dot small"></span>Hop</span>
           <span class="legend-item"><span class="lg-dot small shared"></span>Shared hop</span>
@@ -388,6 +388,8 @@ import type { NetworkMapNode, NetworkMapEdge, NetworkMapData, DestinationSummary
 import { useWebSocket } from '@/composables/useWebSocket';
 import request from '@/services/request';
 import { statusColor as themeStatusColor, type LinkStatus } from '@/utils/status';
+import { cssVar } from '@/utils/tokens';
+import { themeService } from '@/services/themeService';
 
 const props = defineProps<{
   workspaceId: number;
@@ -422,7 +424,12 @@ const showSuggestions = ref(true);
 const searchInputRef = ref<HTMLInputElement | null>(null);
 const issuesOnly = ref(false);
 
-const legendItems = computed(() => legendFor(colorMode.value));
+// Bumped on theme change so token-derived legend colours are re-read
+const themeTick = ref(0);
+const legendItems = computed(() => {
+  void themeTick.value;
+  return legendFor(colorMode.value);
+});
 
 const issueNodeCount = computed(() =>
   (mapData.value?.nodes ?? []).filter(n => n.status === 'degraded' || n.status === 'critical').length
@@ -648,6 +655,8 @@ const handleResize = () => {
   }, 200);
 };
 
+let themeUnsubscribe: (() => void) | null = null;
+
 onMounted(async () => {
   // Draw any initial data straight away instead of waiting on the fetch
   if (mapData.value) renderMap();
@@ -664,6 +673,14 @@ onMounted(async () => {
     isFullscreen.value = !!document.fullscreenElement;
   });
   
+  // Re-read token colours when the theme flips (labels use CSS vars and need nothing)
+  themeUnsubscribe = themeService.onThemeChange(() => {
+    requestAnimationFrame(() => {
+      themeTick.value++;
+      visualization?.restyle();
+    });
+  });
+
   // Subscribe to workspace updates
   if (props.workspaceId) {
     subscribe(props.workspaceId, 0, (data: any) => {
@@ -712,6 +729,7 @@ const handleKeydown = (e: KeyboardEvent) => {
 };
 
 onUnmounted(() => {
+  themeUnsubscribe?.();
   window.removeEventListener('resize', handleResize);
   window.removeEventListener('keydown', handleKeydown);
   if (resizeTimeout) clearTimeout(resizeTimeout);
@@ -881,10 +899,11 @@ defineExpose({
 const GRADE_COLORS = ['#22c55e', '#84cc16', '#eab308', '#f97316', '#ef4444'];
 const LATENCY_STEPS = [30, 80, 150, 250];
 const LOSS_STEPS = [0.5, 2, 5, 10];
-const UNKNOWN_COLOR = '#94a3b8';
 const STATUS_FALLBACK: Record<string, string> = {
-  healthy: '#22c55e', degraded: '#f59e0b', critical: '#ef4444', unknown: UNKNOWN_COLOR,
+  healthy: '#22c55e', degraded: '#f59e0b', critical: '#ef4444', unknown: '#94a3b8',
 };
+/** Token colours used by the D3 renderer; read at render time so they follow the theme. */
+const unknownColor = () => cssVar('--nw-status-unknown', '#94a3b8');
 
 function gradeIndex(value: number | undefined, steps: number[]): number {
   const v = value || 0;
@@ -1176,23 +1195,20 @@ class WorkspaceNetworkVisualization {
         node.append('circle')
           .attr('class', 'shape')
           .attr('r', 10)
-          .attr('stroke', d.is_online ? '#1e40af' : '#374151')
           .attr('stroke-width', 2);
         node.append('text')
-          .attr('class', 'agent-label')
+          .attr('class', 'agent-label map-label')
           .attr('dy', 24)
           .attr('text-anchor', 'middle')
-          .attr('fill', 'var(--bs-body-color)')
           .style('font-size', '10px')
           .style('font-weight', '600')
           .style('pointer-events', 'none')
           .text(d.label || 'Agent');
         if (d.ip) {
           node.append('text')
-            .attr('class', 'agent-ip')
+            .attr('class', 'agent-ip map-label map-label-muted')
             .attr('dy', 36)
             .attr('text-anchor', 'middle')
-            .attr('fill', 'var(--bs-secondary-color)')
             .style('font-size', '8px')
             .style('pointer-events', 'none')
             .text(d.ip.length > 15 ? d.ip.slice(0, 15) + '…' : d.ip);
@@ -1207,19 +1223,19 @@ class WorkspaceNetworkVisualization {
           .attr('rx', 2)
           .attr('stroke-width', 2);
         node.append('text')
+          .attr('class', 'map-label')
           .attr('x', 14)
           .attr('dy', 4)
           .attr('text-anchor', 'start')
-          .attr('fill', 'var(--bs-body-color)')
           .style('font-size', '11px')
           .style('pointer-events', 'none')
           .text(truncate(d.hostname || d.label || d.ip || '', 28));
         if (d.ip && d.hostname && d.hostname !== d.ip) {
           node.append('text')
+            .attr('class', 'map-label map-label-muted')
             .attr('x', 14)
             .attr('dy', 16)
             .attr('text-anchor', 'start')
-            .attr('fill', 'var(--bs-secondary-color)')
             .style('font-size', '9px')
             .style('pointer-events', 'none')
             .text(d.ip);
@@ -1234,10 +1250,9 @@ class WorkspaceNetworkVisualization {
         // Alternate above/below by hop number so neighbouring labels in a
         // chain don't run into each other
         node.append('text')
-          .attr('class', 'hop-label')
+          .attr('class', 'hop-label map-label map-label-muted')
           .attr('dy', (d.hop_number || 0) % 2 ? -10 : 18)
           .attr('text-anchor', 'middle')
-          .attr('fill', 'var(--bs-secondary-color)')
           .style('font-size', '9px')
           .style('pointer-events', 'none')
           .style('display', 'none')
@@ -1310,13 +1325,23 @@ class WorkspaceNetworkVisualization {
   }
 
   private styleNodes() {
+    const accent = cssVar('--nw-accent', '#206bc4');
+    const accentFg = cssVar('--nw-accent-fg', '#1a569d');
+    const muted = cssVar('--nw-text-muted', '#64748b');
     this.nodeSelection?.select<SVGElement>('.shape')
       .attr('fill', d => this.getNodeColor(d))
       .attr('stroke', d => {
-        if (d.type === 'agent') return d.is_online ? '#1e40af' : '#374151';
-        if (d.type === 'hop') return (d.shared_agents?.length || 0) > 1 ? '#3b82f6' : this.getNodeColor(d);
-        return d3.color(this.getNodeColor(d))?.darker(0.6).formatHex() ?? '#374151';
+        if (d.type === 'agent') return d.is_online ? accentFg : muted;
+        if (d.type === 'hop') return (d.shared_agents?.length || 0) > 1 ? accent : this.getNodeColor(d);
+        return d3.color(this.getNodeColor(d))?.darker(0.6).formatHex() ?? muted;
       });
+  }
+
+  /** Re-read theme tokens after a light/dark switch, without rebuilding the graph. */
+  public restyle() {
+    this.styleNodes();
+    this.styleLinks();
+    this.reapplyEmphasis();
   }
 
   /** Recolour for a new colour mode without rebuilding. */
@@ -1577,16 +1602,16 @@ class WorkspaceNetworkVisualization {
 
   private getNodeColor(node: D3Node): string {
     if (node.type === 'agent') {
-      return node.is_online ? '#3b82f6' : '#9ca3af';
+      return node.is_online ? cssVar('--nw-accent', '#206bc4') : unknownColor();
     }
-    if (node.type === 'destination' && node.is_online === false) return '#9ca3af';
+    if (node.type === 'destination' && node.is_online === false) return unknownColor();
     // Combined uses the backend's health status; the metric modes grade the
     // node's own latency / loss so the selector actually changes the map.
     switch (this.colorMode) {
       case 'latency':
-        return node.ip || node.type === 'destination' ? latencyColor(node.avg_latency) : UNKNOWN_COLOR;
+        return node.ip || node.type === 'destination' ? latencyColor(node.avg_latency) : unknownColor();
       case 'packetLoss':
-        return node.ip || node.type === 'destination' ? lossColor(node.packet_loss) : UNKNOWN_COLOR;
+        return node.ip || node.type === 'destination' ? lossColor(node.packet_loss) : unknownColor();
       default:
         return statusColor(node.status);
     }
@@ -1798,7 +1823,7 @@ class WorkspaceNetworkVisualization {
     const url = URL.createObjectURL(svgBlob);
     
     img.onload = () => {
-      ctx.fillStyle = getComputedStyle(document.body).getPropertyValue('--bs-body-bg') || '#1a1a2e';
+      ctx.fillStyle = cssVar('--nw-bg', '#f1f5f9');
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0);
       URL.revokeObjectURL(url);
@@ -2593,8 +2618,8 @@ interface D3Link extends d3.SimulationLinkDatum<D3Node> {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
 }
 .overlay-toggle.active {
-  background: color-mix(in srgb, #f59e0b 18%, var(--map-control-bg));
-  border-color: #f59e0b;
+  background: color-mix(in srgb, var(--nw-status-degraded) 18%, var(--map-control-bg));
+  border-color: var(--nw-status-degraded);
 }
 .overlay-toggle:disabled {
   opacity: 0.5;
@@ -2604,7 +2629,7 @@ interface D3Link extends d3.SimulationLinkDatum<D3Node> {
   font-size: 11px;
   padding: 0 6px;
   border-radius: 10px;
-  background: #f59e0b;
+  background: var(--nw-status-degraded);
   color: #111;
   font-variant-numeric: tabular-nums;
 }
@@ -2648,8 +2673,8 @@ interface D3Link extends d3.SimulationLinkDatum<D3Node> {
   flex-shrink: 0;
 }
 .lg-dot { width: 12px; height: 12px; border-radius: 50%; }
-.lg-dot.small { width: 9px; height: 9px; background: #94a3b8; }
-.lg-dot.small.shared { border: 2px solid #3b82f6; width: 11px; height: 11px; }
+.lg-dot.small { width: 9px; height: 9px; background: var(--nw-status-unknown); }
+.lg-dot.small.shared { border: 2px solid var(--nw-accent); width: 11px; height: 11px; }
 .lg-square { width: 11px; height: 11px; border-radius: 2px; }
 .lg-swatch { width: 18px; height: 8px; border-radius: 4px; }
 
@@ -2668,6 +2693,19 @@ interface D3Link extends d3.SimulationLinkDatum<D3Node> {
 }
 
 /* Keyboard focus on map nodes (d3-created, so not scoped) */
+/* Map text: token colours with a halo in the map background, so labels stay
+   legible over links in both themes and follow theme changes without a redraw. */
+.network-map :deep(.map-label) {
+  fill: var(--nw-text);
+  stroke: var(--nw-bg);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.network-map :deep(.map-label-muted) {
+  fill: var(--nw-text-muted);
+}
+
 .network-map :deep(.node:focus-visible) {
   outline: none;
 }

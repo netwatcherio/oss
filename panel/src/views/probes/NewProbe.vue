@@ -1653,7 +1653,7 @@ onMounted(async () => {
 }
 
 .card-header {
-  border-bottom: 1px solid rgba(0, 0, 0, 0.125);
+  border-bottom: 1px solid var(--nw-border);
   padding: 1.25rem;
 }
 
@@ -1662,36 +1662,36 @@ onMounted(async () => {
 }
 
 .card-footer {
-  background-color: #f8f9fa;
-  border-top: 1px solid #e9ecef;
+  background-color: var(--nw-surface-sunken);
+  border-top: 1px solid var(--nw-border);
   padding: 1.25rem 1.5rem;
 }
 
 /* Probe Type Cards */
 .probe-type-card {
-  border: 2px solid #e9ecef;
+  border: 2px solid var(--nw-border);
   border-radius: 0.5rem;
   padding: 1.25rem;
   cursor: pointer;
   transition: all 0.3s ease;
   position: relative;
   height: 100%;
-  background: white;
+  background: var(--nw-surface);
 }
 
 .probe-type-card:hover:not(.disabled) {
-  border-color: #0d6efd;
-  box-shadow: 0 0.25rem 0.5rem rgba(13, 110, 253, 0.15);
+  border-color: var(--nw-accent);
+  box-shadow: 0 0.25rem 0.5rem var(--nw-accent-soft);
   transform: translateY(-2px);
 }
 
 .probe-type-card.selected {
-  border-color: #0d6efd;
-  background-color: #f0f6ff;
+  border-color: var(--nw-accent);
+  background-color: var(--nw-accent-soft);
 }
 
 .probe-type-card.recommended {
-  border-color: #198754;
+  border-color: var(--nw-status-healthy);
 }
 
 .probe-type-card.disabled {
@@ -1706,16 +1706,16 @@ onMounted(async () => {
 .probe-icon {
   font-size: 1.25rem;
   margin-right: 0.75rem;
-  color: #0d6efd;
+  color: var(--nw-accent);
 }
 
 .probe-type-card.selected .probe-icon {
-  color: #0d6efd;
+  color: var(--nw-accent);
 }
 
 .probe-description {
   font-size: 0.875rem;
-  color: #6c757d;
+  color: var(--nw-text-muted);
   line-height: 1.5;
 }
 
@@ -1723,7 +1723,7 @@ onMounted(async () => {
   position: absolute;
   top: 0.5rem;
   right: 0.5rem;
-  color: #0d6efd;
+  color: var(--nw-accent);
   font-size: 1.25rem;
   opacity: 0;
   transition: opacity 0.3s ease;
@@ -1743,17 +1743,17 @@ onMounted(async () => {
 }
 
 .section-title {
-  color: #495057;
+  color: var(--nw-text-muted);
   font-weight: 600;
   margin-bottom: 1.25rem;
   padding-bottom: 0.5rem;
-  border-bottom: 2px solid #e9ecef;
+  border-bottom: 2px solid var(--nw-border);
 }
 
 /* Info Box */
 .info-box {
-  background-color: #e7f3ff;
-  border-left: 4px solid #0d6efd;
+  background-color: var(--nw-accent-soft);
+  border-left: 4px solid var(--nw-accent);
   padding: 1rem;
   border-radius: 0.25rem;
   display: flex;
@@ -1761,24 +1761,24 @@ onMounted(async () => {
 }
 
 .info-box i {
-  color: #0d6efd;
+  color: var(--nw-accent);
   margin-top: 0.125rem;
 }
 
 /* Host/Port Input */
 .host-port-input {
-  background-color: #f8f9fa;
+  background-color: var(--nw-surface-sunken);
   padding: 1.25rem;
   border-radius: 0.5rem;
-  border: 1px solid #e9ecef;
+  border: 1px solid var(--nw-border);
 }
 
 /* DNS Configuration Styles */
 .dns-record-types {
-  background-color: #f8f9fa;
+  background-color: var(--nw-surface-sunken);
   padding: 1rem;
   border-radius: 0.5rem;
-  border: 1px solid #e9ecef;
+  border: 1px solid var(--nw-border);
 }
 
 .dns-record-grid {
@@ -1790,38 +1790,38 @@ onMounted(async () => {
 
 .dns-record-grid .form-check {
   padding: 0.5rem;
-  background-color: white;
-  border: 1px solid #e9ecef;
+  background-color: var(--nw-surface);
+  border: 1px solid var(--nw-border);
   border-radius: 0.25rem;
   transition: all 0.2s ease;
 }
 
 .dns-record-grid .form-check:hover {
-  border-color: #0d6efd;
+  border-color: var(--nw-accent);
   box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
 }
 
 .record-type-name {
   font-weight: 600;
-  color: #495057;
+  color: var(--nw-text-muted);
   margin-right: 0.25rem;
 }
 
 /* Form Controls */
 .form-label {
   font-weight: 500;
-  color: #495057;
+  color: var(--nw-text-muted);
   margin-bottom: 0.5rem;
 }
 
 .form-control, .form-select {
-  border: 1px solid #ced4da;
+  border: 1px solid var(--nw-border-strong);
   transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
 }
 
 .form-control:focus, .form-select:focus {
-  border-color: #86b7fe;
-  box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.25);
+  border-color: var(--nw-accent);
+  box-shadow: var(--nw-focus-ring);
 }
 
 .form-select-lg {
@@ -1830,15 +1830,15 @@ onMounted(async () => {
 }
 
 .form-check-input:checked {
-  background-color: #0d6efd;
-  border-color: #0d6efd;
+  background-color: var(--nw-accent-solid);
+  border-color: var(--nw-accent);
 }
 
 /* Input Groups */
 .input-group-text {
-  background-color: #e9ecef;
-  border: 1px solid #ced4da;
-  color: #6c757d;
+  background-color: var(--nw-surface-active);
+  border: 1px solid var(--nw-border-strong);
+  color: var(--nw-text-muted);
 }
 
 /* Button Group */
@@ -1847,9 +1847,9 @@ onMounted(async () => {
 }
 
 .btn-check:checked + .btn {
-  background-color: #0d6efd;
-  color: white;
-  border-color: #0d6efd;
+  background-color: var(--nw-accent-solid);
+  color: var(--nw-on-accent);
+  border-color: var(--nw-accent);
 }
 
 /* Alerts */
@@ -1867,15 +1867,17 @@ onMounted(async () => {
 }
 
 .btn-primary {
-  background-color: #0d6efd;
-  border-color: #0d6efd;
+  background-color: var(--nw-accent-solid);
+  border-color: var(--nw-accent);
+  color: var(--nw-on-accent);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background-color: #0b5ed7;
-  border-color: #0a58ca;
+  background-color: color-mix(in srgb, var(--nw-accent-solid) 88%, black);
+  color: var(--nw-on-accent);
+  border-color: color-mix(in srgb, var(--nw-accent-solid) 82%, black);
   transform: translateY(-1px);
-  box-shadow: 0 0.25rem 0.5rem rgba(13, 110, 253, 0.2);
+  box-shadow: 0 0.25rem 0.5rem var(--nw-accent-soft);
 }
 
 .btn-primary:disabled {
@@ -1884,14 +1886,14 @@ onMounted(async () => {
 }
 
 .btn-outline-secondary {
-  color: #6c757d;
-  border-color: #6c757d;
+  color: var(--nw-text-muted);
+  border-color: var(--nw-text-muted);
 }
 
 .btn-outline-secondary:hover {
-  color: #fff;
-  background-color: #6c757d;
-  border-color: #6c757d;
+  color: var(--nw-surface);
+  background-color: var(--nw-text-muted);
+  border-color: var(--nw-text-muted);
 }
 
 /* Utilities */
@@ -1902,17 +1904,17 @@ onMounted(async () => {
 code {
   padding: 0.25rem 0.5rem;
   font-size: 0.875rem;
-  color: #0d6efd;
-  background-color: #e7f3ff;
+  color: var(--nw-accent);
+  background-color: var(--nw-accent-soft);
   border-radius: 0.25rem;
 }
 
 .text-muted {
-  color: #6c757d !important;
+  color: var(--nw-text-muted) !important;
 }
 
 .text-warning {
-  color: #ffc107 !important;
+  color: var(--nw-status-degraded) !important;
 }
 
 /* Responsive */

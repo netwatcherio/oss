@@ -165,18 +165,6 @@
   color: rgba(255, 255, 255, 0.6);
 }
 
-[data-theme="dark"] .auth-layout .error-message {
-  background-color: rgba(239, 68, 68, 0.15);
-  border: 1px solid rgba(239, 68, 68, 0.5);
-  color: #fca5a5;
-}
-
-[data-theme="dark"] .auth-layout .success-message {
-  background-color: rgba(34, 197, 94, 0.15);
-  border: 1px solid rgba(34, 197, 94, 0.5);
-  color: #86efac;
-}
-
 /* ==================== LIGHT MODE ==================== */
 [data-theme="light"] .auth-layout {
   background: linear-gradient(135deg, 
@@ -187,7 +175,7 @@
 }
 
 [data-theme="light"] .auth-layout .brand-link {
-  color: #1e293b;
+  color: var(--nw-text);
 }
 
 [data-theme="light"] .auth-layout .brand-text {
@@ -210,29 +198,29 @@
 }
 
 [data-theme="light"] .auth-layout .form-control {
-  background-color: #f8fafc;
-  border-color: #e2e8f0;
-  color: #1e293b;
+  background-color: var(--nw-surface-sunken);
+  border-color: var(--nw-border);
+  color: var(--nw-text);
   border-radius: 0.5rem;
 }
 
 [data-theme="light"] .auth-layout .form-floating label {
-  color: #64748b;
-}
-
-[data-theme="light"] .auth-layout .error-message {
-  background-color: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  color: #dc2626;
-}
-
-[data-theme="light"] .auth-layout .success-message {
-  background-color: rgba(34, 197, 94, 0.1);
-  border: 1px solid rgba(34, 197, 94, 0.3);
-  color: #16a34a;
+  color: var(--nw-text-muted);
 }
 
 /* ==================== SHARED AUTH STYLES ==================== */
+.auth-layout .error-message {
+  background-color: var(--nw-status-critical-soft);
+  border: 1px solid color-mix(in srgb, var(--nw-status-critical) 40%, transparent);
+  color: var(--nw-status-critical-fg);
+}
+
+.auth-layout .success-message {
+  background-color: var(--nw-status-healthy-soft);
+  border: 1px solid color-mix(in srgb, var(--nw-status-healthy) 40%, transparent);
+  color: var(--nw-status-healthy-fg);
+}
+
 .auth-layout .btn-primary {
   border-radius: 0.5rem;
   font-weight: 500;

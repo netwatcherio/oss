@@ -76,7 +76,7 @@ The result is strong individual screens that don't quite feel like one product.
 | Signal | Measurement | Why it matters |
 |---|---|---|
 | Design tokens (`--nw-*`) adopted | 6 components, ~310 uses | `src/styles/tokens.css` is the right foundation, but most screens bypass it |
-| Hard-coded hex colours | ~2,070 across 70 files (`Agent.vue` alone: 288) | Dark mode and brand changes have to be patched screen by screen |
+| Hard-coded hex colours | ~2,070 across 70 files (`Agent.vue` alone: 288); now 348, guarded by a test | Dark mode and brand changes have to be patched screen by screen |
 | Colour systems in play | 3: Bootstrap `--bs-*`, `custom.css` (611 dark-mode overrides), `--nw-*` | e.g. "success" is `#198754` in Bootstrap but `#10b981` as `--nw-status-healthy` |
 | Very large views | `Agent.vue` 3.1k lines, `ProbesEdit.vue` 2.8k, `SharedProbe.vue` 2.6k, `Probe.vue` 2.5k, `NewProbe.vue` 2.0k | Hard to keep spacing, states and behaviour consistent |
 | Native `alert()` / `confirm()` | 9 call sites (now 0) | Unstyled, blocks the page, ignores theme, inconsistent with the rest of the UI |
@@ -142,6 +142,48 @@ greens.
 
 **Done when:** switching theme needs no per-component overrides, and `custom.css` is reduced to
 Bootstrap customisation.
+
+**Progress (Dec 2026):**
+
+- Done:
+  - The dark token surfaces now match the dark cards and forms in `custom.css` (one dark palette).
+  - Bootstrap's body, text and border variables read the tokens.
+  - `custom.css` and `agent-shared.css` dark rules use tokens instead of hex.
+  - New tokens: series colours, chart grid and axis, info, `--nw-accent-solid` with
+    `--nw-on-accent`, `--nw-accent-fg`, focus ring and backdrop. `src/utils/tokens.ts`
+    (`cssVar`, `seriesColors`, `chartChrome`) lets charts and D3 read them.
+  - 38 components migrated, including all of the worst-first list. About 400 redundant dark
+    overrides were deleted.
+  - `src/styles/colorBudget.spec.ts` fails if the hex count in `src/` rises. Lower its budget as
+    files are migrated.
+  - `npm run screenshots:themes` captures the main pages in both themes for before/after review.
+- Bugs fixed along the way:
+  - Scoped `:global([data-theme="dark"]) .x` rules compiled to `[data-theme="dark"]` and styled
+    `<html>` instead of `.x`.
+  - The Speedtests dark styles targeted a theme attribute the app never sets.
+  - Web and DNS latency colours were hidden in dark mode.
+  - IP lookup stayed white in dark mode.
+  - Network map labels were hard to read.
+- Still to do:
+  - Remaining hex in admin views, voice reports, the globe and other smaller components.
+  - Multi-step scales (MOS, latency and MTR grades) still use their own hex; they need scale tokens.
+  - Most of the ~600 non-colour dark overrides in `custom.css` are still there.
+  - Bootstrap's `--bs-success`/`--bs-danger` (`*-rgb`) are not yet mapped, because `.bg-*` with
+    white text and `.text-*` on dark need different shades.
+  - Spacing and type scales.
+
+**Found by the full page sweep (Dec 2026):** these came out of `npm run screenshots:themes`, which
+captures all 57 pages in both themes.
+
+- Fixed: the admin route guard built its `/auth/me` URL from `VITE_CONTROLLER_ENDPOINT`, which the
+  build never defines. The request went to the panel instead of the controller, so every admin page
+  bounced site admins to the login screen. It now uses `controllerEndpoint()` like every other API call.
+- The HTTP and DNS probe detail pages (`/probes/:id` for those types) render only the header, with no
+  data and no empty state. Either render these types or redirect to the agent's Web/DNS tab.
+- When a never-connected agent's bootstrap PIN has expired, its page just says "Agent Not Initialized".
+  It doesn't say the PIN expired or offer to generate a new one.
+- Voice reports keep a white "paper" sheet in dark mode. That may be intended because they're
+  print-like, but it's the brightest thing in the dark theme. Decide on purpose.
 
 ---
 

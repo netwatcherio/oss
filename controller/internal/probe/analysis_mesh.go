@@ -319,7 +319,7 @@ func buildHealthMesh(
 			AgentID:   a.ID,
 			AgentName: a.Name,
 			Location:  a.Location,
-			IsOnline:  time.Since(a.UpdatedAt) < time.Minute,
+			IsOnline:  time.Since(a.LastSeenAt) < time.Minute,
 			LinkCount: nodeLinks[a.ID],
 		}
 		if w := nodeWeight[a.ID]; w > 0 {

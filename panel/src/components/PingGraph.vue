@@ -101,6 +101,7 @@ import ApexCharts from 'apexcharts'
 import type { PropType } from 'vue';
 import type { PingResult } from '@/types';
 import { themeService } from '@/services/themeService';
+import { chartChrome, cssVar, seriesColors } from '@/utils/tokens';
 import { calculateMOS, getMosQualityLabel } from '@/utils/mos';
 
 const NS_TO_MS = 1e-6;
@@ -344,20 +345,17 @@ export default defineComponent({
     };
 
     function createChartOptions(data: PingResult[], showAll: boolean, darkMode: boolean = false): ApexCharts.ApexOptions {
-      // Theme-aware color definitions
-      const colors = darkMode ? {
-        foreColor: '#e5e7eb',
-        labelColor: '#9ca3af',
-        gridColor: '#374151',
-        axisBorder: '#4b5563',
-        tooltipTheme: 'dark' as const
-      } : {
-        foreColor: '#374151',
-        labelColor: '#6b7280',
-        gridColor: '#e5e7eb',
-        axisBorder: '#e5e7eb',
-        tooltipTheme: 'light' as const
+      // Theme-aware colours, read from tokens each time options are built
+      const chrome = chartChrome();
+      const colors = {
+        foreColor: chrome.text,
+        labelColor: chrome.axis,
+        gridColor: chrome.grid,
+        axisBorder: chrome.border,
+        tooltipTheme: darkMode ? 'dark' as const : 'light' as const
       };
+      const palette = seriesColors();
+      const critical = cssVar('--nw-status-critical', '#ef4444');
       // Sort once with precomputed timestamps (not a Date parse per comparison)
       const sortedData = data
         .map(d => ({ d, t: ts(d) }))
@@ -462,8 +460,8 @@ export default defineComponent({
             annotations.xaxis!.push({
               x: currentRegion.start,
               x2: currentRegion.end,
-              fillColor: '#fecaca',
-              borderColor: '#ef4444',
+              fillColor: '#fecaca', // light critical tint, shown at 15% opacity
+              borderColor: critical,
               opacity: 0.15,
               strokeDashArray: 0
             } as any);
@@ -477,7 +475,7 @@ export default defineComponent({
             x: currentRegion.start,
             x2: currentRegion.end,
             fillColor: '#fecaca',
-            borderColor: '#ef4444',
+            borderColor: critical,
             opacity: 0.15,
             strokeDashArray: 0
           } as any);
@@ -530,7 +528,7 @@ export default defineComponent({
             }
           }
         },
-        colors: ['#10b981', '#3b82f6', '#f97316', '#fbbf24'],
+        colors: [palette[1], palette[0], palette[6], palette[2]], // Min green, Avg blue, Max orange, Loss amber
         stroke: { width: [2, 3, 2, 2], curve: 'smooth', dashArray: [0, 0, 0, 0] },
         fill: {
           type: ['solid', 'solid', 'solid', 'gradient'],
@@ -707,7 +705,7 @@ export default defineComponent({
 
 <style scoped>
 .latency-graph-container {
-  background: white;
+  background: var(--nw-surface);
   border-radius: 12px;
   padding: 1.25rem;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
@@ -721,8 +719,8 @@ export default defineComponent({
 }
 
 .stat-card {
-  background: linear-gradient(135deg, #f9fafb 0%, #f3f4f6 100%);
-  border: 1px solid #e5e7eb;
+  background: var(--nw-surface-sunken);
+  border: 1px solid var(--nw-border);
   border-radius: 10px;
   padding: 0.875rem;
   display: flex;
@@ -748,7 +746,7 @@ export default defineComponent({
 
 .stat-label {
   font-size: 0.7rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin-bottom: 0.125rem;
@@ -757,7 +755,7 @@ export default defineComponent({
 .stat-value {
   font-size: 1.1rem;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--nw-text);
   line-height: 1.3;
   /* Wrap long values (e.g. a range) rather than truncating them. Explicit,
      because Agent.vue's unscoped .stat-value sets nowrap + ellipsis. */
@@ -766,10 +764,13 @@ export default defineComponent({
   text-overflow: clip;
 }
 
-/* Status-based card backgrounds */
+/* Status-based card backgrounds (latency scale: good / fair / poor / critical).
+   good, poor and critical are plain status; "fair" is a blue in-between step,
+   kept as literal hex. (status-good/fair/poor are redefined by the MOS block
+   below, which wins.) */
 .stat-card.status-good {
-  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
-  border-color: #a7f3d0;
+  background: var(--nw-status-healthy-soft);
+  border-color: color-mix(in srgb, var(--nw-status-healthy) 40%, transparent);
 }
 
 .stat-card.status-fair {
@@ -778,17 +779,17 @@ export default defineComponent({
 }
 
 .stat-card.status-poor {
-  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
-  border-color: #fde68a;
+  background: var(--nw-status-degraded-soft);
+  border-color: color-mix(in srgb, var(--nw-status-degraded) 40%, transparent);
 }
 
 .stat-card.status-critical {
-  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
-  border-color: #fecaca;
+  background: var(--nw-status-critical-soft);
+  border-color: color-mix(in srgb, var(--nw-status-critical) 35%, transparent);
 }
 
 .stat-value.good {
-  color: #059669;
+  color: var(--nw-status-healthy-fg);
 }
 
 .stat-value.fair {
@@ -796,14 +797,14 @@ export default defineComponent({
 }
 
 .stat-value.poor {
-  color: #d97706;
+  color: var(--nw-status-degraded-fg);
 }
 
 .stat-value.critical {
-  color: #dc2626;
+  color: var(--nw-status-critical-fg);
 }
 
-/* MOS Quality Colors */
+/* MOS Quality Colors (five-step scale, kept as literal hex) */
 .stat-value.mos-excellent {
   color: #10b981;
 }
@@ -824,7 +825,7 @@ export default defineComponent({
   color: #ef4444;
 }
 
-/* Status-based card backgrounds for MOS */
+/* Status-based card backgrounds for MOS (five-step scale, kept as literal hex) */
 .stat-card.status-excellent {
   background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
   border-color: #a7f3d0;
@@ -891,8 +892,8 @@ export default defineComponent({
 
 /* Last Hour Summary */
 .last-hour-summary {
-  background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
-  border: 1px solid #bae6fd;
+  background: var(--nw-info-soft);
+  border: 1px solid color-mix(in srgb, var(--nw-info) 35%, transparent);
   border-radius: 10px;
   padding: 1rem;
   margin-bottom: 1.25rem;
@@ -912,7 +913,7 @@ export default defineComponent({
 .summary-title {
   font-size: 0.8rem;
   font-weight: 600;
-  color: #0369a1;
+  color: var(--nw-info-fg);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
@@ -931,7 +932,7 @@ export default defineComponent({
 
 .summary-label {
   font-size: 0.65rem;
-  color: #64748b;
+  color: var(--nw-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.025em;
 }
@@ -939,7 +940,7 @@ export default defineComponent({
 .summary-value {
   font-size: 0.95rem;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--nw-text);
 }
 
 .controls-row {
@@ -958,9 +959,9 @@ export default defineComponent({
 
 .time-btn {
   padding: 0.375rem 0.75rem;
-  border: 1px solid #e5e7eb;
-  background: white;
-  color: #6b7280;
+  border: 1px solid var(--nw-border);
+  background: var(--nw-surface);
+  color: var(--nw-text-muted);
   border-radius: 4px;
   font-size: 0.875rem;
   cursor: pointer;
@@ -968,14 +969,14 @@ export default defineComponent({
 }
 
 .time-btn:hover {
-  background: #f9fafb;
-  color: #374151;
+  background: var(--nw-surface-hover);
+  color: var(--nw-text);
 }
 
 .time-btn.active {
-  background: #3b82f6;
-  color: white;
-  border-color: #3b82f6;
+  background: var(--nw-accent-solid);
+  color: var(--nw-on-accent);
+  border-color: var(--nw-accent);
 }
 
 /* Annotation Toggle Styles */
@@ -1004,7 +1005,7 @@ export default defineComponent({
   display: inline-block;
   width: 44px;
   height: 24px;
-  background-color: #e5e7eb;
+  background-color: var(--nw-surface-active);
   border-radius: 12px;
   margin-right: 0.5rem;
   transition: background-color 0.2s;
@@ -1024,7 +1025,7 @@ export default defineComponent({
 }
 
 .toggle-input:checked + .toggle-switch {
-  background-color: #3b82f6;
+  background-color: var(--nw-accent-solid);
 }
 
 .toggle-input:checked + .toggle-switch::after {
@@ -1033,14 +1034,14 @@ export default defineComponent({
 
 .toggle-text {
   font-size: 0.875rem;
-  color: #374151;
+  color: var(--nw-text);
   font-weight: 500;
 }
 
 /* Custom tooltip styles */
 :deep(.custom-tooltip) {
-  background: white;
-  border: 1px solid #e5e7eb;
+  background: var(--nw-surface);
+  border: 1px solid var(--nw-border);
   border-radius: 6px;
   padding: 0.75rem;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
@@ -1048,10 +1049,10 @@ export default defineComponent({
 
 :deep(.tooltip-title) {
   font-size: 0.75rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
   margin-bottom: 0.5rem;
   padding-bottom: 0.5rem;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--nw-border);
 }
 
 :deep(.tooltip-series) {
@@ -1069,12 +1070,12 @@ export default defineComponent({
 }
 
 :deep(.tooltip-label) {
-  color: #6b7280;
+  color: var(--nw-text-muted);
   margin-right: 0.5rem;
 }
 
 :deep(.tooltip-value) {
-  color: #1f2937;
+  color: var(--nw-text);
   font-weight: 600;
   margin-left: auto;
 }
@@ -1097,85 +1098,14 @@ export default defineComponent({
 
 /* ========================================
    Dark Mode Styles
-   ======================================== */
-:global([data-theme="dark"]) .latency-graph-container {
-  background: #1e293b;
+   (colours come from tokens; stat-card / tooltip / toggle dark colours are
+   also set globally in public/assets/custom.css). Plain descendant selectors:
+   in a scoped block `:global(X) .y` compiles to just `X`, i.e. <html>. */
+[data-theme="dark"] .latency-graph-container {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 
-:global([data-theme="dark"]) .stat-card {
-  background: linear-gradient(135deg, #334155 0%, #1e293b 100%);
-  border-color: #475569;
-}
-
-:global([data-theme="dark"]) .stat-card:hover {
+[data-theme="dark"] .stat-card:hover {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-
-:global([data-theme="dark"]) .stat-label {
-  color: #9ca3af;
-}
-
-:global([data-theme="dark"]) .stat-value {
-  color: #f9fafb;
-}
-
-/* Dark mode status cards */
-:global([data-theme="dark"]) .stat-card.status-good {
-  background: linear-gradient(135deg, #064e3b 0%, #065f46 100%);
-  border-color: #059669;
-}
-
-:global([data-theme="dark"]) .stat-card.status-fair {
-  background: linear-gradient(135deg, #1e3a5f 0%, #1e40af 100%);
-  border-color: #3b82f6;
-}
-
-:global([data-theme="dark"]) .stat-card.status-poor {
-  background: linear-gradient(135deg, #78350f 0%, #92400e 100%);
-  border-color: #d97706;
-}
-
-:global([data-theme="dark"]) .stat-card.status-critical {
-  background: linear-gradient(135deg, #7f1d1d 0%, #991b1b 100%);
-  border-color: #dc2626;
-}
-
-:global([data-theme="dark"]) .time-btn {
-  background: #1e293b;
-  border-color: #475569;
-  color: #9ca3af;
-}
-
-:global([data-theme="dark"]) .time-btn:hover {
-  background: #334155;
-  color: #f9fafb;
-}
-
-:global([data-theme="dark"]) .toggle-switch {
-  background-color: #475569;
-}
-
-:global([data-theme="dark"]) .toggle-text {
-  color: #e5e7eb;
-}
-
-/* Dark mode tooltips */
-:global([data-theme="dark"]) .custom-tooltip {
-  background: #1e293b !important;
-  border-color: #475569 !important;
-}
-
-:global([data-theme="dark"]) .tooltip-title {
-  color: #9ca3af;
-  border-bottom-color: #475569;
-}
-
-:global([data-theme="dark"]) .tooltip-label {
-  color: #9ca3af;
-}
-
-:global([data-theme="dark"]) .tooltip-value {
-  color: #f9fafb;
 }
 </style>

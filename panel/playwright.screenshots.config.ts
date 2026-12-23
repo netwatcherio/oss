@@ -9,7 +9,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   ...baseConfig,
-  testMatch: '**/screenshots.capture.ts',
+  testMatch: '**/*.capture.ts',
   outputDir: './e2e/test-results-screenshots',
   reporter: [['list']],
   retries: 0,

@@ -216,18 +216,18 @@ usePolling(fetchAnalysis, 60000)
 }
 
 .status-banner.healthy {
-  background: rgba(16, 185, 129, 0.1);
-  border-color: rgba(16, 185, 129, 0.3);
+  background: var(--nw-status-healthy-soft);
+  border-color: color-mix(in srgb, var(--nw-status-healthy) 30%, transparent);
 }
 
 .status-banner.degraded {
-  background: rgba(245, 158, 11, 0.1);
-  border-color: rgba(245, 158, 11, 0.3);
+  background: var(--nw-status-degraded-soft);
+  border-color: color-mix(in srgb, var(--nw-status-degraded) 30%, transparent);
 }
 
 .status-banner.critical {
-  background: rgba(239, 68, 68, 0.1);
-  border-color: rgba(239, 68, 68, 0.3);
+  background: var(--nw-status-critical-soft);
+  border-color: color-mix(in srgb, var(--nw-status-critical) 30%, transparent);
 }
 
 .status-banner.unknown {
@@ -256,9 +256,9 @@ usePolling(fetchAnalysis, 60000)
   flex-shrink: 0;
 }
 
-.status-banner.healthy .status-icon { color: #10b981; }
-.status-banner.degraded .status-icon { color: #f59e0b; }
-.status-banner.critical .status-icon { color: #ef4444; }
+.status-banner.healthy .status-icon { color: var(--nw-status-healthy); }
+.status-banner.degraded .status-icon { color: var(--nw-status-degraded); }
+.status-banner.critical .status-icon { color: var(--nw-status-critical); }
 .status-banner.unknown .status-icon { color: var(--bs-secondary-color); }
 
 .status-text {
@@ -343,15 +343,15 @@ usePolling(fetchAnalysis, 60000)
 }
 
 .incident-card.critical { 
-  border-left: 4px solid #ef4444; 
+  border-left: 4px solid var(--nw-status-critical); 
 }
 
 .incident-card.warning { 
-  border-left: 4px solid #f59e0b; 
+  border-left: 4px solid var(--nw-status-degraded); 
 }
 
 .incident-card.info { 
-  border-left: 4px solid #3b82f6; 
+  border-left: 4px solid var(--nw-accent); 
 }
 
 .incident-header {
@@ -366,9 +366,9 @@ usePolling(fetchAnalysis, 60000)
   flex-shrink: 0;
 }
 
-.incident-card.critical .incident-severity-icon { color: #ef4444; }
-.incident-card.warning .incident-severity-icon  { color: #f59e0b; }
-.incident-card.info .incident-severity-icon     { color: #3b82f6; }
+.incident-card.critical .incident-severity-icon { color: var(--nw-status-critical); }
+.incident-card.warning .incident-severity-icon  { color: var(--nw-status-degraded); }
+.incident-card.info .incident-severity-icon     { color: var(--nw-accent); }
 
 .incident-info {
   flex: 1;
@@ -415,8 +415,8 @@ usePolling(fetchAnalysis, 60000)
 .suggested-cause {
   margin-top: 8px;
   padding: 8px 12px;
-  background: rgba(59, 130, 246, 0.08);
-  border: 1px solid rgba(59, 130, 246, 0.2);
+  background: var(--nw-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--nw-accent) 20%, transparent);
   border-radius: 6px;
   font-size: 12px;
   color: var(--bs-body-color);
@@ -424,7 +424,7 @@ usePolling(fetchAnalysis, 60000)
 }
 
 .suggested-cause i {
-  color: #3b82f6;
+  color: var(--nw-accent);
   font-size: 12px;
 }
 
@@ -497,10 +497,10 @@ usePolling(fetchAnalysis, 60000)
 .no-issues {
   text-align: center;
   padding: 24px;
-  background: rgba(16, 185, 129, 0.08);
-  border: 1px solid rgba(16, 185, 129, 0.2);
+  background: var(--nw-status-healthy-soft);
+  border: 1px solid color-mix(in srgb, var(--nw-status-healthy) 20%, transparent);
   border-radius: 10px;
-  color: #10b981;
+  color: var(--nw-status-healthy);
   margin-top: 1rem;
 }
 
@@ -539,11 +539,11 @@ usePolling(fetchAnalysis, 60000)
 }
 
 .agent-dot.online  { 
-  background: #10b981; 
+  background: var(--nw-status-healthy); 
 }
 
 .agent-dot.offline { 
-  background: #6b7280; 
+  background: var(--nw-text-muted); 
 }
 
 .agent-chip-name { 

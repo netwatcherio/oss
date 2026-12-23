@@ -538,8 +538,8 @@ onUnmounted(() => {
 }
 
 .stat-card {
-  background: white;
-  border: 1px solid #e5e7eb;
+  background: var(--nw-surface);
+  border: 1px solid var(--nw-border);
   border-radius: 8px;
   padding: 1.5rem;
   display: flex;
@@ -577,35 +577,35 @@ onUnmounted(() => {
 }
 
 .stat-card.success {
-  border-color: #10b981;
-  background: #f0fdf4;
+  border-color: var(--nw-status-healthy);
+  background: var(--nw-status-healthy-soft);
 }
 
 .stat-card.success .stat-icon {
-  color: #10b981;
+  color: var(--nw-status-healthy);
 }
 
 .stat-card.warning {
-  border-color: #f59e0b;
-  background: #fffbeb;
+  border-color: var(--nw-status-degraded);
+  background: var(--nw-status-degraded-soft);
 }
 
 .stat-card.warning .stat-icon {
-  color: #f59e0b;
+  color: var(--nw-status-degraded);
 }
 
 .stat-card.danger {
-  border-color: #ef4444;
-  background: #fef2f2;
+  border-color: var(--nw-status-critical);
+  background: var(--nw-status-critical-soft);
 }
 
 .stat-card.danger .stat-icon {
-  color: #ef4444;
+  color: var(--nw-status-critical);
 }
 
 .stat-icon {
   font-size: 2rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 
 .stat-content {
@@ -615,13 +615,13 @@ onUnmounted(() => {
 .stat-value {
   font-size: 1.875rem;
   font-weight: 700;
-  color: #1f2937;
+  color: var(--nw-text);
   line-height: 1;
 }
 
 .stat-label {
   font-size: 0.875rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
   margin-top: 0.25rem;
 }
 
@@ -643,19 +643,19 @@ onUnmounted(() => {
   left: 1rem;
   top: 50%;
   transform: translateY(-50%);
-  color: #6b7280;
+  color: var(--nw-text-muted);
   pointer-events: none;
 }
 
 .search-box input {
   padding-left: 2.75rem;
   border-radius: 8px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--nw-border);
 }
 
 .search-box input:focus {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+  border-color: var(--nw-accent);
+  box-shadow: var(--nw-focus-ring);
 }
 
 .sort-dropdown {
@@ -666,7 +666,7 @@ onUnmounted(() => {
 
 .sort-dropdown .form-select {
   border-radius: 8px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--nw-border);
 }
 
 /* Empty States */
@@ -699,7 +699,7 @@ onUnmounted(() => {
 .agent-card-wrapper :deep(.card) {
   width: 100%;
   transition: all 0.2s;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--nw-border);
 }
 
 .agent-card-wrapper :deep(.card):hover {
@@ -710,8 +710,8 @@ onUnmounted(() => {
 /* Agent Card Content */
 .last-seen-badge {
   font-size: 0.75rem;
-  color: #6b7280;
-  background: #f3f4f6;
+  color: var(--nw-text-muted);
+  background: var(--nw-surface-hover);
   padding: 0.25rem 0.5rem;
   border-radius: 4px;
 }
@@ -738,7 +738,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 0.5rem;
   font-size: 0.875rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 
 .mini-stat i {
@@ -748,8 +748,8 @@ onUnmounted(() => {
 
 .agent-actions {
   padding: 1rem;
-  background: #f9fafb;
-  border-top: 1px solid #e5e7eb;
+  background: var(--nw-surface-sunken);
+  border-top: 1px solid var(--nw-border);
   display: flex;
   gap: 0.5rem;
   justify-content: flex-end;

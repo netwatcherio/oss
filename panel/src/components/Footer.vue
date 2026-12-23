@@ -18,7 +18,7 @@ const currentYear = new Date().getFullYear();
   padding: 1rem 0;
   text-align: center;
   background-color: transparent;
-  border-top: 1px solid rgba(55, 65, 81, 0.5);
+  border-top: 1px solid var(--nw-border);
   margin-top: 3rem;
 }
 
@@ -30,27 +30,8 @@ const currentYear = new Date().getFullYear();
 
 .footer-text {
   font-size: 0.875rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
   letter-spacing: 0.025em;
 }
 
-/* Dark mode styles */
-:global([data-theme="dark"]) .app-footer {
-  background-color: transparent;
-  border-top-color: rgba(55, 65, 81, 0.5);
-}
-
-:global([data-theme="dark"]) .footer-text {
-  color: #6b7280;
-}
-
-/* Light mode styles */
-:global([data-theme="light"]) .app-footer {
-  background-color: transparent;
-  border-top-color: rgba(209, 213, 219, 0.5);
-}
-
-:global([data-theme="light"]) .footer-text {
-  color: #6b7280;
-}
 </style>

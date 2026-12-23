@@ -10,6 +10,7 @@ import { onMounted, onUnmounted, ref, watch, computed } from 'vue';
 import ApexCharts from 'apexcharts'
 import type { TrafficSimResult } from '@/types';
 import { themeService } from '@/services/themeService';
+import { chartChrome, cssVar, seriesColors as tokenSeriesColors } from '@/utils/tokens';
 import { calculateMOS, getMosQuality, getMosQualityLabel } from '@/utils/mos';
 
 // Loss %, guarded against rows/buckets with totalPackets=0 (plain division yields
@@ -385,20 +386,17 @@ function createChartOptions(
   props?: { currentTimeRange: [Date, Date] | null },
   notifyZoomFromChart?: () => void
 ): ApexCharts.ApexOptions {
-  // Theme-aware color definitions
-  const colors = darkMode ? {
-    foreColor: '#e5e7eb',
-    labelColor: '#9ca3af',
-    gridColor: '#374151',
-    axisBorder: '#4b5563',
-    tooltipTheme: 'dark' as const
-  } : {
-    foreColor: '#374151',
-    labelColor: '#6b7280',
-    gridColor: '#e5e7eb',
-    axisBorder: '#e5e7eb',
-    tooltipTheme: 'light' as const
+  // Theme-aware colours, read from tokens each time options are built
+  const chrome = chartChrome();
+  const colors = {
+    foreColor: chrome.text,
+    labelColor: chrome.axis,
+    gridColor: chrome.grid,
+    axisBorder: chrome.border,
+    tooltipTheme: darkMode ? 'dark' as const : 'light' as const
   };
+  const palette = tokenSeriesColors();
+  const critical = cssVar('--nw-status-critical', '#ef4444');
   const sortedData = data.sort((a, b) => new Date(a.reportTime).getTime() - new Date(b.reportTime).getTime());
   
   // Determine aggregation bucket size based on time range
@@ -503,17 +501,19 @@ function createChartOptions(
   const pointByTime = new Map<number, TrafficSimResult>();
   processedData.forEach(d => pointByTime.set(new Date(d.reportTime).getTime(), d));
 
-  // Color palette - ordered to match series indices above
+  // Color palette - ordered to match series indices above. Series tokens
+  // where one matches; the extra hues (pink, yellow, light purple) have no
+  // token and stay literal.
   const seriesColors = [
-    '#3b82f6',  // Avg RTT - blue
-    '#8b5cf6',  // Median RTT - purple
-    '#06b6d4',  // P95 RTT - cyan
+    palette[0], // Avg RTT - blue
+    palette[3], // Median RTT - purple
+    palette[5], // P95 RTT - cyan
     '#ec4899',  // P99 RTT - pink
-    '#10b981',  // Min RTT - green
-    '#f97316',  // Max RTT - orange
+    palette[1], // Min RTT - green
+    palette[6], // Max RTT - orange
     '#eab308',  // Jitter Avg - yellow
-    '#f59e0b',  // Jitter P95 - amber
-    '#ef4444',  // Packet Loss - red (distinct from the jitter yellows)
+    palette[2], // Jitter P95 - amber
+    palette[4], // Packet Loss - red (distinct from the jitter yellows)
     '#a855f7'   // Out of Sequence - purple scatter
   ];
 
@@ -550,8 +550,8 @@ function createChartOptions(
         annotations.xaxis!.push({
           x: latencyRegion.start,
           x2: latencyRegion.end,
-          fillColor: '#fecaca',
-          borderColor: '#ef4444',
+          fillColor: '#fecaca', // light critical tint, shown at 15% opacity
+          borderColor: critical,
           opacity: 0.15,
           strokeDashArray: 0
         } as any);
@@ -565,7 +565,7 @@ function createChartOptions(
         x: latencyRegion.start,
         x2: latencyRegion.end,
         fillColor: '#fecaca',
-        borderColor: '#ef4444',
+        borderColor: critical,
         opacity: 0.15,
         strokeDashArray: 0
       } as any);
@@ -595,7 +595,8 @@ function createChartOptions(
           }
         }
       } else if (lossRegion) {
-        // End of loss region - add subtle shaded annotation
+        // End of loss region - add subtle shaded annotation (three-step
+        // severity scale, kept as literal hex)
         const color = lossRegion.severity === 'high' ? '#fecaca' :
                       lossRegion.severity === 'moderate' ? '#fed7aa' : '#fef3c7';
         const borderColor = lossRegion.severity === 'high' ? '#ef4444' :
@@ -954,6 +955,7 @@ function createChartOptions(
           html += '<div class="tooltip-section-title">Quality</div>';
           html += '<div class="tooltip-body">';
           
+          // MOS / health markers use a four-step quality scale (literal hex)
           if (mosValue != null && mosValue > 0) {
             const mosColor = mosValue >= 4.0 ? '#22c55e' : mosValue >= 3.5 ? '#3b82f6' : mosValue >= 3.0 ? '#eab308' : '#ef4444';
             const mosLabel = mosValue >= 4.3 ? 'Excellent' : mosValue >= 4.0 ? 'Good' : mosValue >= 3.6 ? 'Acceptable' : mosValue >= 3.0 ? 'Poor' : 'Bad';
@@ -1027,7 +1029,7 @@ function createChartOptions(
 
 <style scoped>
 .traffic-graph-container {
-  background: white;
+  background: var(--nw-surface);
   border-radius: 8px;
   padding: 1rem;
 }
@@ -1040,8 +1042,8 @@ function createChartOptions(
 }
 
 .stat-card {
-  background: #f9fafb;
-  border: 1px solid #e5e7eb;
+  background: var(--nw-surface-sunken);
+  border: 1px solid var(--nw-border);
   border-radius: 6px;
   padding: 0.75rem;
   text-align: center;
@@ -1049,7 +1051,7 @@ function createChartOptions(
 
 .stat-label {
   font-size: 0.75rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin-bottom: 0.25rem;
@@ -1058,11 +1060,13 @@ function createChartOptions(
 .stat-value {
   font-size: 1.25rem;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--nw-text);
 }
 
+/* Latency scale: good / poor / critical are plain status; "fair" is a blue
+   in-between step kept as literal hex */
 .stat-value.good {
-  color: #10b981;
+  color: var(--nw-status-healthy);
 }
 
 .stat-value.fair {
@@ -1070,14 +1074,14 @@ function createChartOptions(
 }
 
 .stat-value.poor {
-  color: #f59e0b;
+  color: var(--nw-status-degraded);
 }
 
 .stat-value.critical {
-  color: #ef4444;
+  color: var(--nw-status-critical);
 }
 
-/* MOS Quality Colors */
+/* MOS Quality Colors (five-step scale, kept as literal hex) */
 .stat-value.mos-excellent {
   color: #10b981;
 }
@@ -1098,7 +1102,7 @@ function createChartOptions(
   color: #ef4444;
 }
 
-/* Status-based card backgrounds */
+/* Status-based card backgrounds (MOS scale, kept as literal hex) */
 .stat-card.status-excellent {
   background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
   border-color: #a7f3d0;
@@ -1124,7 +1128,7 @@ function createChartOptions(
   border-color: #fecaca;
 }
 
-/* Quality Badge */
+/* Quality Badge (MOS five-step scale, kept as literal hex) */
 .quality-badge {
   font-size: 0.625rem;
   font-weight: 500;
@@ -1162,8 +1166,8 @@ function createChartOptions(
 
 /* Last Hour Summary */
 .last-hour-summary {
-  background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
-  border: 1px solid #bae6fd;
+  background: var(--nw-info-soft);
+  border: 1px solid color-mix(in srgb, var(--nw-info) 35%, transparent);
   border-radius: 8px;
   padding: 1rem;
   margin-bottom: 1rem;
@@ -1183,7 +1187,7 @@ function createChartOptions(
 .summary-title {
   font-size: 0.875rem;
   font-weight: 600;
-  color: #0369a1;
+  color: var(--nw-info-fg);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
@@ -1202,7 +1206,7 @@ function createChartOptions(
 
 .summary-label {
   font-size: 0.7rem;
-  color: #64748b;
+  color: var(--nw-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.025em;
 }
@@ -1210,7 +1214,7 @@ function createChartOptions(
 .summary-value {
   font-size: 1rem;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--nw-text);
 }
 
 /* Time-range buttons and annotation toggle were removed — the page-level
@@ -1219,8 +1223,8 @@ function createChartOptions(
 
 /* Custom tooltip styles */
 :deep(.traffic-sim-tooltip) {
-  background: white;
-  border: 1px solid #e5e7eb;
+  background: var(--nw-surface);
+  border: 1px solid var(--nw-border);
   border-radius: 8px;
   padding: 0.75rem;
   box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15);
@@ -1229,10 +1233,10 @@ function createChartOptions(
 
 :deep(.tooltip-title) {
   font-size: 0.875rem;
-  color: #1f2937;
+  color: var(--nw-text);
   margin-bottom: 0.75rem;
   padding-bottom: 0.5rem;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--nw-border);
   font-weight: 600;
 }
 
@@ -1246,7 +1250,7 @@ function createChartOptions(
 
 :deep(.tooltip-section-title) {
   font-size: 0.7rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin-bottom: 0.5rem;
@@ -1275,13 +1279,13 @@ function createChartOptions(
 }
 
 :deep(.tooltip-label) {
-  color: #4b5563;
+  color: var(--nw-text-muted);
   margin-right: 0.5rem;
   flex-shrink: 0;
 }
 
 :deep(.tooltip-value) {
-  color: #1f2937;
+  color: var(--nw-text);
   font-weight: 600;
   margin-left: auto;
 }
@@ -1291,52 +1295,5 @@ function createChartOptions(
   #trafficGraph {
     height: 280px;
   }
-}
-
-/* ========================================
-   Dark Mode Styles
-   ======================================== */
-:global([data-theme="dark"]) .traffic-graph-container {
-  background: #1e293b;
-}
-
-:global([data-theme="dark"]) .stat-card {
-  background: #334155;
-  border-color: #475569;
-}
-
-:global([data-theme="dark"]) .stat-label {
-  color: #9ca3af;
-}
-
-:global([data-theme="dark"]) .stat-value {
-  color: #f9fafb;
-}
-
-/* Dark mode tooltips */
-:global([data-theme="dark"]) .traffic-sim-tooltip {
-  background: #1e293b !important;
-  border-color: #475569 !important;
-}
-
-:global([data-theme="dark"]) .traffic-sim-tooltip .tooltip-title {
-  color: #f9fafb;
-  border-bottom-color: #475569;
-}
-
-:global([data-theme="dark"]) .traffic-sim-tooltip .tooltip-section-title {
-  color: #9ca3af;
-}
-
-:global([data-theme="dark"]) .traffic-sim-tooltip .tooltip-label {
-  color: #d1d5db;
-}
-
-:global([data-theme="dark"]) .traffic-sim-tooltip .tooltip-value {
-  color: #f9fafb;
-}
-
-:global([data-theme="dark"]) .tooltip-value {
-  color: #f9fafb;
 }
 </style>

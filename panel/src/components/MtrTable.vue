@@ -156,11 +156,11 @@ const copyToClipboard = async () => {
 
 <style scoped>
 .mtr-table-container {
-  background: #1a1b26;
+  background: var(--nw-surface);
   border-radius: 10px;
   overflow: hidden;
   margin: 0.5rem 0;
-  border: 1px solid #2a2b3d;
+  border: 1px solid var(--nw-border);
 }
 
 .mtr-header {
@@ -168,12 +168,12 @@ const copyToClipboard = async () => {
   justify-content: space-between;
   align-items: center;
   padding: 0.875rem 1.25rem;
-  background: linear-gradient(135deg, #1e1f2e 0%, #252636 100%);
-  border-bottom: 1px solid #2a2b3d;
+  background: linear-gradient(135deg, var(--nw-surface-sunken) 0%, var(--nw-surface-hover) 100%);
+  border-bottom: 1px solid var(--nw-border);
 }
 
 .mtr-title {
-  color: #a9b1d6;
+  color: var(--nw-text-muted);
   font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, monospace;
   font-size: 0.85rem;
   font-weight: 500;
@@ -184,8 +184,8 @@ const copyToClipboard = async () => {
   align-items: center;
   gap: 0.4rem;
   padding: 0.45rem 0.9rem;
-  background: #3d59a1;
-  color: #c0caf5;
+  background: var(--nw-accent-solid);
+  color: var(--nw-on-accent);
   border: none;
   border-radius: 6px;
   font-size: 0.8rem;
@@ -195,13 +195,13 @@ const copyToClipboard = async () => {
 }
 
 .copy-btn:hover {
-  background: #5a7dcf;
+  background: color-mix(in srgb, var(--nw-accent-solid) 85%, black);
   transform: translateY(-1px);
 }
 
 .copy-btn.copied {
-  background: #9ece6a;
-  color: #1a1b26;
+  background: var(--nw-status-healthy);
+  color: var(--nw-on-accent);
 }
 
 .mtr-table-wrapper {
@@ -218,15 +218,15 @@ const copyToClipboard = async () => {
 }
 
 .mtr-data-table th {
-  background: #24253a;
-  color: #565f89;
+  background: var(--nw-surface-sunken);
+  color: var(--nw-text-muted);
   font-weight: 600;
   text-transform: uppercase;
   font-size: 0.7rem;
   letter-spacing: 0.05em;
   padding: 0.65rem 0.75rem;
   text-align: left;
-  border-bottom: 2px solid #414868;
+  border-bottom: 2px solid var(--nw-border-strong);
 }
 
 .mtr-data-table th:first-child {
@@ -239,12 +239,12 @@ const copyToClipboard = async () => {
 
 .mtr-data-table td {
   padding: 0.55rem 0.75rem;
-  border-bottom: 1px solid #2a2b3d;
-  color: #a9b1d6;
+  border-bottom: 1px solid var(--nw-border);
+  color: var(--nw-text);
 }
 
 .mtr-data-table tbody tr:hover {
-  background: rgba(61, 89, 161, 0.1);
+  background: var(--nw-surface-hover);
 }
 
 .mtr-data-table tbody tr:last-child td {
@@ -255,7 +255,7 @@ const copyToClipboard = async () => {
   width: 50px;
   text-align: center;
   font-weight: 600;
-  color: #7aa2f7 !important;
+  color: var(--nw-accent) !important;
 }
 
 .col-host {
@@ -263,12 +263,12 @@ const copyToClipboard = async () => {
 }
 
 .host-name {
-  color: #7dcfff;
+  color: var(--nw-info-fg);
   font-weight: 500;
 }
 
 .host-ip {
-  color: #565f89;
+  color: var(--nw-text-subtle);
   margin-left: 0.35rem;
   font-size: 0.75rem;
 }
@@ -279,113 +279,42 @@ const copyToClipboard = async () => {
   font-variant-numeric: tabular-nums;
 }
 
-/* Unknown hop styling */
+/* Unknown hop styling: deliberately fainter than --nw-text-subtle */
 .unknown-hop td {
-  color: #565f89;
+  color: var(--nw-border-strong);
   font-style: italic;
 }
 
 .unknown-marker {
-  color: #565f89;
+  color: var(--nw-border-strong);
 }
 
-/* Metric color classes */
+/* Metric colour scale (loss / latency): excellent → good → warning → critical.
+   The two middle steps (yellow, orange) have no status token, so they stay hex. */
 .metric-excellent {
-  color: #9ece6a !important;
+  color: var(--nw-status-healthy) !important;
   font-weight: 600;
 }
 
 .metric-good {
-  color: #e0af68 !important;
-}
-
-.metric-warning {
-  color: #ff9e64 !important;
-}
-
-.metric-critical {
-  color: #f7768e !important;
-  font-weight: 600;
-}
-
-/* ==================== LIGHT THEME ==================== */
-[data-theme="light"] .mtr-table-container {
-  background: #ffffff;
-  border-color: #e5e7eb;
-}
-
-[data-theme="light"] .mtr-header {
-  background: linear-gradient(135deg, #f9fafb 0%, #f3f4f6 100%);
-  border-bottom-color: #e5e7eb;
-}
-
-[data-theme="light"] .mtr-title {
-  color: #4b5563;
-}
-
-[data-theme="light"] .copy-btn {
-  background: #3b82f6;
-  color: #ffffff;
-}
-
-[data-theme="light"] .copy-btn:hover {
-  background: #2563eb;
-}
-
-[data-theme="light"] .copy-btn.copied {
-  background: #16a34a;
-  color: #ffffff;
-}
-
-[data-theme="light"] .mtr-data-table th {
-  background: #f3f4f6;
-  color: #6b7280;
-  border-bottom-color: #d1d5db;
-}
-
-[data-theme="light"] .mtr-data-table td {
-  border-bottom-color: #e5e7eb;
-  color: #374151;
-}
-
-[data-theme="light"] .mtr-data-table tbody tr:hover {
-  background: rgba(59, 130, 246, 0.04);
-}
-
-[data-theme="light"] .col-hop {
-  color: #2563eb !important;
-}
-
-[data-theme="light"] .host-name {
-  color: #0369a1;
-}
-
-[data-theme="light"] .host-ip {
-  color: #9ca3af;
-}
-
-[data-theme="light"] .unknown-hop td {
-  color: #d1d5db;
-}
-
-[data-theme="light"] .unknown-marker {
-  color: #d1d5db;
-}
-
-[data-theme="light"] .metric-excellent {
-  color: #16a34a !important;
-}
-
-[data-theme="light"] .metric-good {
   color: #ca8a04 !important;
 }
 
-[data-theme="light"] .metric-warning {
+.metric-warning {
   color: #ea580c !important;
 }
 
-[data-theme="light"] .metric-critical {
-  color: #dc2626 !important;
+.metric-critical {
+  color: var(--nw-status-critical) !important;
+  font-weight: 600;
+}
+
+[data-theme="dark"] .metric-good {
+  color: #e0af68 !important;
+}
+
+[data-theme="dark"] .metric-warning {
+  color: #ff9e64 !important;
 }
 
 /* ==================== MOBILE RESPONSIVE ==================== */

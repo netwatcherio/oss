@@ -2121,14 +2121,15 @@ const { connected: wsConnected } = useProbeSubscription(
   gap: 0.5rem;
   margin-top: 0.75rem;
   padding: 0.5rem 0.75rem;
-  background: rgba(59, 130, 246, 0.1);
+  background: var(--nw-accent-soft);
   border-radius: 6px;
-  color: #3b82f6;
+  color: var(--nw-accent);
   font-size: 0.85rem;
 }
 
 /* Custom badge colors */
 .badge.bg-orange {
+  /* No orange status token; literal brand-orange badge */
   background-color: #f97316 !important;
   color: white;
 }
@@ -2153,8 +2154,8 @@ const { connected: wsConnected } = useProbeSubscription(
   align-items: center;
   gap: 1rem;
   padding: 0.75rem 1rem;
-  background: var(--bs-body-bg, #fff);
-  border: 1px solid var(--bs-border-color, #dee2e6);
+  background: var(--nw-surface);
+  border: 1px solid var(--nw-border);
   border-radius: 8px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
@@ -2163,7 +2164,7 @@ const { connected: wsConnected } = useProbeSubscription(
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: var(--bs-secondary-color, #6c757d);
+  color: var(--nw-text-muted);
   font-size: 0.875rem;
   font-weight: 500;
   white-space: nowrap;
@@ -2184,29 +2185,29 @@ const { connected: wsConnected } = useProbeSubscription(
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 1rem;
-  background: var(--bs-tertiary-bg, #f8f9fa);
+  background: var(--nw-surface-sunken);
   border: 2px solid transparent;
   border-radius: 6px;
   cursor: pointer;
   font-size: 0.875rem;
   font-weight: 500;
-  color: var(--bs-body-color, #212529);
+  color: var(--nw-text);
   transition: all 0.2s ease;
 }
 
 .direction-btn:hover {
-  background: rgba(59, 130, 246, 0.1);
-  border-color: rgba(59, 130, 246, 0.3);
+  background: var(--nw-accent-soft);
+  border-color: color-mix(in srgb, var(--nw-accent) 30%, transparent);
 }
 
 .direction-btn.active {
-  background: #3b82f6;
-  border-color: #3b82f6;
-  color: white;
+  background: var(--nw-accent-solid);
+  border-color: var(--nw-accent);
+  color: var(--nw-on-accent);
 }
 
 .direction-btn.active .direction-arrow {
-  color: rgba(255, 255, 255, 0.8);
+  color: color-mix(in srgb, var(--nw-on-accent) 80%, transparent);
 }
 
 .direction-btn .agent-name {
@@ -2214,7 +2215,7 @@ const { connected: wsConnected } = useProbeSubscription(
 }
 
 .direction-btn .direction-arrow {
-  color: var(--bs-secondary-color, #6c757d);
+  color: var(--nw-text-muted);
   font-weight: 400;
 }
 
@@ -2223,20 +2224,9 @@ const { connected: wsConnected } = useProbeSubscription(
   opacity: 0.7;
 }
 
-/* Dark mode support */
-[data-theme="dark"] .direction-selector {
-  background: #1e293b;
-  border-color: #334155;
-}
-
+/* Dark mode: buttons sit one step above the surface */
 [data-theme="dark"] .direction-btn {
-  background: #334155;
-  color: #e2e8f0;
-}
-
-[data-theme="dark"] .direction-btn:hover {
-  background: rgba(59, 130, 246, 0.2);
-  border-color: rgba(59, 130, 246, 0.5);
+  background: var(--nw-surface-active);
 }
 
 /* Date Picker Styling */
@@ -2247,55 +2237,53 @@ const { connected: wsConnected } = useProbeSubscription(
 :global(.date-picker-input) {
   padding: 8px 12px !important;
   border-radius: 8px !important;
-  border: 1px solid #e5e7eb !important;
+  border: 1px solid var(--nw-border) !important;
   font-size: 14px !important;
   min-width: 260px;
-  background: white !important;
-  color: #374151 !important;
+  background: var(--nw-surface) !important;
+  color: var(--nw-text) !important;
   transition: all 0.2s ease !important;
 }
 
 :global(.date-picker-input:hover) {
-  border-color: #3b82f6 !important;
+  border-color: var(--nw-accent) !important;
 }
 
 :global(.date-picker-input:focus) {
-  border-color: #3b82f6 !important;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1) !important;
+  border-color: var(--nw-accent) !important;
+  box-shadow: var(--nw-focus-ring) !important;
   outline: none !important;
 }
 
 /* Dark mode date picker input */
 :global([data-theme="dark"] .date-picker-input) {
-  background: #1e293b !important;
-  border-color: #475569 !important;
-  color: #e2e8f0 !important;
+  border-color: var(--nw-border-strong) !important;
 }
 
 :global([data-theme="dark"] .date-picker-input:hover) {
-  border-color: #3b82f6 !important;
+  border-color: var(--nw-accent) !important;
 }
 
 /* Date picker menu styling */
 :global(.dp__menu) {
   border-radius: 12px !important;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.15) !important;
-  border: 1px solid #e5e7eb !important;
+  border: 1px solid var(--nw-border) !important;
 }
 
 :global([data-theme="dark"] .dp__menu) {
-  border-color: #475569 !important;
+  border-color: var(--nw-border-strong) !important;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4) !important;
 }
 
 /* Preset dates sidebar */
 :global(.dp__preset_ranges) {
-  border-right: 1px solid #e5e7eb !important;
+  border-right: 1px solid var(--nw-border) !important;
   padding: 8px !important;
 }
 
 :global([data-theme="dark"] .dp__preset_ranges) {
-  border-right-color: #475569 !important;
+  border-right-color: var(--nw-border-strong) !important;
 }
 
 :global(.dp__preset_range) {
@@ -2307,12 +2295,8 @@ const { connected: wsConnected } = useProbeSubscription(
 }
 
 :global(.dp__preset_range:hover) {
-  background: rgba(59, 130, 246, 0.1) !important;
-  color: #3b82f6 !important;
-}
-
-:global([data-theme="dark"] .dp__preset_range:hover) {
-  background: rgba(59, 130, 246, 0.2) !important;
+  background: var(--nw-accent-soft) !important;
+  color: var(--nw-accent) !important;
 }
 
 /* Calendar cells */
@@ -2322,17 +2306,18 @@ const { connected: wsConnected } = useProbeSubscription(
 }
 
 :global(.dp__today) {
-  border-color: #3b82f6 !important;
+  border-color: var(--nw-accent) !important;
 }
 
 :global(.dp__active_date),
 :global(.dp__range_start),
 :global(.dp__range_end) {
-  background: #3b82f6 !important;
+  background: var(--nw-accent-solid) !important;
+  color: var(--nw-on-accent) !important;
 }
 
 :global(.dp__range_between) {
-  background: rgba(59, 130, 246, 0.15) !important;
+  background: color-mix(in srgb, var(--nw-accent) 15%, transparent) !important;
 }
 
 /* AI Analysis Toggle Button */
@@ -2461,7 +2446,7 @@ const { connected: wsConnected } = useProbeSubscription(
 /* ===== Theme now uses Bootstrap CSS variables ===== */
 /* Light/dark mode handled automatically via Bootstrap variables */
 [data-theme="light"] .analysis-modal-header .close-btn:hover {
-  color: #1f2937;
+  color: var(--nw-text);
   background: rgba(0, 0, 0, 0.05);
 }
 

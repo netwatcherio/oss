@@ -345,14 +345,14 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
   align-items: center;
   gap: 1rem;
   padding: 1rem;
-  background: white;
+  background: var(--nw-surface);
   border-radius: 0.75rem;
   border: 1px solid rgba(0, 0, 0, 0.05);
   transition: all 0.2s ease;
 }
 
 .stat-item.glass {
-  background: rgba(255, 255, 255, 0.9);
+  background: color-mix(in srgb, var(--nw-surface) 90%, transparent);
   backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.2);
 }
@@ -375,7 +375,7 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
 }
 
 .progress-ring-bg {
-  stroke: #e9ecef;
+  stroke: var(--nw-border);
 }
 
 .progress-ring-fill {
@@ -384,15 +384,15 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
 }
 
 .progress-ring-fill.healthy {
-  stroke: #198754;
+  stroke: var(--nw-status-healthy);
 }
 
 .progress-ring-fill.warning {
-  stroke: #ffc107;
+  stroke: var(--nw-status-degraded);
 }
 
 .progress-ring-fill.critical {
-  stroke: #dc3545;
+  stroke: var(--nw-status-critical);
 }
 
 .ring-icon {
@@ -401,7 +401,7 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
   left: 50%;
   transform: translate(-50%, -50%);
   font-size: 1.5rem;
-  color: #6c757d;
+  color: var(--nw-text-muted);
 }
 
 /* Stat Content */
@@ -414,19 +414,19 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
   font-size: 1.75rem;
   font-weight: 700;
   line-height: 1.2;
-  color: #212529;
+  color: var(--nw-text);
 }
 
 .stat-value small {
   font-size: 0.875rem;
   font-weight: 500;
-  color: #6c757d;
+  color: var(--nw-text-muted);
   margin-left: 0.125rem;
 }
 
 .stat-label {
   font-size: 0.875rem;
-  color: #6c757d;
+  color: var(--nw-text-muted);
   margin-top: 0.125rem;
 }
 
@@ -435,20 +435,20 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
   gap: 0.75rem;
   margin-top: 0.375rem;
   font-size: 0.75rem;
-  color: #adb5bd;
+  color: var(--nw-text-subtle);
 }
 
 /* Status Colors */
 .stat-item.status-healthy .stat-value {
-  color: #198754;
+  color: var(--nw-status-healthy-fg);
 }
 
 .stat-item.status-warning .stat-value {
-  color: #997404;
+  color: var(--nw-status-degraded-fg);
 }
 
 .stat-item.status-critical .stat-value {
-  color: #dc3545;
+  color: var(--nw-status-critical-fg);
 }
 
 /* Icon Large Stats (Probes, Uptime) */
@@ -464,13 +464,13 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
 }
 
 .stat-icon-large.probes {
-  background: rgba(13, 110, 253, 0.1);
-  color: #0d6efd;
+  background: var(--nw-accent-soft);
+  color: var(--nw-accent);
 }
 
 .stat-icon-large.uptime {
-  background: rgba(25, 135, 84, 0.1);
-  color: #198754;
+  background: var(--nw-status-healthy-soft);
+  color: var(--nw-status-healthy);
 }
 
 /* Loading States */
@@ -478,7 +478,7 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
   display: inline-block;
   width: 2rem;
   height: 1.5rem;
-  background: #e9ecef;
+  background: var(--nw-surface-active);
   border-radius: 4px;
   position: relative;
   overflow: hidden;
@@ -582,19 +582,19 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
 }
 
 .health-status-text.status-healthy {
-  color: #198754;
+  color: var(--nw-status-healthy-fg);
 }
 
 .health-status-text.status-degraded {
-  color: #997404;
+  color: var(--nw-status-degraded-fg);
 }
 
 .health-status-text.status-outage {
-  color: #dc3545;
+  color: var(--nw-status-critical-fg);
 }
 
 .health-status-text.status-unknown {
-  color: #6c757d;
+  color: var(--nw-text-muted);
 }
 
 /* Make health stat slightly more prominent */
@@ -603,18 +603,18 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
 }
 
 .stat-item.health-stat.status-healthy {
-  border-left-color: #198754;
+  border-left-color: var(--nw-status-healthy);
 }
 
 .stat-item.health-stat.status-warning {
-  border-left-color: #ffc107;
+  border-left-color: var(--nw-status-degraded);
 }
 
 .stat-item.health-stat.status-critical {
-  border-left-color: #dc3545;
+  border-left-color: var(--nw-status-critical);
 }
 
 .stat-item.health-stat.status-unknown {
-  border-left-color: #6c757d;
+  border-left-color: var(--nw-status-unknown);
 }
 </style>

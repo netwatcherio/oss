@@ -155,6 +155,9 @@ type agentInfo struct {
 	PublicIPOverride string `gorm:"column:public_ip_override"`
 	Location         string
 	UpdatedAt        time.Time
+	// LastSeenAt is the agent's last check-in. Use it, not UpdatedAt, for
+	// online state: UpdatedAt also changes when someone edits the agent.
+	LastSeenAt time.Time `gorm:"column:last_seen_at"`
 }
 
 // GetWorkspaceNetworkMap builds aggregated network topology from MTR/PING/TrafficSim data
@@ -242,7 +245,7 @@ func getWorkspaceAgents(ctx context.Context, pg *gorm.DB, workspaceID uint) ([]a
 	var agents []agentInfo
 	err := pg.WithContext(ctx).
 		Table("agents").
-		Select("id, name, description, public_ip_override, location, updated_at").
+		Select("id, name, description, public_ip_override, location, updated_at, last_seen_at").
 		Where("workspace_id = ?", workspaceID).
 		Scan(&agents).Error
 	if err != nil {
@@ -567,7 +570,7 @@ func buildNetworkMap(agents []agentInfo, mtrData []mtrTrace, pingMetrics map[str
 	// final pass) inherits the agent name for agent-to-agent paths.
 	for _, agent := range agents {
 		nodeID := fmt.Sprintf("agent:%d", agent.ID)
-		isOnline := time.Since(agent.UpdatedAt) < time.Minute
+		isOnline := time.Since(agent.LastSeenAt) < time.Minute
 		status := "healthy"
 		if !isOnline {
 			status = "unknown"

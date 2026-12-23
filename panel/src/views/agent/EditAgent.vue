@@ -555,8 +555,8 @@ async function confirmClearProbes() {
 
 <style scoped>
 .card-header {
-  background-color: #f8f9fa;
-  border-bottom: 1px solid #e9ecef;
+  background-color: var(--nw-surface-sunken);
+  border-bottom: 1px solid var(--nw-border);
 }
 
 .form-label {
@@ -578,7 +578,7 @@ async function confirmClearProbes() {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--nw-backdrop);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -593,7 +593,7 @@ async function confirmClearProbes() {
 }
 
 .modal-dialog {
-  background: white;
+  background: var(--nw-surface);
   border-radius: 12px;
   width: 100%;
   max-width: 520px;
@@ -624,7 +624,7 @@ async function confirmClearProbes() {
   align-items: flex-start;
   justify-content: space-between;
   padding: 1.25rem;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--nw-border);
   gap: 1rem;
 }
 
@@ -647,20 +647,20 @@ async function confirmClearProbes() {
 }
 
 .modal-icon.icon-red {
-  background: #dc2626;
+  background: var(--nw-status-critical);
 }
 
 .modal-title {
   margin: 0;
   font-size: 1.125rem;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--nw-text);
 }
 
 .modal-subtitle {
   margin: 0.25rem 0 0 0;
   font-size: 0.813rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
 }
 
 .modal-close {
@@ -668,15 +668,15 @@ async function confirmClearProbes() {
   border: none;
   padding: 0.5rem;
   cursor: pointer;
-  color: #9ca3af;
+  color: var(--nw-text-subtle);
   border-radius: 6px;
   transition: all 0.15s;
   flex-shrink: 0;
 }
 
 .modal-close:hover {
-  background: #f3f4f6;
-  color: #374151;
+  background: var(--nw-surface-hover);
+  color: var(--nw-text);
 }
 
 .modal-body {
@@ -690,28 +690,12 @@ async function confirmClearProbes() {
   align-items: center;
   gap: 0.75rem;
   padding: 1rem 1.25rem;
-  border-top: 1px solid #e5e7eb;
-  background: #f9fafb;
+  border-top: 1px solid var(--nw-border);
+  background: var(--nw-surface-sunken);
 }
 
 .modal-footer .btn {
   padding: 0.5rem 1rem;
   font-size: 0.875rem;
-}
-
-[data-theme="dark"] .modal-dialog {
-  background: #1f2937;
-}
-
-[data-theme="dark"] .modal-header {
-  border-bottom-color: #374151;
-}
-
-[data-theme="dark"] .modal-title {
-  color: #f9fafb;
-}
-
-[data-theme="dark"] .modal-subtitle {
-  color: #9ca3af;
 }
 </style>

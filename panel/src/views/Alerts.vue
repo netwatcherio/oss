@@ -329,7 +329,7 @@ onMounted(loadData);
 
 <style scoped>
 .stat-card {
-  background: var(--bg-card, white);
+  background: var(--nw-surface);
   border-radius: 0.75rem;
   padding: 1.25rem;
   box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
@@ -368,24 +368,25 @@ onMounted(loadData);
 }
 
 .stat-label {
-  color: var(--text-muted, #6b7280);
+  color: var(--nw-text-muted);
   margin-bottom: 0;
   font-size: 0.875rem;
 }
 
 .card {
+  background: var(--nw-surface);
   border: none;
   border-radius: 0.75rem;
   box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
 }
 
 .table th {
-  background-color: var(--bg-subtle, #f8f9fa);
+  background-color: var(--nw-surface-sunken);
   font-weight: 600;
   text-transform: uppercase;
   font-size: 0.75rem;
   letter-spacing: 0.05em;
-  border-bottom: 2px solid var(--border-color, #e9ecef);
+  border-bottom: 2px solid var(--nw-border);
 }
 
 .agent-link, .probe-link {
@@ -394,7 +395,7 @@ onMounted(loadData);
 }
 
 .agent-link:hover, .probe-link:hover {
-  color: var(--bs-primary-dark, #0056b3);
+  color: var(--nw-accent-fg);
   text-decoration: underline !important;
 }
 
@@ -408,29 +409,22 @@ onMounted(loadData);
 
 .target-cell code {
   font-size: 0.8rem;
-  background: var(--bg-subtle, #f8f9fa);
+  background: var(--nw-surface-sunken);
   padding: 0.15rem 0.35rem;
   border-radius: 0.25rem;
 }
 
+/* Solid badge with white text: the darker violet keeps contrast in both themes */
 .bg-purple {
   background-color: #7c3aed !important;
 }
 
 /* Dark mode support */
-:global([data-theme="dark"]) .stat-card {
-  background: #1f2937;
+[data-theme="dark"] .table th {
+  background-color: var(--nw-surface-active);
 }
 
-:global([data-theme="dark"]) .card {
-  background: #1f2937;
-}
-
-:global([data-theme="dark"]) .table th {
-  background-color: #374151;
-}
-
-:global([data-theme="dark"]) .target-cell code {
-  background: #374151;
+[data-theme="dark"] .target-cell code {
+  background: var(--nw-surface-active);
 }
 </style>

@@ -233,9 +233,7 @@ class NetworkVisualization {
       .attr('class', 'network-tooltip')
       .style('position', 'absolute')
       .style('visibility', 'hidden')
-      .style('background', 'rgba(0, 0, 0, 0.9)')
-      .style('color', 'white')
-      .style('padding', '10px')
+            .style('padding', '10px')
       .style('border-radius', '5px')
       .style('font-size', '14px')
       .style('pointer-events', 'none')
@@ -258,7 +256,6 @@ class NetworkVisualization {
       .attr('class', 'network-title')
       .style('font-size', '20px')
       .style('font-weight', 'bold')
-      .style('fill', '#c0caf5')
       .text('Network Topology');
   }
 
@@ -284,7 +281,7 @@ class NetworkVisualization {
       .data(this.links)
       .enter()
       .append('line')
-      .attr('stroke', '#999')
+      .style('stroke', 'var(--nw-text-subtle)')
       .attr('stroke-opacity', 0.6)
       .attr('stroke-width', d => Math.sqrt(d.paths.size) * 2);
 
@@ -301,8 +298,8 @@ class NetworkVisualization {
     // Add circles
     nodeSelection.append('circle')
       .attr('r', this.nodeRadius)
-      .attr('fill', d => this.getNodeColor(d))
-      .attr('stroke', '#fff')
+      .style('fill', d => this.getNodeColor(d))
+      .style('stroke', 'var(--nw-surface)')
       .attr('stroke-width', 2)
       .style('cursor', 'pointer');
 
@@ -310,7 +307,7 @@ class NetworkVisualization {
     nodeSelection.append('text')
       .attr('dy', 5)
       .attr('text-anchor', 'middle')
-      .attr('fill', 'white')
+      .attr('class', 'nw-node-label')
       .style('font-weight', 'bold')
       .style('pointer-events', 'none')
       .text(d => d.label);
@@ -423,8 +420,9 @@ class NetworkVisualization {
   }
 
   private getNodeColor(node: Node): string {
-    if (node.isUnknown) return '#999';
+    if (node.isUnknown) return 'var(--nw-status-unknown)';
     
+    // Five-step quality scale: each step is meaningful, so these stay literal.
     const packetLossColors = ['#22c55e', '#84cc16', '#eab308', '#f97316', '#ef4444'];
     const latencyColors = ['#22c55e', '#84cc16', '#eab308', '#f97316', '#ef4444'];
     
@@ -450,7 +448,7 @@ class NetworkVisualization {
       { color: '#eab308', label: 'Fair' },
       { color: '#f97316', label: 'Poor' },
       { color: '#ef4444', label: 'Critical' },
-      { color: '#999', label: 'Unknown' },
+      { color: 'var(--nw-status-unknown)', label: 'Unknown' },
     ];
 
     const legend = this.svg.append('g')
@@ -465,8 +463,8 @@ class NetworkVisualization {
     items.append('rect')
       .attr('width', 18)
       .attr('height', 18)
-      .attr('fill', d => d.color)
-      .attr('stroke', '#fff')
+      .style('fill', d => d.color)
+      .style('stroke', 'var(--nw-surface)')
       .attr('stroke-width', 1);
 
     items.append('text')
@@ -474,8 +472,7 @@ class NetworkVisualization {
       .attr('y', 14)
       .attr('class', 'legend-text')
       .text(d => d.label)
-      .style('font-size', '12px')
-      .style('fill', '#c0caf5');
+      .style('font-size', '12px');
   }
 
   public setLayout(mode: 'force' | 'hierarchical') {
@@ -531,14 +528,9 @@ interface Link extends d3.SimulationLinkDatum<Node> {
   position: relative;
   width: 100%;
   min-height: 700px;
-  background: #f8f9fa;  /* Light mode default */
+  background: var(--nw-bg);
   border-radius: 8px;
   overflow: hidden;
-}
-
-/* Dark mode container */
-:global([data-theme="dark"]) .network-map-container {
-  background: #0f172a;
 }
 
 .controls {
@@ -546,26 +538,24 @@ interface Link extends d3.SimulationLinkDatum<Node> {
   top: 10px;
   right: 10px;
   z-index: 100;
-  background: white;  /* Light mode default */
+  background: var(--nw-surface);
   padding: 12px;
   border-radius: 6px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   display: flex;
   gap: 10px;
   align-items: center;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--nw-border);
 }
 
-:global([data-theme="dark"]) .controls {
-  background: #1e293b;
-  border-color: #374151;
+[data-theme="dark"] .controls {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
 .control-btn {
   padding: 6px 12px;
-  background: #3b82f6;
-  color: white;
+  background: var(--nw-accent-solid);
+  color: var(--nw-on-accent);
   border: none;
   border-radius: 4px;
   cursor: pointer;
@@ -574,33 +564,22 @@ interface Link extends d3.SimulationLinkDatum<Node> {
 }
 
 .control-btn:hover {
-  background: #2563eb;
+  background: color-mix(in srgb, var(--nw-accent-solid) 85%, black);
 }
 
 .control-select {
   padding: 6px 12px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--nw-border);
   border-radius: 4px;
   font-size: 14px;
-  background: white;  /* Light mode default */
-  color: #374151;
+  background: var(--nw-surface);
+  color: var(--nw-text);
   cursor: pointer;
 }
 
-:global([data-theme="dark"]) .control-select {
-  background: #1e293b;
-  border-color: #374151;
-  color: #e2e8f0;
-}
-
 .control-select option {
-  background: white;
-  color: #374151;
-}
-
-:global([data-theme="dark"]) .control-select option {
-  background: #1e293b;
-  color: #e2e8f0;
+  background: var(--nw-surface);
+  color: var(--nw-text);
 }
 
 .network-map {
@@ -609,11 +588,12 @@ interface Link extends d3.SimulationLinkDatum<Node> {
   position: relative;
 }
 
-/* Global styles for D3 elements */
-:global(.network-tooltip) {
+/* D3 elements are appended at runtime, so reach them with :deep() */
+.network-map :deep(.network-tooltip) {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-  background: #1e293b !important;
-  border: 1px solid #374151;
+  background: var(--nw-surface) !important;
+  color: var(--nw-text) !important;
+  border: 1px solid var(--nw-border);
 }
 
 :global(.node circle) {
@@ -624,39 +604,21 @@ interface Link extends d3.SimulationLinkDatum<Node> {
   transform: scale(1.1);
 }
 
-/* Light mode overrides */
-:global([data-theme="light"]) .network-map-container {
-  background: #f8f9fa;
+/* Map text reads tokens directly, so it follows theme changes without a redraw.
+   The halo (stroke painted under the fill) keeps labels legible over links and fills. */
+.network-map :deep(.network-title) {
+  fill: var(--nw-text);
 }
 
-:global([data-theme="light"]) .controls {
-  background: white;
-  border-color: #e5e7eb;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+.network-map :deep(.legend-text) {
+  fill: var(--nw-text-muted);
 }
 
-:global([data-theme="light"]) .control-select {
-  background: white;
-  border-color: #e5e7eb;
-  color: #374151;
-}
-
-:global([data-theme="light"]) .control-select option {
-  background: white;
-  color: #374151;
-}
-
-:global([data-theme="light"]) .network-tooltip {
-  background: white !important;
-  color: #374151 !important;
-  border-color: #e5e7eb !important;
-}
-
-:global([data-theme="light"]) .network-title {
-  fill: #1f2937 !important;
-}
-
-:global([data-theme="light"]) .legend-text {
-  fill: #374151 !important;
+.network-map :deep(.nw-node-label) {
+  fill: var(--nw-text);
+  stroke: var(--nw-surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 </style>

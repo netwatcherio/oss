@@ -31,6 +31,15 @@
   --nw-accent: #206bc4;
   --nw-accent-soft: rgba(32, 107, 196, 0.10);
   --nw-accent-ring: rgba(32, 107, 196, 0.45);
+  --nw-accent-fg: #1a569d;      /* accent used as text on --nw-accent-soft */
+  --nw-accent-solid: #206bc4;   /* fill for buttons/toggles; matches .btn-primary */
+  --nw-on-accent: #ffffff;      /* text on --nw-accent-solid */
+  --nw-focus-ring: 0 0 0 3px var(--nw-accent-ring);
+
+  /* Info (neutral notices) */
+  --nw-info: #0ea5e9;
+  --nw-info-soft: rgba(14, 165, 233, 0.12);
+  --nw-info-fg: #0369a1;
 
   /* Status — solid fill, soft tint, and readable text on the tint */
   --nw-status-healthy: #10b981;
@@ -53,6 +62,21 @@
   --nw-status-unknown-soft: rgba(148, 163, 184, 0.16);
   --nw-status-unknown-fg: #475569;
 
+  /* Chart series (categorical, in order) and chart chrome */
+  --nw-series-1: #3b82f6;
+  --nw-series-2: #10b981;
+  --nw-series-3: #f59e0b;
+  --nw-series-4: #8b5cf6;
+  --nw-series-5: #ef4444;
+  --nw-series-6: #06b6d4;
+  --nw-series-7: #f97316;
+  --nw-series-8: #64748b;
+  --nw-chart-grid: #e2e8f0;
+  --nw-chart-axis: #64748b;
+
+  /* Overlays */
+  --nw-backdrop: rgba(15, 23, 42, 0.5);
+
   /* Shape & depth */
   --nw-radius-sm: 4px;
   --nw-radius: 8px;
@@ -71,13 +95,14 @@
 
 :root[data-theme="dark"] {
   --nw-bg: #0f172a;
-  --nw-surface: #111a2e;
-  --nw-surface-sunken: #0b1324;
-  --nw-surface-hover: #1a2540;
-  --nw-surface-active: #24314f;
+  /* Matches the dark card/form surfaces in public/assets/custom.css */
+  --nw-surface: #1e293b;
+  --nw-surface-sunken: #172033;
+  --nw-surface-hover: #273449;
+  --nw-surface-active: #334155;
 
-  --nw-border: #23304a;
-  --nw-border-strong: #334155;
+  --nw-border: #334155;
+  --nw-border-strong: #475569;
 
   --nw-text: #e5e7eb;
   --nw-text-muted: #94a3b8;
@@ -86,6 +111,13 @@
   --nw-accent: #60a5fa;
   --nw-accent-soft: rgba(96, 165, 250, 0.14);
   --nw-accent-ring: rgba(96, 165, 250, 0.55);
+  --nw-accent-fg: #93c5fd;
+  --nw-accent-solid: #206bc4;
+  --nw-on-accent: #ffffff;
+
+  --nw-info: #38bdf8;
+  --nw-info-soft: rgba(56, 189, 248, 0.14);
+  --nw-info-fg: #7dd3fc;
 
   --nw-status-healthy: #34d399;
   --nw-status-healthy-soft: rgba(52, 211, 153, 0.12);
@@ -107,6 +139,19 @@
   --nw-status-unknown-soft: rgba(100, 116, 139, 0.20);
   --nw-status-unknown-fg: #cbd5e1;
 
+  --nw-series-1: #60a5fa;
+  --nw-series-2: #34d399;
+  --nw-series-3: #fbbf24;
+  --nw-series-4: #a78bfa;
+  --nw-series-5: #f87171;
+  --nw-series-6: #22d3ee;
+  --nw-series-7: #fb923c;
+  --nw-series-8: #94a3b8;
+  --nw-chart-grid: #334155;
+  --nw-chart-axis: #94a3b8;
+
+  --nw-backdrop: rgba(2, 6, 23, 0.7);
+
   --nw-shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
 
   --nw-globe-ocean: #0a1222;
@@ -123,6 +168,10 @@
  */
 :root,
 :root[data-theme="dark"] {
+  --bs-body-bg: var(--nw-bg);
+  --bs-body-color: var(--nw-text);
+  --bs-border-color: var(--nw-border);
+
   --bs-secondary-color: var(--nw-text-muted);
   --bs-tertiary-color: var(--nw-text-subtle);
   --bs-emphasis-color: var(--nw-text);

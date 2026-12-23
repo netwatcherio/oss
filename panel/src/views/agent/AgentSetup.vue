@@ -336,40 +336,41 @@ function goToAgent() {
   align-items: center;
   gap: 16px;
   padding: 20px 24px;
-  background: var(--bs-success-bg-subtle, #d1e7dd);
-  border: 1px solid var(--bs-success-border-subtle, #badbcc);
+  background: var(--nw-status-healthy-soft);
+  border: 1px solid var(--nw-status-healthy);
   border-radius: 12px;
-  color: var(--bs-success-text-emphasis, #0a3622);
+  color: var(--nw-status-healthy-fg);
 }
 
 .setup-banner-icon {
   font-size: 2.5rem;
-  color: var(--bs-success, #198754);
+  color: var(--nw-status-healthy);
   flex-shrink: 0;
 }
 
 .setup-banner h4 {
-  color: var(--bs-success-text-emphasis, #0a3622);
+  color: var(--nw-status-healthy-fg);
 }
 
 .pin-display {
   display: flex;
   align-items: center;
   gap: 12px;
-  background: var(--bs-tertiary-bg, #f8f9fa);
+  background: var(--nw-surface-sunken);
   padding: 12px 16px;
   border-radius: 8px;
-  border: 1px solid var(--bs-border-color, #dee2e6);
+  border: 1px solid var(--nw-border);
 }
 
 .pin-code {
   font-size: 1.5rem;
   font-weight: 700;
   letter-spacing: 3px;
-  color: var(--bs-primary, #0d6efd);
+  color: var(--nw-accent);
   flex: 1;
 }
 
+/* Terminal-style block: dark in both themes on purpose */
 .command-block {
   position: relative;
   background: #1e1e1e;
@@ -406,7 +407,7 @@ function goToAgent() {
 }
 
 .card-header {
-  background-color: var(--bs-tertiary-bg, #f8f9fa);
-  border-bottom: 1px solid var(--bs-border-color, #e9ecef);
+  background-color: var(--nw-surface-sunken);
+  border-bottom: 1px solid var(--nw-border);
 }
 </style>

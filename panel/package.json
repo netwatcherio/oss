@@ -10,7 +10,8 @@
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:report": "playwright show-report e2e/playwright-report",
-    "screenshots": "playwright test -c playwright.screenshots.config.ts"
+    "screenshots": "playwright test -c playwright.screenshots.config.ts screenshots.capture",
+    "screenshots:themes": "playwright test -c playwright.screenshots.config.ts theme-sweep.capture"
   },
   "dependencies": {
     "@types/axios": "^0.14.0",

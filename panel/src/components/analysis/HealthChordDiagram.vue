@@ -18,8 +18,8 @@ const emit = defineEmits<{
 const svgRef = ref<SVGSVGElement | null>(null)
 const empty = ref(false)
 
-// Solid fills for SVG (CSS vars resolve fine in modern browsers, but
-// hex keeps the exported/printed SVG self-contained).
+// Five-step health grade scale: kept as literal hex on purpose (each step
+// is meaningful, and hex keeps the exported/printed SVG self-contained).
 const gradeFill: Record<string, string> = {
   excellent: '#2fb344',
   good: '#4b7bec',
@@ -28,6 +28,9 @@ const gradeFill: Record<string, string> = {
   critical: '#d63939',
   unknown: '#868e96',
 }
+const legendGrades = (['excellent', 'good', 'fair', 'poor', 'critical'] as const).map(
+  (grade) => [grade, gradeFill[grade]] as const,
+)
 
 function linkTitle(l: AgentMeshLink): string {
   return (
@@ -201,7 +204,7 @@ watch(() => props.selectedLink, render)
     </div>
     <svg v-show="!empty" ref="svgRef" class="chord-svg" />
     <div v-if="!empty" class="chord-legend">
-      <span v-for="(color, grade) in { excellent: '#2fb344', good: '#4b7bec', fair: '#f59f00', poor: '#f76707', critical: '#d63939' }"
+      <span v-for="[grade, color] in legendGrades"
         :key="grade" class="legend-item">
         <span class="legend-swatch" :style="{ background: color }" />{{ grade }}
       </span>

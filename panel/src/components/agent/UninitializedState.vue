@@ -173,24 +173,24 @@ async function copyPinText(text: string, field: string) {
 
 .empty-state h5 {
   margin-bottom: 0.5rem;
-  color: #212529;
+  color: var(--nw-text);
 }
 
 .empty-state p {
-  color: #6c757d;
+  color: var(--nw-text-muted);
   margin-bottom: 1rem;
 }
 
 .init-card {
   max-width: 720px;
   margin: 0 auto;
-  border: 1px solid rgba(0, 0, 0, 0.1);
+  border: 1px solid var(--nw-border);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
 }
 
 .init-card .card-header {
-  background: rgba(13, 110, 253, 0.05);
-  border-bottom: 1px solid rgba(13, 110, 253, 0.1);
+  background: color-mix(in srgb, var(--nw-accent) 5%, transparent);
+  border-bottom: 1px solid var(--nw-accent-soft);
 }
 
 .pin-display {
@@ -199,8 +199,8 @@ async function copyPinText(text: string, field: string) {
   gap: 0.75rem;
   margin-bottom: 1rem;
   padding: 1rem;
-  background: var(--bs-tertiary-bg, #f8f9fa);
-  border: 1px solid var(--bs-border-color, #dee2e6);
+  background: var(--nw-surface-sunken);
+  border: 1px solid var(--nw-border);
   border-radius: 0.5rem;
 }
 
@@ -208,11 +208,12 @@ async function copyPinText(text: string, field: string) {
   font-size: 1.5rem;
   font-weight: 700;
   letter-spacing: 3px;
-  color: var(--bs-primary, #0d6efd);
+  color: var(--nw-accent);
   flex: 1;
   background: transparent;
 }
 
+/* Terminal-style block: dark in both themes on purpose */
 .code-block {
   position: relative;
   background: #1e1e1e;
@@ -246,7 +247,7 @@ async function copyPinText(text: string, field: string) {
 h6 {
   font-size: 0.875rem;
   font-weight: 600;
-  color: #495057;
+  color: var(--nw-text-muted);
   margin-bottom: 0.5rem;
 }
 

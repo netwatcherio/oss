@@ -399,26 +399,15 @@ onMounted(() => {
 }
 
 .alert-danger {
-    background: rgba(var(--bs-danger-rgb), 0.1);
-    color: var(--bs-danger);
-    border: 1px solid rgba(var(--bs-danger-rgb), 0.3);
+    background: var(--nw-status-critical-soft);
+    color: var(--nw-status-critical-fg);
+    border: 1px solid color-mix(in srgb, var(--nw-status-critical) 30%, transparent);
 }
 
 .alert-success {
-    background: rgba(var(--bs-success-rgb), 0.1);
-    color: var(--bs-success);
-    border: 1px solid rgba(var(--bs-success-rgb), 0.3);
-}
-
-[data-theme="dark"] .alert-danger {
-  background: rgba(239, 68, 68, 0.15);
-  color: #fca5a5;
-  border-color: rgba(239, 68, 68, 0.3);
-}
-[data-theme="dark"] .alert-success {
-  background: rgba(34, 197, 94, 0.15);
-  color: #86efac;
-  border-color: rgba(34, 197, 94, 0.3);
+    background: var(--nw-status-healthy-soft);
+    color: var(--nw-status-healthy-fg);
+    border: 1px solid color-mix(in srgb, var(--nw-status-healthy) 30%, transparent);
 }
 
 /* Generated Link */
@@ -757,20 +746,13 @@ onMounted(() => {
     animation: spin 1s linear infinite;
 }
 
-[data-theme="light"] .modal-header {
-    border-bottom-color: #e5e7eb;
-}
-
-[data-theme="light"] .modal-header h3 {
-    color: #1f2937;
-}
-
+/* Light-only tweaks. Rules that only restated the base colours were removed:
+   the base rules read Bootstrap vars that already map onto the tokens. */
 [data-theme="light"] .close-btn {
-    color: #9ca3af;
+    color: var(--nw-text-subtle);
 }
 
 [data-theme="light"] .close-btn:hover {
-    color: #1f2937;
     background: rgba(0, 0, 0, 0.05);
 }
 
@@ -780,67 +762,31 @@ onMounted(() => {
 }
 
 [data-theme="light"] .link-input {
-    background: #f9fafb;
-    border-color: #d1d5db;
-    color: #1f2937;
-}
-
-[data-theme="light"] .link-note {
-    color: #6b7280;
+    background: var(--nw-surface-sunken);
+    border-color: var(--nw-border-strong);
 }
 
 [data-theme="light"] .create-section {
-    background: #f9fafb;
-}
-
-[data-theme="light"] .create-section h4 {
-    color: #1f2937;
-}
-
-[data-theme="light"] .form-group label {
-    color: #6b7280;
+    background: var(--nw-surface-sunken);
 }
 
 [data-theme="light"] .expiry-btn {
-    background: #ffffff;
-    border-color: #d1d5db;
-    color: #6b7280;
+    background: var(--nw-surface);
+    border-color: var(--nw-border-strong);
 }
 
 [data-theme="light"] .expiry-btn:hover {
-    border-color: #6366f1;
-    color: #1f2937;
-}
-
-[data-theme="light"] .expiry-unit {
-    color: #6b7280;
-}
-
-[data-theme="light"] .checkbox-label span {
-    color: #1f2937;
+    border-color: var(--nw-accent);
+    color: var(--nw-text);
 }
 
 [data-theme="light"] .form-control {
-    background: #ffffff;
-    border-color: #d1d5db;
-    color: #1f2937;
-}
-
-[data-theme="light"] .existing-links-section h4 {
-    color: #1f2937;
+    background: var(--nw-surface);
+    border-color: var(--nw-border-strong);
 }
 
 [data-theme="light"] .share-link-item {
-    background: #f9fafb;
-    border-color: #e5e7eb;
-}
-
-[data-theme="light"] .link-token code {
-    color: #1f2937;
-}
-
-[data-theme="light"] .link-meta {
-    color: #6b7280;
+    background: var(--nw-surface-sunken);
 }
 
 [data-theme="light"] .revoke-btn {
@@ -852,11 +798,11 @@ onMounted(() => {
 }
 
 [data-theme="light"] .no-links {
-    color: #9ca3af;
+    color: var(--nw-text-subtle);
 }
 
 [data-theme="light"] .loading-state {
-    color: #9ca3af;
+    color: var(--nw-text-subtle);
 }
 
 /* ==================== MOBILE RESPONSIVE ==================== */

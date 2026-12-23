@@ -375,7 +375,7 @@ const formatTimestamp = (result: ProbeData): string => {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.75);
+  background: var(--nw-backdrop);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -385,15 +385,15 @@ const formatTimestamp = (result: ProbeData): string => {
 }
 
 .mtr-modal {
-  background: linear-gradient(180deg, #1a1b26 0%, #16161e 100%);
+  background: linear-gradient(180deg, var(--nw-surface) 0%, var(--nw-surface-sunken) 100%);
   border-radius: 16px;
   width: 100%;
   max-width: 1100px;
   max-height: 90vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 25px 80px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(122, 162, 247, 0.1);
-  border: 1px solid #2a2b3d;
+  box-shadow: 0 25px 80px -12px rgba(0, 0, 0, 0.15), 0 0 0 1px rgba(0, 0, 0, 0.05);
+  border: 1px solid var(--nw-border);
 }
 
 .mtr-modal-header {
@@ -401,14 +401,14 @@ const formatTimestamp = (result: ProbeData): string => {
   justify-content: space-between;
   align-items: center;
   padding: 1.25rem 1.5rem;
-  background: linear-gradient(135deg, #1e1f2e 0%, #252636 100%);
-  border-bottom: 1px solid #2a2b3d;
+  background: linear-gradient(135deg, var(--nw-surface-sunken) 0%, var(--nw-surface-hover) 100%);
+  border-bottom: 1px solid var(--nw-border);
   border-radius: 16px 16px 0 0;
 }
 
 .mtr-modal-title {
   margin: 0;
-  color: #c0caf5;
+  color: var(--nw-text);
   font-size: 1.15rem;
   font-weight: 600;
   display: flex;
@@ -417,22 +417,22 @@ const formatTimestamp = (result: ProbeData): string => {
 }
 
 .mtr-modal-title i {
-  color: #7aa2f7;
+  color: var(--nw-accent);
 }
 
 .node-badge {
-  background: linear-gradient(135deg, #3d59a1 0%, #2a3f73 100%);
+  background: var(--nw-accent-soft);
   padding: 0.35rem 0.75rem;
   border-radius: 6px;
   font-size: 0.85rem;
   font-weight: 500;
-  color: #c0caf5;
+  color: var(--nw-accent-fg);
 }
 
 .close-btn {
   background: transparent;
   border: 1px solid transparent;
-  color: #565f89;
+  color: var(--nw-text-subtle);
   font-size: 1.25rem;
   cursor: pointer;
   padding: 0.5rem;
@@ -444,9 +444,9 @@ const formatTimestamp = (result: ProbeData): string => {
 }
 
 .close-btn:hover {
-  background: rgba(247, 118, 142, 0.1);
-  border-color: rgba(247, 118, 142, 0.2);
-  color: #f7768e;
+  background: var(--nw-status-critical-soft);
+  border-color: var(--nw-status-critical-soft);
+  color: var(--nw-status-critical);
 }
 
 .mtr-modal-body {
@@ -458,7 +458,7 @@ const formatTimestamp = (result: ProbeData): string => {
 .no-data {
   text-align: center;
   padding: 4rem 2rem;
-  color: #565f89;
+  color: var(--nw-text-subtle);
 }
 
 .no-data i {
@@ -477,9 +477,9 @@ const formatTimestamp = (result: ProbeData): string => {
   gap: 2rem;
   margin-bottom: 1.25rem;
   padding: 1.25rem 1.5rem;
-  background: linear-gradient(135deg, #1e1f2e 0%, #252636 100%);
+  background: linear-gradient(135deg, var(--nw-surface-sunken) 0%, var(--nw-surface-hover) 100%);
   border-radius: 12px;
-  border: 1px solid #2a2b3d;
+  border: 1px solid var(--nw-border);
 }
 
 .summary-stat {
@@ -489,19 +489,19 @@ const formatTimestamp = (result: ProbeData): string => {
 }
 
 .summary-stat.warning .stat-value {
-  color: #ff9e64;
+  color: var(--nw-status-degraded);
 }
 
 .stat-value {
   font-size: 1.5rem;
   font-weight: 700;
-  color: #c0caf5;
+  color: var(--nw-text);
   font-variant-numeric: tabular-nums;
 }
 
 .stat-label {
   font-size: 0.7rem;
-  color: #565f89;
+  color: var(--nw-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-weight: 500;
@@ -512,10 +512,10 @@ const formatTimestamp = (result: ProbeData): string => {
   align-items: center;
   gap: 0.75rem;
   padding: 0.875rem 1.25rem;
-  background: rgba(255, 158, 100, 0.08);
-  border: 1px solid rgba(255, 158, 100, 0.2);
+  background: var(--nw-status-degraded-soft);
+  border: 1px solid color-mix(in srgb, var(--nw-status-degraded) 20%, transparent);
   border-radius: 10px;
-  color: #ff9e64;
+  color: var(--nw-status-degraded-fg);
   margin-bottom: 1.25rem;
   font-size: 0.9rem;
 }
@@ -531,19 +531,19 @@ const formatTimestamp = (result: ProbeData): string => {
 }
 
 .traceroute-item {
-  border: 1px solid #2a2b3d;
+  border: 1px solid var(--nw-border);
   border-radius: 12px;
   overflow: hidden;
   transition: all 0.2s;
 }
 
 .traceroute-item:hover {
-  border-color: #3d59a1;
+  border-color: var(--nw-accent-ring);
 }
 
 .traceroute-item.route-changed {
-  border-color: rgba(255, 158, 100, 0.4);
-  box-shadow: 0 0 0 1px rgba(255, 158, 100, 0.1), inset 0 0 20px rgba(255, 158, 100, 0.02);
+  border-color: color-mix(in srgb, var(--nw-status-degraded) 30%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--nw-status-degraded) 8%, transparent);
 }
 
 .traceroute-header {
@@ -551,15 +551,15 @@ const formatTimestamp = (result: ProbeData): string => {
   justify-content: space-between;
   align-items: center;
   padding: 0.65rem 1.25rem;
-  background: linear-gradient(135deg, #1e1f2e 0%, #252636 100%);
-  border-bottom: 1px solid #2a2b3d;
+  background: linear-gradient(135deg, var(--nw-surface-sunken) 0%, var(--nw-surface-hover) 100%);
+  border-bottom: 1px solid var(--nw-border);
 }
 
 .traceroute-time {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: #7aa2f7;
+  color: var(--nw-accent);
   font-size: 0.85rem;
   font-weight: 500;
 }
@@ -573,8 +573,8 @@ const formatTimestamp = (result: ProbeData): string => {
   align-items: center;
   gap: 0.35rem;
   padding: 0.3rem 0.65rem;
-  background: rgba(255, 158, 100, 0.15);
-  color: #ff9e64;
+  background: var(--nw-status-degraded-soft);
+  color: var(--nw-status-degraded-fg);
   border-radius: 6px;
   font-size: 0.75rem;
   font-weight: 600;
@@ -585,7 +585,7 @@ const formatTimestamp = (result: ProbeData): string => {
 /* Route Diff Display */
 .route-diff-container {
   margin: 0.75rem 1rem;
-  border: 1px solid #3d3e50;
+  border: 1px solid var(--nw-border-strong);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -595,8 +595,8 @@ const formatTimestamp = (result: ProbeData): string => {
   align-items: center;
   gap: 0.5rem;
   padding: 0.6rem 1rem;
-  background: #252636;
-  color: #7aa2f7;
+  background: var(--nw-surface-sunken);
+  color: var(--nw-accent);
   cursor: pointer;
   font-size: 0.85rem;
   font-weight: 500;
@@ -604,12 +604,12 @@ const formatTimestamp = (result: ProbeData): string => {
 }
 
 .route-diff-header:hover {
-  background: #2d2e40;
+  background: var(--nw-surface-active);
 }
 
 .route-diff-content {
   padding: 1rem;
-  background: #1a1b26;
+  background: var(--nw-surface);
 }
 
 .route-diff-columns {
@@ -619,7 +619,7 @@ const formatTimestamp = (result: ProbeData): string => {
 }
 
 .route-column {
-  background: #1e1f2e;
+  background: var(--nw-surface-sunken);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -635,13 +635,13 @@ const formatTimestamp = (result: ProbeData): string => {
 }
 
 .route-column.previous .column-header {
-  background: rgba(247, 118, 142, 0.1);
-  color: #f7768e;
+  background: var(--nw-status-critical-soft);
+  color: var(--nw-status-critical);
 }
 
 .route-column.current .column-header {
-  background: rgba(158, 206, 106, 0.1);
-  color: #9ece6a;
+  background: var(--nw-status-healthy-soft);
+  color: var(--nw-status-healthy);
 }
 
 .hop-list {
@@ -659,200 +659,50 @@ const formatTimestamp = (result: ProbeData): string => {
 }
 
 .hop-item:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--nw-surface-hover);
 }
 
 .hop-number {
   min-width: 20px;
-  color: #565f89;
+  color: var(--nw-text-subtle);
   font-weight: 600;
 }
 
 .hop-ip {
-  color: #c0caf5;
+  color: var(--nw-text);
 }
 
 /* Diff highlighting */
 .hop-added {
-  background: rgba(158, 206, 106, 0.15);
-  border-left: 3px solid #9ece6a;
+  background: var(--nw-status-healthy-soft);
+  border-left: 3px solid var(--nw-status-healthy);
 }
 
 .hop-added .hop-ip {
-  color: #9ece6a;
+  color: var(--nw-status-healthy);
 }
 
 .hop-removed {
-  background: rgba(247, 118, 142, 0.15);
-  border-left: 3px solid #f7768e;
+  background: var(--nw-status-critical-soft);
+  border-left: 3px solid var(--nw-status-critical);
 }
 
 .hop-removed .hop-ip {
-  color: #f7768e;
+  color: var(--nw-status-critical);
 }
 
 .hop-changed {
-  background: rgba(224, 175, 104, 0.15);
-  border-left: 3px solid #e0af68;
+  background: var(--nw-status-degraded-soft);
+  border-left: 3px solid var(--nw-status-degraded);
 }
 
 .hop-changed .hop-ip {
-  color: #e0af68;
+  color: var(--nw-status-degraded);
 }
 
-/* ==================== LIGHT THEME ==================== */
-[data-theme="light"] .mtr-modal {
-  background: linear-gradient(180deg, #ffffff 0%, #f9fafb 100%);
-  border-color: #e5e7eb;
-  box-shadow: 0 25px 80px -12px rgba(0, 0, 0, 0.15), 0 0 0 1px rgba(0, 0, 0, 0.05);
-}
-
-[data-theme="light"] .mtr-modal-header {
-  background: linear-gradient(135deg, #f9fafb 0%, #f3f4f6 100%);
-  border-bottom-color: #e5e7eb;
-}
-
-[data-theme="light"] .mtr-modal-title {
-  color: #1f2937;
-}
-
-[data-theme="light"] .mtr-modal-title i {
-  color: #3b82f6;
-}
-
-[data-theme="light"] .node-badge {
-  background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%);
-  color: #1e40af;
-}
-
-[data-theme="light"] .close-btn {
-  color: #9ca3af;
-}
-
-[data-theme="light"] .close-btn:hover {
-  background: rgba(239, 68, 68, 0.06);
-  border-color: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
-}
-
-[data-theme="light"] .no-data {
-  color: #9ca3af;
-}
-
-[data-theme="light"] .summary-bar {
-  background: linear-gradient(135deg, #f9fafb 0%, #f3f4f6 100%);
-  border-color: #e5e7eb;
-}
-
-[data-theme="light"] .stat-value {
-  color: #1f2937;
-}
-
-[data-theme="light"] .stat-label {
-  color: #6b7280;
-}
-
-[data-theme="light"] .route-change-alert {
-  background: rgba(245, 158, 11, 0.08);
-  border-color: rgba(245, 158, 11, 0.2);
-  color: #b45309;
-}
-
-[data-theme="light"] .traceroute-item {
-  border-color: #e5e7eb;
-}
-
-[data-theme="light"] .traceroute-item:hover {
-  border-color: #93c5fd;
-}
-
-[data-theme="light"] .traceroute-item.route-changed {
-  border-color: rgba(245, 158, 11, 0.3);
-  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.08);
-}
-
-[data-theme="light"] .traceroute-header {
-  background: linear-gradient(135deg, #f9fafb 0%, #f3f4f6 100%);
-  border-bottom-color: #e5e7eb;
-}
-
-[data-theme="light"] .traceroute-time {
-  color: #2563eb;
-}
-
-[data-theme="light"] .route-change-badge {
-  background: rgba(245, 158, 11, 0.1);
-  color: #b45309;
-}
-
-[data-theme="light"] .route-diff-container {
-  border-color: #d1d5db;
-}
-
-[data-theme="light"] .route-diff-header {
-  background: #f3f4f6;
-  color: #2563eb;
-}
-
-[data-theme="light"] .route-diff-header:hover {
-  background: #e5e7eb;
-}
-
-[data-theme="light"] .route-diff-content {
-  background: #ffffff;
-}
-
-[data-theme="light"] .route-column {
-  background: #f9fafb;
-}
-
-[data-theme="light"] .route-column.previous .column-header {
-  background: rgba(239, 68, 68, 0.06);
-  color: #dc2626;
-}
-
-[data-theme="light"] .route-column.current .column-header {
-  background: rgba(34, 197, 94, 0.06);
-  color: #16a34a;
-}
-
-[data-theme="light"] .hop-item:hover {
-  background: rgba(0, 0, 0, 0.03);
-}
-
-[data-theme="light"] .hop-number {
-  color: #9ca3af;
-}
-
-[data-theme="light"] .hop-ip {
-  color: #1f2937;
-}
-
-[data-theme="light"] .hop-added {
-  background: rgba(34, 197, 94, 0.08);
-  border-left-color: #16a34a;
-}
-
-[data-theme="light"] .hop-added .hop-ip {
-  color: #16a34a;
-}
-
-[data-theme="light"] .hop-removed {
-  background: rgba(239, 68, 68, 0.08);
-  border-left-color: #dc2626;
-}
-
-[data-theme="light"] .hop-removed .hop-ip {
-  color: #dc2626;
-}
-
-[data-theme="light"] .hop-changed {
-  background: rgba(245, 158, 11, 0.08);
-  border-left-color: #d97706;
-}
-
-[data-theme="light"] .hop-changed .hop-ip {
-  color: #d97706;
+/* Deeper shadow in dark mode; colours themselves come from --nw-* tokens */
+[data-theme="dark"] .mtr-modal {
+  box-shadow: 0 25px 80px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(122, 162, 247, 0.1);
 }
 
 /* ==================== MOBILE RESPONSIVE ==================== */

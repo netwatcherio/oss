@@ -69,7 +69,7 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 	totalProbes := 0
 
 	for _, agent := range agents {
-		isOnline := time.Since(agent.UpdatedAt) < time.Minute
+		isOnline := time.Since(agent.LastSeenAt) < time.Minute
 
 		// Collect metrics for probes FROM this agent
 		var agentLatencies []float64

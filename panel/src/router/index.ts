@@ -59,6 +59,7 @@ import AdminSystemDebug from '@/views/admin/AdminSystemDebug.vue'
 import { hasMinimumRole } from '@/composables/usePermissions'
 import { WorkspaceService } from '@/services/apiService'
 import { getSession } from '@/session'
+import { controllerEndpoint } from '@/services/request'
 
 // Helper: normalize module export to array
 const asArray = (r: unknown) => (Array.isArray(r) ? r : r ? [r] : [])
@@ -401,9 +402,10 @@ router.beforeEach(async (to, _from, next) => {
             const session = getSession()
             const token = session?.token
             if (token) {
-                // Use same base URL as rest of app
-                const baseUrl = (window as any).CONTROLLER_ENDPOINT || import.meta.env.VITE_CONTROLLER_ENDPOINT || ''
-                const response = await fetch(`${baseUrl}/auth/me`, {
+                // Same base URL as every other API call (services/request.ts).
+                // This used VITE_CONTROLLER_ENDPOINT, which the build never
+                // defines, so /auth/me hit the panel and admins got bounced to login.
+                const response = await fetch(`${controllerEndpoint()}/auth/me`, {
                     headers: { 'Authorization': `Bearer ${token}` }
                 })
                 if (response.ok) {

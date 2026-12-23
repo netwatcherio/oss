@@ -17,6 +17,7 @@ import ApexCharts from 'apexcharts';
 import type { PropType } from 'vue';
 import type { TrafficSimResult } from '@/types';
 import { themeService } from '@/services/themeService';
+import { chartChrome, seriesColors } from '@/utils/tokens';
 import { calculateMOS, getMosQuality, getMosQualityLabel, type MosQuality } from '@/utils/mos';
 
 interface MosPoint {
@@ -107,18 +108,14 @@ export default defineComponent({
     });
 
     function createChartOptions(data: typeof mosDataPoints.value, darkMode: boolean): ApexCharts.ApexOptions {
-      const colors = darkMode ? {
-        foreColor: '#e5e7eb',
-        labelColor: '#9ca3af',
-        gridColor: '#374151',
-        axisBorder: '#4b5563',
-        tooltipTheme: 'dark' as const
-      } : {
-        foreColor: '#374151',
-        labelColor: '#6b7280',
-        gridColor: '#e5e7eb',
-        axisBorder: '#e5e7eb',
-        tooltipTheme: 'light' as const
+      // Theme-aware chrome, read from tokens each time options are built.
+      const chrome = chartChrome();
+      const colors = {
+        foreColor: chrome.text,
+        labelColor: chrome.axis,
+        gridColor: chrome.grid,
+        axisBorder: chrome.border,
+        tooltipTheme: darkMode ? 'dark' as const : 'light' as const
       };
 
       // Calculate gap threshold dynamically from actual data spacing
@@ -152,7 +149,8 @@ export default defineComponent({
         seriesData.push({ x: d.timestamp, y: d.mos });
       });
 
-      // Quality band annotations
+      // Quality band annotations: a five-step MOS scale (green → blue → yellow →
+      // orange → red), kept as literal hex because each step is meaningful.
       const annotations: ApexAnnotations = {
         yaxis: [
           {
@@ -237,7 +235,7 @@ export default defineComponent({
             }
           }
         },
-        colors: ['#8b5cf6'], // Purple for MOS line
+        colors: [seriesColors()[3]], // Purple (series-4) for MOS line
         stroke: { 
           width: 3, 
           curve: 'smooth'
@@ -347,7 +345,7 @@ export default defineComponent({
 
 <style scoped>
 .mos-graph-container {
-  background: white;
+  background: var(--nw-surface);
   border-radius: 12px;
   padding: 1.25rem;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
@@ -361,8 +359,8 @@ export default defineComponent({
 }
 
 .stat-card {
-  background: linear-gradient(135deg, #f9fafb 0%, #f3f4f6 100%);
-  border: 1px solid #e5e7eb;
+  background: var(--nw-surface-sunken);
+  border: 1px solid var(--nw-border);
   border-radius: 10px;
   padding: 0.875rem;
   display: flex;
@@ -388,7 +386,7 @@ export default defineComponent({
 
 .stat-label {
   font-size: 0.7rem;
-  color: #6b7280;
+  color: var(--nw-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin-bottom: 0.125rem;
@@ -397,14 +395,14 @@ export default defineComponent({
 .stat-value {
   font-size: 1.1rem;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--nw-text);
   line-height: 1.3;
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
 }
 
-/* Status-based backgrounds */
+/* Status-based backgrounds: MOS quality scale, kept as literal hex */
 .stat-card.status-excellent {
   background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
   border-color: #a7f3d0;
@@ -430,7 +428,7 @@ export default defineComponent({
   border-color: #fecaca;
 }
 
-/* MOS Quality Colors */
+/* MOS Quality Colors (five-step scale, kept as literal hex) */
 .stat-value.mos-excellent { color: #10b981; }
 .stat-value.mos-good { color: #3b82f6; }
 .stat-value.mos-fair { color: #eab308; }
@@ -463,7 +461,7 @@ export default defineComponent({
   align-items: center;
   justify-content: center;
   padding: 3rem;
-  color: #9ca3af;
+  color: var(--nw-text-subtle);
 }
 
 .no-data-message i {
@@ -474,23 +472,5 @@ export default defineComponent({
 .no-data-message p {
   margin: 0;
   font-size: 1rem;
-}
-
-/* Dark mode support */
-[data-theme="dark"] .mos-graph-container {
-  background: #1e293b;
-}
-
-[data-theme="dark"] .stat-card {
-  background: linear-gradient(135deg, #334155 0%, #1e293b 100%);
-  border-color: #475569;
-}
-
-[data-theme="dark"] .stat-label {
-  color: #9ca3af;
-}
-
-[data-theme="dark"] .stat-value {
-  color: #e2e8f0;
 }
 </style>

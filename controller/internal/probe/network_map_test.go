@@ -17,7 +17,7 @@ import (
 // ---------- fixtures ----------
 
 // makeAgents builds an []agentInfo with deterministic public IPs and recent
-// "updated_at" so the node-building pass treats them as online.
+// "last_seen_at" so the node-building pass treats them as online.
 func makeAgents(specs ...struct {
 	ID    uint
 	Name  string
@@ -31,6 +31,7 @@ func makeAgents(specs ...struct {
 			Name:             s.Name,
 			PublicIPOverride: s.IPStr,
 			UpdatedAt:        now,
+			LastSeenAt:       now,
 		})
 	}
 	return out
@@ -408,4 +409,27 @@ func stringSliceEqual(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// An agent that was edited (UpdatedAt = now) but has never checked in must
+// show as offline: online state comes from LastSeenAt, not UpdatedAt.
+func TestBuildNetworkMap_OnlineFromLastSeen(t *testing.T) {
+	now := time.Now()
+	agents := []agentInfo{
+		{ID: 1, Name: "checked-in", UpdatedAt: now.Add(-time.Hour), LastSeenAt: now},
+		{ID: 2, Name: "edited-never-seen", UpdatedAt: now},
+	}
+	data := buildNetworkMap(agents, nil, nil, nil, 1, nil)
+	online := map[string]bool{}
+	for _, n := range data.Nodes {
+		if n.Type == "agent" {
+			online[n.Label] = n.IsOnline
+		}
+	}
+	if !online["checked-in"] {
+		t.Errorf("agent with a recent check-in should be online: %+v", online)
+	}
+	if online["edited-never-seen"] {
+		t.Errorf("edited but never-seen agent should be offline: %+v", online)
+	}
 }
