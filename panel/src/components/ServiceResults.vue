@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Results of one DNS, HTTP or TLS probe: latest outcome, totals, history
+// Results of one DNS, HTTP, TLS or SNMP probe: latest outcome, totals, history
 // chart and the individual checks. Used by the probe page and its public
 // shared version.
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -30,6 +30,7 @@ const TEXT: Record<string, { title: string; time: string }> = {
   DNS: { title: 'DNS lookups', time: 'Lookup time' },
   HTTP: { title: 'HTTP checks', time: 'Response time' },
   TLS: { title: 'TLS certificate checks', time: 'Handshake time' },
+  SNMP: { title: 'SNMP checks', time: 'Response time' },
 };
 const VERDICT: Record<Verdict, { icon: string; text: string }> = {
   ok: { icon: 'bi-check-circle-fill', text: 'Passed' },
@@ -41,6 +42,10 @@ const text = computed(() => TEXT[props.probe.type] ?? TEXT.HTTP!);
 const checks = computed(() => toServiceChecks(props.rows, props.probe));
 const latest = computed(() => checks.value[0]);
 const summary = computed(() => summarize(checks.value));
+/** Newest check that returned values: a failed one shouldn't hide them. */
+const device = computed(() => checks.value.find(c => c.values?.some(v => v.found)));
+/** The server never sends these results to share links. */
+const notShared = computed(() => props.publicView && props.probe.type === 'SNMP');
 
 // ---- table ----
 const PAGE = 10;
@@ -60,7 +65,9 @@ const points = computed(() => {
   const ordered = [...checks.value].reverse();
   const good: { x: number; y: number | null }[] = [];
   const bad: { x: number; y: number }[] = [];
-  const gap = Math.max((props.probe.interval_sec || 60) * 3, 180) * 1000;
+  let every = props.probe.interval_sec || 60;
+  if (props.probe.type === 'SNMP' && every < 30) every = 300; // what agents do
+  const gap = Math.max(every * 3, 180) * 1000;
   let prev = 0;
   for (const c of ordered) {
     // Break the line across outages rather than drawing through them.
@@ -144,7 +151,11 @@ onUnmounted(() => {
       <span v-if="loading && checks.length" class="spinner-border spinner-border-sm" role="status"><span class="visually-hidden">Refreshing…</span></span>
     </header>
 
-    <StateBlock v-if="loading && !checks.length" compact kind="loading" title="Loading results…" />
+    <StateBlock
+      v-if="notShared" compact icon="bi-lock" title="SNMP results aren't shared"
+      message="Sign in to see what this device reports."
+    />
+    <StateBlock v-else-if="loading && !checks.length" compact kind="loading" title="Loading results…" />
     <StateBlock
       v-else-if="failed" compact kind="error" title="Couldn't load the results"
       message="Check your connection and try again." action-label="Try again" @action="emit('retry')"
@@ -180,6 +191,25 @@ onUnmounted(() => {
       <p v-if="limited" class="svc-limit"><i class="bi bi-info-circle" aria-hidden="true"></i> Showing the latest {{ checks.length.toLocaleString() }} checks. Pick a shorter range to see older ones.</p>
 
       <div ref="el" class="svc-chart" role="img" :aria-label="`${text.time} over the selected time range`"></div>
+
+      <template v-if="device">
+        <div class="svc-listhead">
+          <h3 class="svc-heading svc-heading--sm">Latest values</h3>
+          <span class="svc-asof" :title="fullDate(device.at)">{{ timeAgo(device.at) }}</span>
+        </div>
+        <div class="svc-scroll svc-values" tabindex="0" role="region" aria-label="Latest values">
+          <table class="svc-table">
+            <thead><tr><th scope="col">Name</th><th scope="col">Value</th><th scope="col" class="svc-oidcol">OID</th></tr></thead>
+            <tbody>
+              <tr v-for="(v, i) in device.values" :key="`${v.oid}-${i}`">
+                <td class="svc-name">{{ v.label }}</td>
+                <td class="svc-value" :class="{ 'svc-missing': !v.found }">{{ v.value }}</td>
+                <td class="svc-oid svc-oidcol">{{ v.oid }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
 
       <div class="svc-listhead">
         <h3 class="svc-heading svc-heading--sm">Checks</h3>
@@ -254,6 +284,12 @@ onUnmounted(() => {
 .svc-filter { display: flex; align-items: center; gap: 0.375rem; font-size: 0.85rem; color: var(--nw-text-muted); cursor: pointer; }
 
 .svc-scroll { overflow-x: auto; }
+.svc-asof { font-size: 0.85rem; color: var(--nw-text-muted); }
+.svc-values { max-height: 24rem; overflow-y: auto; margin-bottom: 1.25rem; }
+.svc-values:focus-visible { outline: none; box-shadow: var(--nw-focus-ring); }
+.svc-value { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.svc-oid { font-family: var(--nw-font-mono); font-size: 0.75rem; }
+:root .svc .svc-missing, :root .svc .svc-oid { color: var(--nw-text-muted) !important; }
 .svc-table { width: 100%; font-size: 0.85rem; border-collapse: collapse; }
 .svc-table th { text-align: left; font-size: 0.75rem; font-weight: 500; color: var(--nw-text-muted); padding: 0.5rem; border-bottom: 1px solid var(--nw-border); white-space: nowrap; }
 .svc-table td { padding: 0.5rem; border-bottom: 1px solid var(--nw-border); vertical-align: middle; }
@@ -277,6 +313,9 @@ onUnmounted(() => {
   .svc-tile dd { font-size: 1.05rem; }
   /* The expanded row carries the details. */
   .svc-table th:nth-child(4), .svc-detail { display: none; }
+  /* Values need the room; unknown OIDs are already the name. */
+  .svc-oidcol { display: none; }
+  .svc-name { width: 40%; overflow-wrap: anywhere; }
   .svc-table td.svc-nowrap { white-space: normal; }
   .svc-facts { grid-template-columns: 1fr 1fr; }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProbeData } from '@/types';
-import { formatMs, formatPct, summarize, targetTitle, toServiceChecks } from './serviceResults';
+import { describeProbe, formatMs, formatPct, summarize, targetTitle, toServiceChecks } from './serviceResults';
 
 const row = (payload: any, at = '2026-01-01T00:00:00Z') => ({ created_at: at, agent_id: 1, payload } as ProbeData);
 const one = (type: string, payload: any, metadata: any = {}) => toServiceChecks([row(payload)], { type, metadata })[0]!;
@@ -53,8 +53,33 @@ describe('toServiceChecks', () => {
     expect(one('TLS', { ...t, error: 'tls dial failed' })).toMatchObject({ verdict: 'fail', label: 'Failed', ms: null });
   });
 
+  it('reads SNMP results', () => {
+    const sys = { oid: '.1.3.6.1.2.1.1.5.0', value: 'switch-1', type: 'string', name: '.0' };
+    const none = { oid: '.1.3.6.1.9.9.0', value: '<nil>', type: 'unknown', name: '.0' };
+    expect(one('SNMP', { query_time_ms: 12.5, results: [sys, none] }))
+      .toMatchObject({ verdict: 'ok', label: '1 value', detail: 'System name: switch-1 · 1 not available', ms: 12.5 });
+    expect(one('SNMP', { query_time_ms: 5, results: [none] })).toMatchObject({ verdict: 'warn', label: 'No values' });
+    // A timeout's 20 s is not a response time.
+    expect(one('SNMP', { query_time_ms: 20000, results: [], error: 'get failed: request timeout' }))
+      .toMatchObject({ verdict: 'fail', label: 'Failed', detail: 'get failed: request timeout', ms: null });
+  });
+
+  it('puts the long SNMP device description last', () => {
+    const results = [
+      { oid: '.1.3.6.1.2.1.1.1.0', value: 'long text', type: 'string' },
+      { oid: '.1.3.6.1.2.1.1.5.0', value: 'switch-1', type: 'string' },
+    ];
+    expect(one('SNMP', { results }).detail).toBe('System name: switch-1 · Description: long text');
+  });
+
+  it('describes SNMP probes without their secrets', () => {
+    const p = { type: 'SNMP', targets: [{ target: '192.0.2.1' }], metadata: { version: '2c', profile: 'custom', community: 'secret' } } as any;
+    expect(describeProbe(p)).toBe('192.0.2.1 · SNMP v2c · custom OIDs');
+    expect(describeProbe({ ...p, metadata: {} })).toBe('192.0.2.1 · SNMP');
+  });
+
   it('copes with a missing payload', () => {
-    for (const type of ['DNS', 'HTTP', 'TLS']) expect(() => one(type, null)).not.toThrow();
+    for (const type of ['DNS', 'HTTP', 'TLS', 'SNMP']) expect(() => one(type, null)).not.toThrow();
   });
 });
 
