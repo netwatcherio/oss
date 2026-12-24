@@ -1915,11 +1915,7 @@ const { connected: wsConnected } = useProbeSubscription(
 
           <div v-if="hasNoData && !isRefreshing" class="col-12">
             <StateBlock
-              v-if="state.probe?.type === 'SNMP'" icon="bi-hdd-network" title="SNMP results aren't available yet"
-              message="The agent runs this check, but the controller doesn't store its results."
-            />
-            <StateBlock
-              v-else icon="bi-clock-history" title="No results in this time range"
+              icon="bi-clock-history" title="No results in this time range"
               message="Pick a longer range, or check that the agent is online."
             />
           </div>

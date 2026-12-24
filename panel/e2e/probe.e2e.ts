@@ -89,4 +89,46 @@ test.describe('probe page', () => {
     const span = Date.now() - new Date(asked.at(-1)!).getTime();
     expect(Math.round(span / 3_600_000)).toBe(24);
   });
+
+  // The dev data has no SNMP device, so the HTTP probe stands in for one.
+  test('SNMP probe lists the latest values, even after a failed check', async ({ page }) => {
+    const id = env.httpProbeId;
+    const now = Date.now();
+    const asSnmp = (p: any) => (p.id === id
+      ? { ...p, type: 'SNMP', metadata: { version: '2c', profile: 'custom', community: 'secret-community' }, targets: [{ target: '192.0.2.1:161' }] }
+      : p);
+    await page.route(new RegExp(`/agents/${env.onlineAgentId}/probes(/${id})?(\\?|$)`), async (route) => {
+      if (route.request().resourceType() === 'document') return route.continue();
+      const res = await route.fetch();
+      const body = await res.json();
+      const inner = body.data ?? body;
+      const json = Array.isArray(inner) ? inner.map(asSnmp) : asSnmp(inner);
+      return route.fulfill({ json: body.data ? { ...body, data: json } : json });
+    });
+    await page.route(dataOf(id), (route) => {
+      const data = Array.from({ length: 10 }, (_, i) => ({
+        id: 0, probe_id: id, agent_id: env.onlineAgentId, type: 'SNMP',
+        created_at: new Date(now - i * 60_000).toISOString(),
+        payload: i === 0
+          ? { query_time_ms: 20_000, version: '2c', target: '192.0.2.1:161', results: [], error: 'get failed: request timeout (after 3 retries)' }
+          : { query_time_ms: 10 + i, version: '2c', target: '192.0.2.1:161', results: [
+              { oid: '.1.3.6.1.2.1.1.5.0', value: 'switch-1', type: 'string', name: '.0' },
+              { oid: '.1.3.6.1.2.1.1.3.0', value: 9_000_000, type: 'timeticks', name: '.0' },
+              { oid: '.1.3.6.1.9.9.0', value: '<nil>', type: 'unknown', name: '.0' },
+            ] },
+      }));
+      return route.fulfill({ json: { data, total: data.length } });
+    });
+
+    await page.goto(pageOf(id));
+    const section = page.getByTestId(`service-SNMP-${id}`);
+    await expect(section.getByRole('heading', { name: 'SNMP checks' })).toBeVisible();
+    await expect(section.getByText('1 of 10 failed')).toBeVisible();
+    const values = section.getByRole('region', { name: 'Latest values' });
+    await expect(values.getByRole('row', { name: /System name switch-1/ })).toBeVisible();
+    await expect(values.getByRole('row', { name: /Uptime 1d 1h/ })).toBeVisible();
+    await expect(values.getByRole('row', { name: /1\.3\.6\.1\.9\.9\.0 Not available/ })).toBeVisible();
+    await expect(section.locator('.svc-chart svg').first()).toBeVisible();
+    await expect(section).not.toContainText('secret-community');
+  });
 });

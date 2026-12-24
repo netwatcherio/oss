@@ -1,7 +1,8 @@
-// Turns raw DNS, HTTP and TLS probe rows into what the probe pages show.
+// Turns raw DNS, HTTP, TLS and SNMP probe rows into what the probe pages show.
 import type { Probe, ProbeData } from '@/types';
+import { SYS_DESCR, toSnmpValue, type SnmpValue } from '@/utils/snmpValues';
 
-export const SERVICE_TYPES = ['DNS', 'HTTP', 'TLS'] as const;
+export const SERVICE_TYPES = ['DNS', 'HTTP', 'TLS', 'SNMP'] as const;
 export type ServiceType = (typeof SERVICE_TYPES)[number];
 
 export function isServiceType(type: string | undefined): type is ServiceType {
@@ -26,6 +27,8 @@ export interface ServiceCheck {
     facts: { label: string; value: string }[];
     /** Verbatim output (DNS response, HTTP headers). */
     raw: string;
+    /** What an SNMP device returned. */
+    values?: SnmpValue[];
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -134,12 +137,36 @@ function parseTls(p: any): Omit<ServiceCheck, 'key' | 'at' | 'time'> {
     };
 }
 
+function parseSnmp(p: any): Omit<ServiceCheck, 'key' | 'at' | 'time'> {
+    const values: SnmpValue[] = (Array.isArray(p.results) ? p.results : []).map(toSnmpValue);
+    const found = values.filter(v => v.found);
+    const missing = values.length - found.length;
+    // The device description is long and never changes, so other values go first.
+    const brief = [...found.filter(v => v.oid !== SYS_DESCR), ...found.filter(v => v.oid === SYS_DESCR)];
+    const count = `${found.length} value${found.length === 1 ? '' : 's'}`;
+    return {
+        verdict: p.error ? 'fail' : found.length ? 'ok' : 'warn',
+        label: p.error ? 'Failed' : found.length ? count : 'No values',
+        detail: p.error || [
+            ...brief.slice(0, 3).map(v => `${v.label}: ${v.value}`),
+            missing ? `${missing} not available` : '',
+        ].filter(Boolean).join(' · ') || 'The device returned nothing',
+        ms: p.error ? null : num(p.query_time_ms),
+        facts: values.length
+            ? values.map(v => ({ label: v.label, value: v.value }))
+            : [{ label: 'Target', value: p.target || '' }, { label: 'Version', value: p.version || '' }],
+        raw: '',
+        values,
+    };
+}
+
 /** Parsed checks for one probe, newest first. */
 export function toServiceChecks(rows: ProbeData[], probe: Pick<Probe, 'type' | 'metadata'>): ServiceCheck[] {
     return rows
         .map((row, i) => {
             const p = row.payload ?? {};
-            const parsed = probe.type === 'DNS' ? parseDns(p) : probe.type === 'TLS' ? parseTls(p) : parseHttp(p, probe.metadata);
+            const parsed = probe.type === 'DNS' ? parseDns(p) : probe.type === 'TLS' ? parseTls(p)
+                : probe.type === 'SNMP' ? parseSnmp(p) : parseHttp(p, probe.metadata);
             return {
                 ...parsed,
                 facts: parsed.facts.filter(f => f.value),
@@ -186,6 +213,11 @@ export function describeProbe(probe: Pick<Probe, 'type' | 'metadata' | 'targets'
     if (probe.type === 'DNS') {
         const via = m.dns_server ? ` via ${m.dns_server}` : '';
         return `${m.record_type || 'A'} record for ${target}${via}${m.protocol ? ` (${String(m.protocol).toUpperCase()})` : ''}`;
+    }
+    if (probe.type === 'SNMP') {
+        // Shared pages don't get these settings.
+        const profile = m.profile === 'custom' ? 'custom OIDs' : m.profile ? `${m.profile} profile` : '';
+        return [target, m.version ? `SNMP v${m.version}` : 'SNMP', profile].filter(Boolean).join(' · ');
     }
     if (probe.type === 'HTTP') return `${m.method || 'GET'} ${m.url || target}`;
     return target;
