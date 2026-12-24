@@ -161,4 +161,5 @@ func InitWorkers(ch *sql.DB, pg *gorm.DB) {
 	initDns(ch, pg)
 	initHTTP(ch, pg)
 	initTLS(ch, pg)
+	initSNMP(ch, pg)
 }

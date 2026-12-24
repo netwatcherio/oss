@@ -125,9 +125,14 @@ func publicMetadata(t probe.Type, raw datatypes.JSON) map[string]any {
 
 // isPublicResultType reports whether results of a type may leave through a share
 // link. NETINFO and SYSINFO describe the agent's host and network (hostname,
-// addresses, interfaces, routes), and no shared page shows them.
+// addresses, interfaces, routes), and SNMP results describe a device (name,
+// contact, location, any custom OID). No shared page shows them.
 func isPublicResultType(t probe.Type) bool {
-	return t != probe.TypeNetInfo && t != probe.TypeSysInfo
+	switch t {
+	case probe.TypeNetInfo, probe.TypeSysInfo, probe.TypeSNMP:
+		return false
+	}
+	return true
 }
 
 // toPublicProbeData returns a copy of a result row for shared pages.
