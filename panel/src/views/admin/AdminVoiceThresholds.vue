@@ -1,10 +1,6 @@
 <script lang="ts" setup>
 // Site-wide defaults for voice-quality findings. Blank fields inherit the
 // built-in default; a workspace can still override any of these for itself.
-//
-// The API also accepts MOS grade boundaries and congestion_* limits. They are
-// left out on purpose: the analysis engine doesn't read them, so editing them
-// here would look like it worked and change nothing.
 import { computed, onMounted, reactive, ref } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import StateBlock from '@/components/ui/StateBlock.vue';
@@ -36,6 +32,17 @@ const GROUPS: { heading: string; about: string; fields: Field[] }[] = [
   { heading: 'One-way problems', about: 'When one direction is much worse than the other.', fields: [
     { key: 'asymmetry_mos_ratio_min', name: 'Return / forward MOS ratio below' },
     { key: 'asymmetry_min_forward_mos', name: 'Only if forward MOS above' },
+  ] },
+  { heading: 'MOS grades', about: 'Lowest score for each grade. Anything lower is critical.', fields: [
+    { key: 'excellent_mos', name: 'Excellent from' },
+    { key: 'good_mos', name: 'Good from' },
+    { key: 'fair_mos', name: 'Fair from' },
+    { key: 'poor_mos', name: 'Poor from' },
+  ] },
+  { heading: 'Congestion', about: 'Two of these exceeded is moderate congestion. Mild and severe scale with them.', fields: [
+    { key: 'congestion_jitter_ms', name: 'Jitter above', unit: 'ms' },
+    { key: 'congestion_loss_pct', name: 'Loss above', unit: '%' },
+    { key: 'congestion_latency_ms', name: 'Latency above', unit: 'ms' },
   ] },
 ];
 const KEYS = GROUPS.flatMap(g => g.fields.map(f => f.key));

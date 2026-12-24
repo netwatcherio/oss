@@ -50,3 +50,18 @@ test.describe('reports', () => {
     await expect(page.getByText(name)).toHaveCount(0);
   });
 });
+
+test('voice report looks the same in both themes', async ({ page }) => {
+  await page.goto(`/workspaces/${env.workspaceId}/agents/${env.onlineAgentId}/voice-report`);
+  await expect(page.locator('.vr-page').first()).toBeVisible();
+  const colours = (theme: string) => page.evaluate((t) => {
+    document.documentElement.setAttribute('data-theme', t);
+    document.documentElement.setAttribute('data-bs-theme', t);
+    return [...document.querySelectorAll('.vr-page, .vr-page *')].map((el) => {
+      const s = getComputedStyle(el);
+      return `${el.tagName}.${el.getAttribute('class') ?? ''} ${s.color} ${s.backgroundColor}`;
+    });
+  }, theme);
+  // It is a printable sheet, so the dark theme must not recolour it.
+  expect(await colours('dark')).toEqual(await colours('light'));
+});

@@ -71,6 +71,7 @@
   min-height: 11in;
   margin: 0.35in auto;
   background: #fff;
+  color: var(--nw-slate-900);
   padding: 0.5in 0.55in;
   box-shadow: 0 2px 14px rgba(10, 14, 23, 0.18);
   display: flex;

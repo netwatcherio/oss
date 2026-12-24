@@ -51,22 +51,6 @@ func gradeRGB(grade string) drawing.Color {
 	}
 }
 
-// gradeFromMOS mirrors voiceGradeFromMos in analysis.go.
-func gradeFromMOS(mos float64) string {
-	switch {
-	case mos >= 4.3:
-		return "excellent"
-	case mos >= 4.0:
-		return "good"
-	case mos >= 3.6:
-		return "fair"
-	case mos >= 3.1:
-		return "poor"
-	default:
-		return "critical"
-	}
-}
-
 // seqI returns [0, 1, 2, ..., n-1] as []float64 for x-axis values.
 func seqI(n int) []float64 {
 	out := make([]float64, n)
@@ -94,6 +78,7 @@ type VoiceBucket struct {
 type PerProbeCell struct {
 	Label   string
 	MOS     float64
+	Grade   string
 	Latency float64
 	Jitter  float64
 	Loss    float64
@@ -426,7 +411,7 @@ func RenderPerProbeHeatmap(cells []PerProbeCell, columns int) ([]byte, error) {
 		// Use the worst grade in the row to label the row.
 		worst := "excellent"
 		for _, c := range batch {
-			g := gradeFromMOS(c.MOS)
+			g := c.Grade
 			if g == "critical" || (g == "poor" && worst != "critical") {
 				worst = g
 			} else if g == "fair" && (worst == "good" || worst == "excellent") {
@@ -446,7 +431,7 @@ func RenderPerProbeHeatmap(cells []PerProbeCell, columns int) ([]byte, error) {
 				Value: 1.0,
 				Label: fmt.Sprintf("%s %.2f", truncate(c.Label, 10), c.MOS),
 				Style: chart.Style{
-					FillColor: gradeRGB(gradeFromMOS(c.MOS)),
+					FillColor: gradeRGB(c.Grade),
 				},
 			})
 			_ = j

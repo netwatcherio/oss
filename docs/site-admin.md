@@ -69,7 +69,7 @@ Every section is linked from the bar at the top. Searches, filters and pages are
 
 ### Voice Thresholds (`/admin/voice-thresholds`)
 - Site-wide limits for voice-quality findings. Workspaces can still set their own.
-- MOS grade boundaries and `congestion_*` limits are accepted by the API but not yet used by the analysis engine, so the page leaves them out.
+- MOS grade cutoffs set the excellent, good, fair and poor grades in voice reports. The congestion limits mark moderate congestion; mild and severe scale with them.
 
 ### Connections (`/admin/system`)
 - Agents with a live WebSocket, grouped by workspace or IP address

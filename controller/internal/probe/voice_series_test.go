@@ -76,7 +76,7 @@ func TestClassifyTimePatternPeriodic(t *testing.T) {
 // TestAggregateVoicePathMetricsEmpty ensures aggregate of empty
 // input returns nil.
 func TestAggregateVoicePathMetricsEmpty(t *testing.T) {
-	got := aggregateVoicePathMetrics(nil, VoicePathForward)
+	got := aggregateVoicePathMetrics(nil, VoicePathForward, VoiceDefaultThresholds)
 	if got != nil {
 		t.Errorf("expected nil, got %+v", got)
 	}
@@ -92,7 +92,7 @@ func TestAggregateVoicePathMetricsWeighted(t *testing.T) {
 		{ProbeID: 1, SampleCount: 100, MosScore: 4.0, AvgLatency: 50, JitterAvg: 5, PacketLoss: 0.1},
 		{ProbeID: 2, SampleCount: 100, MosScore: 3.0, AvgLatency: 100, JitterAvg: 15, PacketLoss: 1.0},
 	}
-	got := aggregateVoicePathMetrics(probes, VoicePathForward)
+	got := aggregateVoicePathMetrics(probes, VoicePathForward, VoiceDefaultThresholds)
 	if got == nil {
 		t.Fatal("expected non-nil aggregate")
 	}
@@ -111,7 +111,7 @@ func TestAggregateVoicePathMetricsWeighted(t *testing.T) {
 
 	// Now weight probe 2 heavily.
 	probes[1].SampleCount = 1000
-	got = aggregateVoicePathMetrics(probes, VoicePathForward)
+	got = aggregateVoicePathMetrics(probes, VoicePathForward, VoiceDefaultThresholds)
 	expectedMos := (4.0*100 + 3.0*1000) / 1100.0
 	if got.MosScore != expectedMos {
 		t.Errorf("weighted MOS = %v, want %v", got.MosScore, expectedMos)
@@ -126,7 +126,7 @@ func TestAggregateVoicePathMetricsP95IsMax(t *testing.T) {
 		{ProbeID: 1, SampleCount: 100, P95Latency: 60, JitterP95: 8},
 		{ProbeID: 2, SampleCount: 100, P95Latency: 200, JitterP95: 25},
 	}
-	got := aggregateVoicePathMetrics(probes, VoicePathForward)
+	got := aggregateVoicePathMetrics(probes, VoicePathForward, VoiceDefaultThresholds)
 	if got.P95Latency != 200 {
 		t.Errorf("P95Latency = %v, want 200 (max)", got.P95Latency)
 	}
@@ -144,7 +144,7 @@ func TestAggregateVoicePathMetricsCongestion(t *testing.T) {
 		{ProbeID: 1, SampleCount: 100, JitterAvg: 18, PacketLoss: 1.5, AvgLatency: 100},
 		{ProbeID: 2, SampleCount: 100, JitterAvg: 20, PacketLoss: 2.0, AvgLatency: 110},
 	}
-	got := aggregateVoicePathMetrics(probes, VoicePathForward)
+	got := aggregateVoicePathMetrics(probes, VoicePathForward, VoiceDefaultThresholds)
 	if got == nil {
 		t.Fatal("expected non-nil aggregate")
 	}

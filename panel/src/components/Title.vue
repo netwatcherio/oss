@@ -13,7 +13,7 @@ const router = core.router()
 </script>
 
 <template>
-  <div class="d-flex mx-1 mt-3 align-items-end justify-content-between mb-2">
+  <div class="page-title d-flex mx-1 mt-3 align-items-end justify-content-between mb-2">
     <div class="align-self-center">
       <nav aria-label="breadcrumb">
         <ol class="breadcrumb mb-1 d-flex align-items-center px-1">
@@ -49,6 +49,11 @@ const router = core.router()
 </template>
 
 <style lang="scss">
+/* Phones: actions go under the title instead of off the side. */
+@media (max-width: 575.98px) {
+  .page-title { flex-wrap: wrap; row-gap: 0.75rem; }
+}
+
 .fade-in {
   animation: fadeIn 200ms forwards ease;
 }

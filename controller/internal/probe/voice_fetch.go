@@ -117,7 +117,6 @@ WHERE type = 'TRAFFICSIM'
 	m.TotalPackets = int(totalPackets)
 	m.LostPackets = int(lostPackets)
 	m.MosContributors = mosContributingFactors(m.AvgLatency, m.P95Latency, m.JitterAvg, m.PacketLoss)
-	m.CongestionLevel = congestionLevelFromMetrics(m.JitterAvg, m.PacketLoss, m.AvgLatency)
 
 	return &m, nil
 }
@@ -210,7 +209,6 @@ FROM (
 		PacketLoss:         avgLoss,
 		SampleCount:        int(count),
 		MosContributors:    mosContributingFactors(oneWayLat, p95Lat/2.0, avgJit, avgLoss),
-		CongestionLevel:    congestionLevelFromMetrics(avgJit, avgLoss, oneWayLat),
 		MaxConsecutiveLoss: int(maxConsLoss),
 		TotalBursts:        int(totalBursts),
 		TotalPackets:       int(totalSent),
@@ -321,7 +319,6 @@ LIMIT %d
 		PacketLoss:      avgLoss,
 		SampleCount:     count,
 		MosContributors: mosContributingFactors(oneWayLat, p95Rtt/2.0, avgJit, avgLoss),
-		CongestionLevel: congestionLevelFromMetrics(avgJit, avgLoss, oneWayLat),
 		ProbeID:         probeID,
 	}, nil
 }

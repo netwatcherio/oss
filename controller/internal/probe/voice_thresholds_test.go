@@ -235,3 +235,46 @@ func TestMergeOverlay_CodecTolerances(t *testing.T) {
 		t.Errorf("codec tolerance override dropped: %+v", got.CodecTolerances)
 	}
 }
+
+func TestMosGradeUsesThresholds(t *testing.T) {
+	d := VoiceDefaultThresholds
+	for mos, want := range map[float64]string{4.3: "excellent", 4.0: "good", 3.6: "fair", 3.1: "poor", 3.0: "critical"} {
+		if got := d.MosGrade(mos); got != want {
+			t.Errorf("default MosGrade(%g) = %q, want %q", mos, got, want)
+		}
+	}
+	strict := d.MergeOverlay(&VoiceThresholds{ExcellentMos: 4.45, GoodMos: 4.35})
+	if got := strict.MosGrade(4.3); got != "fair" {
+		t.Errorf("strict MosGrade(4.3) = %q, want fair", got)
+	}
+	pair := VoicePairSummary{Forward: &VoicePathMetrics{MosScore: 4.3, SampleCount: 1}, Thresholds: strict}
+	finalizeVoicePair(&pair, nil, nil)
+	if pair.OverallGrade != "fair" {
+		t.Errorf("pair grade = %q, want fair", pair.OverallGrade)
+	}
+}
+
+func TestCongestionLevelUsesThresholds(t *testing.T) {
+	d := VoiceDefaultThresholds
+	for _, c := range []struct {
+		jitter, loss, lat float64
+		want              CongestionLevel
+	}{
+		{10, 0.5, 60, CongestionNone},
+		{10.1, 0, 0, CongestionMild},
+		{0, 0.6, 0, CongestionMild},
+		{0, 0, 61, CongestionMild},
+		{15, 1.1, 80, CongestionMild},
+		{15.1, 1.1, 0, CongestionModerate},
+		{30, 3.1, 101, CongestionModerate},
+		{30.1, 3.1, 101, CongestionSevere},
+	} {
+		if got := d.CongestionLevel(c.jitter, c.loss, c.lat); got != c.want {
+			t.Errorf("default CongestionLevel(%g, %g, %g) = %q, want %q", c.jitter, c.loss, c.lat, got, c.want)
+		}
+	}
+	satellite := d.MergeOverlay(&VoiceThresholds{CongestionLatencyMs: 400})
+	if got := satellite.CongestionLevel(5, 0, 290); got != CongestionNone {
+		t.Errorf("raised latency limit: got %q, want none", got)
+	}
+}

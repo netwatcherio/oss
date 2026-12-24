@@ -43,7 +43,7 @@ func (r Role) Valid() bool {
 
 type Workspace struct {
 	ID        uint           `gorm:"primaryKey" json:"id"`
-	Name      string         `gorm:"size:200;not null;uniqueIndex:uniq_ws_name" json:"name"`
+	Name      string         `gorm:"size:200;not null" json:"name"` // unique among live workspaces; see AutoMigrate
 	OwnerID   uint           `gorm:"not null;index" json:"owner_id"`
 	Settings  datatypes.JSON `gorm:"type:jsonb;default:'{}'" json:"settings"`
 	CreatedAt time.Time      `json:"created_at"`
@@ -112,6 +112,10 @@ func (s *Store) AutoMigrate(ctx context.Context) error {
 	}
 	// helpful composite indexes
 	stmts := []string{
+		// Replaces uniq_ws_name, which also covered soft-deleted rows and so
+		// kept a deleted workspace's name taken for good.
+		"CREATE UNIQUE INDEX IF NOT EXISTS uniq_ws_name_live ON workspaces (name) WHERE deleted_at IS NULL",
+		"DROP INDEX IF EXISTS uniq_ws_name",
 		"CREATE INDEX IF NOT EXISTS idx_ws_owner ON workspaces (owner_id)",
 		"CREATE INDEX IF NOT EXISTS idx_members_ws ON workspace_members (workspace_id)",
 		"CREATE UNIQUE INDEX IF NOT EXISTS uniq_members_ws_user ON workspace_members (workspace_id, user_id) WHERE user_id <> 0",
@@ -160,7 +164,7 @@ func (s *Store) CreateWorkspace(ctx context.Context, in CreateWorkspaceInput) (*
 	}
 	if err := s.db.WithContext(ctx).Create(ws).Error; err != nil {
 		// unique name collision
-		if errors.Is(err, gorm.ErrDuplicatedKey) || strings.Contains(err.Error(), "unique") {
+		if errors.Is(err, gorm.ErrDuplicatedKey) || strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return nil, ErrAlreadyExists
 		}
 		return nil, err
@@ -454,7 +458,7 @@ func (s *Store) AddMember(ctx context.Context, in AddMemberInput) (*Member, erro
 		Meta:        jdefault(in.Meta),
 	}
 	if err := s.db.WithContext(ctx).Create(m).Error; err != nil {
-		if errors.Is(err, gorm.ErrDuplicatedKey) || strings.Contains(err.Error(), "unique") {
+		if errors.Is(err, gorm.ErrDuplicatedKey) || strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return nil, ErrAlreadyExists
 		}
 		return nil, err

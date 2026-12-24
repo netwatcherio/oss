@@ -58,14 +58,14 @@ type VoiceThresholds struct {
 	// Out-of-sequence packet reordering (% of packets).
 	OutOfSequencePct float64 `json:"out_of_sequence_pct"`
 
-	// MOS grade boundaries (mirrored from voiceGradeFromMos so the
-	// table is in one place).
+	// MOS grade boundaries, applied by MosGrade.
 	ExcellentMos float64 `json:"excellent_mos"`
 	GoodMos      float64 `json:"good_mos"`
 	FairMos      float64 `json:"fair_mos"`
 	PoorMos      float64 `json:"poor_mos"`
 
-	// Congestion classification.
+	// Congestion classification: two metrics above these is "moderate".
+	// "Mild" and "severe" scale with them; see CongestionLevel.
 	CongestionJitterMs  float64 `json:"congestion_jitter_ms"`
 	CongestionLossPct   float64 `json:"congestion_loss_pct"`
 	CongestionLatencyMs float64 `json:"congestion_latency_ms"`
@@ -108,6 +108,44 @@ var VoiceDefaultThresholds = VoiceThresholds{
 	CongestionLossPct:      1.0,
 	CongestionLatencyMs:    80.0,
 	Codec:                  "G.711",
+}
+
+// MosGrade converts a MOS to its grade string.
+func (t VoiceThresholds) MosGrade(mos float64) string {
+	switch {
+	case mos >= t.ExcellentMos:
+		return "excellent"
+	case mos >= t.GoodMos:
+		return "good"
+	case mos >= t.FairMos:
+		return "fair"
+	case mos >= t.PoorMos:
+		return "poor"
+	default:
+		return "critical"
+	}
+}
+
+// CongestionLevel classifies a path. The configured limits mark "moderate"; the
+// mild and severe limits are fixed fractions and multiples of them, which gives
+// 10ms/0.5%/60ms and 30ms/3%/100ms at the default 15ms/1%/80ms.
+func (t VoiceThresholds) CongestionLevel(jitter, loss, avgLat float64) CongestionLevel {
+	if jitter > t.CongestionJitterMs*2 && loss > t.CongestionLossPct*3 && avgLat > t.CongestionLatencyMs*1.25 {
+		return CongestionSevere
+	}
+	elevated := 0
+	for _, over := range []bool{jitter > t.CongestionJitterMs, loss > t.CongestionLossPct, avgLat > t.CongestionLatencyMs} {
+		if over {
+			elevated++
+		}
+	}
+	if elevated >= 2 {
+		return CongestionModerate
+	}
+	if jitter > t.CongestionJitterMs*2/3 || loss > t.CongestionLossPct/2 || avgLat > t.CongestionLatencyMs*0.75 {
+		return CongestionMild
+	}
+	return CongestionNone
 }
 
 // Validate checks a complete (merged) set of thresholds for values that would

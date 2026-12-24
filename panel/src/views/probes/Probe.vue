@@ -13,10 +13,14 @@ import MtrSummary from "@/components/MtrSummary.vue";
 import MtrDetailModal from "@/components/MtrDetailModal.vue";
 import ProbeAnalysisView from "@/components/analysis/ProbeAnalysisView.vue";
 import ProbeHealthPopup from "@/components/analysis/ProbeHealthPopup.vue";
+import ServiceResults from "@/components/ServiceResults.vue";
+import StateBlock from "@/components/ui/StateBlock.vue";
 import VueDatePicker from '@vuepic/vue-datepicker';
 import '@vuepic/vue-datepicker/dist/main.css';
 import { themeService } from '@/services/themeService';
 import { toast } from "@/composables/useToast";
+import { useServiceData } from "@/composables/useServiceData";
+import { isServiceType, targetTitle } from "@/utils/serviceResults";
 
 // NEW: API services wired to your new endpoints
 import {AgentService, ProbeDataService, ProbeService, WorkspaceService} from "@/services/apiService";
@@ -518,6 +522,8 @@ async function reloadData() {
     state.probe = probeRes as Probe;
     const allProbes = allProbesRes as Probe[];
     state.probes = findProbesByInitialTarget(state.probe, allProbes);
+    // Probes without a literal or agent target have nothing to match on.
+    if (!state.probes.length) state.probes = [state.probe];
     console.debug("probes:", state.probes);
     
     // 4) Get first target early for multiple uses
@@ -562,8 +568,7 @@ async function reloadData() {
           state.title = `${state.probe.type} #${state.probe.id}`;
         }
       } else if (firstTarget.target) {
-        const split = String(firstTarget.target).split(":");
-        state.title = split[0] || String(firstTarget.target);
+        state.title = targetTitle(String(firstTarget.target));
       } else {
         state.title = `${state.probe.type} #${state.probe.id}`;
       }
@@ -1071,6 +1076,25 @@ function containsProbeType(type: ProbeType): boolean {
   }
 }
 
+// DNS, HTTP and TLS results. Probes of any type that share the target show on
+// one page, so these can sit next to ping and traceroute data.
+const service = useServiceData((p, from, to, limit) =>
+  ProbeDataService.byProbe(workspaceID, p.id, { from: toRFC3339(from), to: toRFC3339(to), limit, asc: false }),
+);
+
+function loadServiceData(): Promise<void> {
+  const [from, to] = state.timeRange;
+  const shown = state.probes.filter(p => p.enabled || p.id === state.probe?.id);
+  return service.load(shown, new Date(from), new Date(to));
+}
+
+// The opened probe is itself a DNS/HTTP/TLS one: its results come first.
+const serviceFirst = computed(() => isServiceType(state.probe?.type));
+
+const hasNoData = computed(() =>
+  !service.hasEntries.value && !state.pingData.length && !state.mtrData.length && !state.trafficSimData.length
+);
+
 async function loadProbeData(): Promise<void> {
   const [from, to] = state.timeRange;
   const fromDate = new Date(from);
@@ -1086,7 +1110,7 @@ async function loadProbeData(): Promise<void> {
 
   console.debug(`[Probe] Loading data: range=${rangeDays.toFixed(1)}d (${rangeHours.toFixed(1)}h), aggregate=${aggregateSec}s`);
 
-  const tasks = state.probes.map(async (p) => {
+  const tasks = state.probes.filter(p => !isServiceType(p.type)).map(async (p) => {
     try {
       const probeType = p.type as string;
       
@@ -1220,7 +1244,7 @@ async function loadProbeData(): Promise<void> {
   console.debug("loaded probe data");
 
   // run them all in parallel, but don't throw if one fails
-  await Promise.allSettled(tasks);
+  await Promise.allSettled([...tasks, loadServiceData()]);
 }
 
 
@@ -1314,7 +1338,8 @@ const isRefreshing = computed(() =>
   state.loading ||
   state.loadingTrafficSim ||
   state.loadingPing ||
-  state.loadingMtr
+  state.loadingMtr ||
+  service.state.loading
 );
 
 // Handler for explicit time range updates from date picker or graph zoom
@@ -1402,11 +1427,16 @@ watch(
         state.trafficSimData.length > 0 ||
         state.pingData.length > 0 ||
         state.mtrData.length > 0;
-      if (!hasAnyData) {
+      // A page with only DNS, HTTP or TLS probes has nothing else to load.
+      const onlyService = service.hasEntries.value && state.probes.every(p => isServiceType(p.type));
+      if (onlyService) {
+        loadServiceData();
+      } else if (!hasAnyData) {
         console.debug('[Probe] No data yet — full reloadData()');
         reloadData();
       } else {
         console.debug(`[Probe] Incremental fetch for [${from.toISOString()}..${to.toISOString()}]`);
+        if (service.hasEntries.value) loadServiceData();
         Promise.allSettled([
           loadMissingTrafficSimData(from, to),
           loadMissingPingData(from, to),
@@ -1464,6 +1494,7 @@ const handleLiveProbeData = (data: ProbeDataEvent) => {
 
   // Add to common bucket
   addProbeDataUnique(state.probeData, probeData);
+  service.addLive(probeData);
 
   // Add to type-specific buckets
   if (data.type === 'PING') addProbeDataUnique(state.pingData, probeData);
@@ -1875,6 +1906,24 @@ const { connected: wsConnected } = useProbeSubscription(
 
 <!-- Original probe views for non-AGENT probes -->
         <template v-if="!state.isAgentProbe">
+          <div v-for="e in service.state.entries" :key="e.probe.id" class="col-12" :class="{ 'order-first': serviceFirst }">
+            <ServiceResults
+              :probe="e.probe" :rows="e.rows" :failed="e.failed" :limited="e.limited"
+              :loading="service.state.loading" :time-range="state.timeRange" @retry="loadServiceData"
+            />
+          </div>
+
+          <div v-if="hasNoData && !isRefreshing" class="col-12">
+            <StateBlock
+              v-if="state.probe?.type === 'SNMP'" icon="bi-hdd-network" title="SNMP results aren't available yet"
+              message="The agent runs this check, but the controller doesn't store its results."
+            />
+            <StateBlock
+              v-else icon="bi-clock-history" title="No results in this time range"
+              message="Pick a longer range, or check that the agent is online."
+            />
+          </div>
+
           <!-- TrafficSim Graph (Primary for voice quality) -->
           <div class="col-sm-12" v-if="containsProbeType('TRAFFICSIM') && state.trafficSimData.length > 0">
             <div class="card mb-3">
@@ -2234,12 +2283,16 @@ const { connected: wsConnected } = useProbeSubscription(
   min-width: 280px;
 }
 
+@media (max-width: 575.98px) {
+  .date-picker-wrapper { flex-wrap: wrap; min-width: 0; }
+}
+
 :global(.date-picker-input) {
-  padding: 8px 12px !important;
+  padding: 8px 32px 8px 36px !important; /* room for the calendar and clear icons */
   border-radius: 8px !important;
   border: 1px solid var(--nw-border) !important;
   font-size: 14px !important;
-  min-width: 260px;
+  min-width: 360px;
   background: var(--nw-surface) !important;
   color: var(--nw-text) !important;
   transition: all 0.2s ease !important;
@@ -2253,6 +2306,10 @@ const { connected: wsConnected } = useProbeSubscription(
   border-color: var(--nw-accent) !important;
   box-shadow: var(--nw-focus-ring) !important;
   outline: none !important;
+}
+
+@media (max-width: 575.98px) {
+  :global(.date-picker-input) { min-width: 0; }
 }
 
 /* Dark mode date picker input */

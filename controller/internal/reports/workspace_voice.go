@@ -146,8 +146,8 @@ func (g *Generator) fetchWorkspaceVoiceSummary(ctx context.Context, workspaceID 
 			LatencyScore:    vq.LatencyScore,
 			JitterScore:     vq.JitterScore,
 			PacketLossScore: vq.PacketLossScore,
-			ForwardPath:     toVoicePathSummary(vq.ForwardPath),
-			ReturnPath:      toVoicePathSummary(vq.ReturnPath),
+			ForwardPath:     toVoicePathSummary(vq.ForwardPath, *vq.ThresholdsUsed),
+			ReturnPath:      toVoicePathSummary(vq.ReturnPath, *vq.ThresholdsUsed),
 			TimePattern:     vq.TimePattern,
 			Recommendation:  vq.Recommendation,
 		}
@@ -203,7 +203,7 @@ func (g *Generator) fetchWorkspaceVoiceSummary(ctx context.Context, workspaceID 
 			sum += m
 		}
 		out.OverallMos = sum / float64(len(allMOS))
-		out.OverallGrade = voiceGradeFromMos(out.OverallMos)
+		out.OverallGrade = probe.WorkspaceVoiceThresholds(ctx, g.db, workspaceID).MosGrade(out.OverallMos)
 	} else {
 		out.OverallMos = 4.5
 		out.OverallGrade = "excellent"
@@ -306,6 +306,7 @@ func (g *Generator) renderWorkspaceVoiceHeatmap(pdf *gofpdf.Fpdf, summary *Works
 		cells = append(cells, PerProbeCell{
 			Label: truncate(a.AgentName, 16),
 			MOS:   a.OverallMos,
+			Grade: a.OverallGrade,
 		})
 	}
 	png, err := RenderPerProbeHeatmap(cells, 6)

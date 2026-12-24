@@ -25,8 +25,8 @@ const ringPct = computed(() => {
 const ringOffset = computed(() => (2 * Math.PI * 37 * (1 - ringPct.value)).toFixed(1))
 const ringColor = computed(() => {
   const mos = summary.value.mos || 0
-  if (mos >= 4.0) return '#22c55e'
-  if (mos >= 3.6) return '#f59e0b'
+  if (mos >= thresholds.value.good_mos) return '#22c55e'
+  if (mos >= thresholds.value.fair_mos) return '#f59e0b'
   return '#ef4444'
 })
 
