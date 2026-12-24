@@ -1,276 +1,140 @@
-<template>
-  <div class="admin-dashboard">
-    <div class="page-header">
-      <h1><i class="bi bi-shield-lock"></i> Site Administration</h1>
-      <p class="text-muted">System overview and management</p>
-    </div>
-
-    <!-- Stats Cards -->
-    <div class="stats-grid" v-if="stats">
-      <div class="stat-card">
-        <div class="stat-icon users"><i class="bi bi-people"></i></div>
-        <div class="stat-content">
-          <div class="stat-value">{{ stats.total_users }}</div>
-          <div class="stat-label">Total Users</div>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon workspaces"><i class="bi bi-folder2-open"></i></div>
-        <div class="stat-content">
-          <div class="stat-value">{{ stats.total_workspaces }}</div>
-          <div class="stat-label">Workspaces</div>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon agents"><i class="bi bi-hdd-network"></i></div>
-        <div class="stat-content">
-          <div class="stat-value">{{ stats.total_agents }}</div>
-          <div class="stat-label">Total Agents</div>
-        </div>
-      </div>
-      <div class="stat-card active">
-        <div class="stat-icon active"><i class="bi bi-activity"></i></div>
-        <div class="stat-content">
-          <div class="stat-value">{{ stats.active_agents }}</div>
-          <div class="stat-label">Active Agents</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Loading State -->
-    <div class="loading-state" v-else-if="loading">
-      <div class="spinner-border text-primary" role="status">
-        <span class="visually-hidden">Loading...</span>
-      </div>
-    </div>
-
-    <!-- Error State -->
-    <div class="alert alert-danger" v-if="error">
-      {{ error }}
-    </div>
-
-    <!-- Quick Links -->
-    <div class="quick-links">
-      <h3>Quick Actions</h3>
-      <div class="link-grid">
-        <router-link to="/admin/users" class="quick-link">
-          <i class="bi bi-people-fill"></i>
-          <span>Manage Users</span>
-        </router-link>
-        <router-link to="/admin/workspaces" class="quick-link">
-          <i class="bi bi-folder-fill"></i>
-          <span>Manage Workspaces</span>
-        </router-link>
-        <router-link to="/admin/agents" class="quick-link">
-          <i class="bi bi-hdd-network-fill"></i>
-          <span>View All Agents</span>
-        </router-link>
-        <router-link to="/admin/global-agents" class="quick-link">
-          <i class="bi bi-globe2"></i>
-          <span>Global Agents</span>
-        </router-link>
-        <router-link to="/admin/system" class="quick-link system">
-          <i class="bi bi-terminal-fill"></i>
-          <span>System Debug</span>
-        </router-link>
-      </div>
-    </div>
-
-    <!-- Workspace Stats Table -->
-    <div class="workspace-stats" v-if="workspaceStats.length > 0">
-      <h3>Workspace Overview</h3>
-      <table class="table">
-        <thead>
-          <tr>
-            <th>Workspace</th>
-            <th>Members</th>
-            <th>Agents</th>
-            <th>Active</th>
-            <th>Probes</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="ws in workspaceStats" :key="ws.workspace_id">
-            <td>
-              <router-link :to="`/admin/workspaces/${ws.workspace_id}`">
-                {{ ws.workspace_name }}
-              </router-link>
-            </td>
-            <td>{{ ws.member_count }}</td>
-            <td>{{ ws.agent_count }}</td>
-            <td>
-              <span class="badge" :class="ws.active_agents > 0 ? 'bg-success' : 'bg-secondary'">
-                {{ ws.active_agents }}
-              </span>
-            </td>
-            <td>{{ ws.probe_count }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-</template>
-
-<script setup lang="ts">
-import { ref, onMounted } from 'vue';
+<script lang="ts" setup>
+import { computed, ref } from 'vue';
+import StateBlock from '@/components/ui/StateBlock.vue';
 import * as adminService from '@/services/adminService';
 import type { AdminStats, WorkspaceStats } from '@/services/adminService';
+import { usePolling } from '@/composables/usePolling';
+import { errorMessage } from '@/utils/errors';
+
+const MAX_WORKSPACES = 8;
 
 const stats = ref<AdminStats | null>(null);
-const workspaceStats = ref<WorkspaceStats[]>([]);
+const workspaces = ref<WorkspaceStats[]>([]);
 const loading = ref(true);
 const error = ref('');
 
-onMounted(async () => {
+async function load() {
+  loading.value = true;
   try {
-    const [statsRes, wsStatsRes] = await Promise.all([
-      adminService.getStats(),
-      adminService.getWorkspaceStats()
-    ]);
-    stats.value = statsRes;
-    workspaceStats.value = wsStatsRes.data || [];
+    const [s, w] = await Promise.all([adminService.getStats(), adminService.getWorkspaceStats()]);
+    stats.value = s;
+    workspaces.value = w.data ?? [];
+    error.value = '';
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Failed to load stats';
+    error.value = errorMessage(e, 'Could not load the overview.');
   } finally {
     loading.value = false;
   }
+}
+const { refresh } = usePolling(load, 30_000);
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+const kpis = computed(() => {
+  const s = stats.value;
+  if (!s) return [];
+  const offline = s.total_agents - s.active_agents - s.never_seen_agents;
+  return [
+    { to: '/admin/agents', name: 'Agents online', num: `${s.active_agents} / ${s.total_agents}`, note: `${offline} offline, ${s.never_seen_agents} never connected` },
+    { to: '/admin/workspaces', name: 'Workspaces', num: s.total_workspaces, note: plural(s.total_probes, 'probe') },
+    { to: '/admin/users', name: 'Users', num: s.total_users, note: `${plural(s.admin_users, 'site admin')}, ${s.pending_users} invited` },
+  ];
+});
+
+const down = computed(() => workspaces.value
+  .filter(w => w.agent_count > w.active_agents)
+  .sort((a, b) => (b.agent_count - b.active_agents) - (a.agent_count - a.active_agents)));
+
+const versions = computed(() => {
+  const list = stats.value?.versions ?? [];
+  const max = Math.max(1, ...list.map(v => v.count));
+  return list.map(v => ({ ...v, width: `${(v.count / max) * 100}%`, query: v.version || 'unknown' }));
 });
 </script>
 
+<template>
+  <div>
+    <header class="adm-head">
+      <div><h1>Site administration</h1><p>Everything on this controller, across all workspaces.</p></div>
+      <div class="adm-head__actions">
+        <button type="button" class="btn btn-outline-secondary" :disabled="loading" @click="refresh">
+          <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh
+        </button>
+      </div>
+    </header>
+
+    <div v-if="error && stats" class="alert alert-warning" role="alert">{{ error }} Showing the last loaded numbers.</div>
+
+    <StateBlock v-if="!stats && loading" kind="loading" title="Loading overview…" />
+    <StateBlock v-else-if="!stats" kind="error" title="Overview unavailable" :message="error" action-label="Try again" @action="refresh" />
+
+    <template v-else>
+      <div class="kpis">
+        <router-link v-for="k in kpis" :key="k.name" :to="k.to" class="kpi">
+          <span class="kpi__name">{{ k.name }}</span>
+          <span class="kpi__num nw-num">{{ k.num }}</span>
+          <span class="kpi__note">{{ k.note }}</span>
+        </router-link>
+      </div>
+
+      <div class="cols">
+        <section class="adm-card">
+          <div class="adm-card__head">
+            <div><h2>Workspaces with agents down</h2><p>Offline or never connected, most affected first.</p></div>
+            <router-link to="/admin/workspaces" class="adm-link">All workspaces</router-link>
+          </div>
+          <StateBlock v-if="!down.length" compact icon="bi-check-circle" title="Every agent is online" />
+          <div v-else class="adm-scroll">
+            <table class="adm-table">
+              <thead><tr><th>Workspace</th><th class="is-num">Down</th><th class="is-num">Online</th><th class="is-num">Probes</th></tr></thead>
+              <tbody>
+                <tr v-for="w in down.slice(0, MAX_WORKSPACES)" :key="w.workspace_id">
+                  <td><router-link :to="`/admin/workspaces/${w.workspace_id}`" class="adm-primary">{{ w.workspace_name }}</router-link></td>
+                  <td class="is-num">{{ w.agent_count - w.active_agents }}</td>
+                  <td class="is-num">{{ w.active_agents }} / {{ w.agent_count }}</td>
+                  <td class="is-num">{{ w.probe_count }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-if="down.length > MAX_WORKSPACES" class="more">and {{ down.length - MAX_WORKSPACES }} more</p>
+          </div>
+        </section>
+
+        <section class="adm-card">
+          <div class="adm-card__head"><div><h2>Agent versions</h2><p>Select one to list its agents.</p></div></div>
+          <StateBlock v-if="!versions.length" compact icon="bi-hdd-network" title="No agents yet" />
+          <ul v-else class="versions">
+            <li v-for="v in versions" :key="v.query">
+              <router-link :to="{ path: '/admin/agents', query: { version: v.query } }">
+                <span class="adm-mono">{{ v.version || 'Not reported' }}</span>
+                <span class="nw-num">{{ v.count }}</span>
+                <span class="versions__bar" aria-hidden="true"><span :style="{ width: v.width }"></span></span>
+              </router-link>
+            </li>
+          </ul>
+        </section>
+      </div>
+    </template>
+  </div>
+</template>
+
 <style scoped>
-.admin-dashboard {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 2rem;
-}
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 1.25rem; }
+.kpi { display: flex; flex-direction: column; padding: 1rem; background: var(--nw-surface); border: 1px solid var(--nw-border); border-radius: var(--nw-radius-lg); text-decoration: none; color: var(--nw-text); }
+.kpi:hover { border-color: var(--nw-accent); }
+.kpi:focus-visible { outline: none; box-shadow: var(--nw-focus-ring); }
+.kpi__name { font-size: 0.875rem; color: var(--nw-text-muted); }
+.kpi__num { font-size: 1.75rem; font-weight: 600; line-height: 1.3; }
+.kpi__note { font-size: 0.8125rem; color: var(--nw-text-muted); }
 
-.page-header {
-  margin-bottom: 2rem;
-}
+.cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.cols > .adm-card { margin-top: 0; }
+@media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.more { margin: 0; padding: 0.625rem 1rem; border-top: 1px solid var(--nw-border); color: var(--nw-text-muted); font-size: 0.8125rem; }
 
-.page-header h1 {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  color: var(--color-text);
-}
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 1.5rem;
-  margin-bottom: 2rem;
-}
-
-.stat-card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  padding: 1.5rem;
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  transition: transform 0.2s, box-shadow 0.2s;
-}
-
-.stat-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-}
-
-.stat-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.5rem;
-}
-
-.stat-icon.users { background: rgba(99, 102, 241, 0.15); color: #6366f1; }
-.stat-icon.workspaces { background: rgba(34, 197, 94, 0.15); color: #22c55e; }
-.stat-icon.agents { background: rgba(59, 130, 246, 0.15); color: #3b82f6; }
-.stat-icon.active { background: rgba(16, 185, 129, 0.15); color: #10b981; }
-
-.stat-value {
-  font-size: 1.75rem;
-  font-weight: 700;
-  color: var(--color-text);
-}
-
-.stat-label {
-  font-size: 0.875rem;
-  color: var(--color-text-muted);
-}
-
-.quick-links {
-  margin-bottom: 2rem;
-}
-
-.quick-links h3 {
-  margin-bottom: 1rem;
-  color: var(--color-text);
-}
-
-.link-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 1rem;
-}
-
-.quick-link {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 1.5rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  text-decoration: none;
-  color: var(--color-text);
-  transition: all 0.2s;
-}
-
-.quick-link:hover {
-  border-color: var(--color-primary);
-  background: var(--color-primary-alpha);
-}
-
-.quick-link i {
-  font-size: 2rem;
-  color: var(--color-primary);
-}
-
-.workspace-stats {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  padding: 1.5rem;
-}
-
-.workspace-stats h3 {
-  margin-bottom: 1rem;
-  color: var(--color-text);
-}
-
-.table {
-  color: var(--color-text);
-}
-
-.table th {
-  border-color: var(--color-border);
-  font-weight: 600;
-}
-
-.table td {
-  border-color: var(--color-border);
-}
-
-.loading-state {
-  display: flex;
-  justify-content: center;
-  padding: 3rem;
-}
+.versions { list-style: none; margin: 0; padding: 0.5rem; }
+.versions a { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 1rem; padding: 0.5rem; border-radius: var(--nw-radius); color: var(--nw-text); text-decoration: none; font-size: 0.875rem; }
+.versions a:hover { background: var(--nw-surface-hover); }
+.versions__bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--nw-surface-active); overflow: hidden; }
+.versions__bar > span { display: block; height: 100%; border-radius: 3px; background: var(--nw-series-1); }
 </style>

@@ -470,8 +470,8 @@ func panelWorkspaces(api fiber.Router, db *gorm.DB, emailStore *email.QueueStore
 		return c.JSON(m)
 	})
 
-	// POST /workspaces/:id/transfer-ownership
-	wsID.Post("/transfer-ownership", func(c *fiber.Ctx) error {
+	// POST /workspaces/:id/transfer-ownership - requires CanOwn (OWNER only)
+	wsID.Post("/transfer-ownership", RequireRole(store, CanOwn), func(c *fiber.Ctx) error {
 		wsIDv := uintParam(c, "id")
 		var body struct {
 			NewOwnerUserID uint `json:"newOwnerUserId"`
