@@ -13471,23 +13471,27 @@ code {
    TEXT COLOR OVERRIDES FOR DARK MODE
    ======================================== */
 
+/* The voice report is a sheet of paper: light in both themes. The
+   :where(:not(.vr-page …)) guards below keep it out of these blanket rules
+   without changing their specificity for anything else. */
+
 /* Base text colors - ensure all text is readable */
 [data-theme="dark"] body,
-[data-theme="dark"] p,
-[data-theme="dark"] span,
-[data-theme="dark"] div,
-[data-theme="dark"] label,
-[data-theme="dark"] li {
+[data-theme="dark"] p:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] span:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] div:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] label:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] li:where(:not(.vr-page, .vr-page *)) {
   color: var(--nw-text);
 }
 
 /* Headings */
-[data-theme="dark"] h1,
-[data-theme="dark"] h2,
-[data-theme="dark"] h3,
-[data-theme="dark"] h4,
-[data-theme="dark"] h5,
-[data-theme="dark"] h6,
+[data-theme="dark"] h1:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] h2:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] h3:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] h4:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] h5:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] h6:where(:not(.vr-page, .vr-page *)),
 [data-theme="dark"] .h1,
 [data-theme="dark"] .h2,
 [data-theme="dark"] .h3,
@@ -13525,18 +13529,18 @@ code {
 }
 
 /* Labels and small text */
-[data-theme="dark"] small,
+[data-theme="dark"] small:where(:not(.vr-page, .vr-page *)),
 [data-theme="dark"] .small,
 [data-theme="dark"] .form-text {
   color: var(--nw-text-muted) !important;
 }
 
 /* Links */
-[data-theme="dark"] a:not(.btn):not(.nav-link):not(.dropdown-item) {
+[data-theme="dark"] a:not(.btn):not(.nav-link):not(.dropdown-item):where(:not(.vr-page, .vr-page *)) {
   color: #60a5fa;
 }
 
-[data-theme="dark"] a:not(.btn):not(.nav-link):not(.dropdown-item):hover {
+[data-theme="dark"] a:not(.btn):not(.nav-link):not(.dropdown-item):hover:where(:not(.vr-page, .vr-page *)) {
   color: #93c5fd;
 }
 
@@ -13551,14 +13555,14 @@ code {
 }
 
 /* Table text */
-[data-theme="dark"] .table td,
-[data-theme="dark"] .table th,
-[data-theme="dark"] table td,
-[data-theme="dark"] table th {
+[data-theme="dark"] .table td:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] .table th:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] table td:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] table th:where(:not(.vr-page, .vr-page *)) {
   color: var(--nw-text) !important;
 }
 
-[data-theme="dark"] .table thead th {
+[data-theme="dark"] .table thead th:where(:not(.vr-page, .vr-page *)) {
   color: #f9fafb !important;
 }
 
@@ -13569,14 +13573,14 @@ code {
 }
 
 /* Icon colors in dark mode */
-[data-theme="dark"] .bi,
-[data-theme="dark"] i[class^="bi-"] {
+[data-theme="dark"] .bi:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] i[class^="bi-"]:where(:not(.vr-page, .vr-page *)) {
   color: inherit;
 }
 
 /* Strong/bold text */
-[data-theme="dark"] strong,
-[data-theme="dark"] b {
+[data-theme="dark"] strong:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] b:where(:not(.vr-page, .vr-page *)) {
   color: #f9fafb;
 }
 
@@ -13593,22 +13597,22 @@ code {
 }
 
 /* Description list */
-[data-theme="dark"] dt {
+[data-theme="dark"] dt:where(:not(.vr-page, .vr-page *)) {
   color: var(--nw-text-muted);
 }
 
-[data-theme="dark"] dd {
+[data-theme="dark"] dd:where(:not(.vr-page, .vr-page *)) {
   color: var(--nw-text);
 }
 
 /* Any element with 'title' or 'label' in class name */
-[data-theme="dark"] [class*="title"],
-[data-theme="dark"] [class*="label"]:not(.btn):not(.badge) {
+[data-theme="dark"] [class*="title"]:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] [class*="label"]:not(.btn):not(.badge):where(:not(.vr-page, .vr-page *)) {
   color: var(--nw-text);
 }
 
 /* Value displays */
-[data-theme="dark"] [class*="value"] {
+[data-theme="dark"] [class*="value"]:where(:not(.vr-page, .vr-page *)) {
   color: #f9fafb;
 }
 
@@ -14880,26 +14884,26 @@ code {
    FOOTER DARK MODE FIXES
    ======================================== */
 
-[data-theme="dark"] footer,
+[data-theme="dark"] footer:where(:not(.vr-page, .vr-page *)),
 [data-theme="dark"] .footer {
   background-color: #1F2A37 !important;
   border-top: 1px solid var(--nw-border) !important;
   color: var(--nw-text-muted) !important;
 }
 
-[data-theme="dark"] footer a,
+[data-theme="dark"] footer a:where(:not(.vr-page, .vr-page *)),
 [data-theme="dark"] .footer a {
   color: #60a5fa !important;
 }
 
-[data-theme="dark"] footer a:hover,
+[data-theme="dark"] footer a:hover:where(:not(.vr-page, .vr-page *)),
 [data-theme="dark"] .footer a:hover {
   color: #93c5fd !important;
 }
 
 [data-theme="dark"] .footer-text,
-[data-theme="dark"] footer p,
-[data-theme="dark"] footer span {
+[data-theme="dark"] footer p:where(:not(.vr-page, .vr-page *)),
+[data-theme="dark"] footer span:where(:not(.vr-page, .vr-page *)) {
   color: var(--nw-text-muted) !important;
 }
 

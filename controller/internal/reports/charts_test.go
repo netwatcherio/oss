@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/wcharczuk/go-chart/v2/drawing"
+
+	"netwatcher-controller/internal/probe"
 )
 
 // TestRenderSparkline ensures the sparkline helper produces a valid
@@ -47,7 +49,7 @@ func TestRenderSparklineSingleValue(t *testing.T) {
 // TestRenderHealthGauge ensures the gauge renders a valid PNG.
 func TestRenderHealthGauge(t *testing.T) {
 	for _, mos := range []float64{1.0, 2.5, 3.5, 4.0, 4.5} {
-		png, err := RenderHealthGauge(mos, gradeFromMOS(mos))
+		png, err := RenderHealthGauge(mos, probe.VoiceDefaultThresholds.MosGrade(mos))
 		if err != nil {
 			t.Errorf("RenderHealthGauge(%.1f): %v", mos, err)
 			continue
@@ -119,10 +121,10 @@ func TestRenderJitterLossDualAxis(t *testing.T) {
 // TestRenderPerProbeHeatmap ensures the heatmap renders.
 func TestRenderPerProbeHeatmap(t *testing.T) {
 	cells := []PerProbeCell{
-		{Label: "probe-1", MOS: 4.5},
-		{Label: "probe-2", MOS: 3.5},
-		{Label: "probe-3", MOS: 2.0},
-		{Label: "probe-4", MOS: 4.0},
+		{Label: "probe-1", MOS: 4.5, Grade: "excellent"},
+		{Label: "probe-2", MOS: 3.5, Grade: "poor"},
+		{Label: "probe-3", MOS: 2.0, Grade: "critical"},
+		{Label: "probe-4", MOS: 4.0, Grade: "good"},
 	}
 	png, err := RenderPerProbeHeatmap(cells, 2)
 	if err != nil {

@@ -184,6 +184,7 @@ func BuildWorkspaceReportData(ctx context.Context, db *gorm.DB, ch *sqlDB, works
 	if err != nil {
 		return nil, fmt.Errorf("list agents: %w", err)
 	}
+	thresholds := probe.WorkspaceVoiceThresholds(ctx, db, workspaceID)
 
 	out := &VoiceReportDataJSON{
 		Meta: VoiceReportMetaJSON{
@@ -203,7 +204,7 @@ func BuildWorkspaceReportData(ctx context.Context, db *gorm.DB, ch *sqlDB, works
 			VerdictTitle: "Workspace voice quality",
 			VerdictText:  fmt.Sprintf("%d agents in this workspace", len(agents)),
 		},
-		Thresholds: ToVoiceThresholdsJSON(probe.VoiceDefaultThresholds),
+		Thresholds: ToVoiceThresholdsJSON(thresholds),
 	}
 
 	var allPairs []probe.VoicePairSummary
@@ -233,17 +234,11 @@ func BuildWorkspaceReportData(ctx context.Context, db *gorm.DB, ch *sqlDB, works
 		var fwdMos, revMos float64
 		if vq.ForwardPath != nil {
 			fwdMos = vq.ForwardPath.MosScore
-			fwdGrade = vq.OverallGrade
+			fwdGrade = thresholds.MosGrade(fwdMos)
 		}
 		if vq.ReturnPath != nil {
 			revMos = vq.ReturnPath.MosScore
-			// ForwardPath is nil for target-only agents (reverse-only
-			// pairs); the return grade is the overall grade then.
-			if vq.ForwardPath == nil || vq.ReturnPath.MosScore < vq.ForwardPath.MosScore {
-				revGrade = vq.OverallGrade
-			} else {
-				revGrade = fwdGrade
-			}
+			revGrade = thresholds.MosGrade(revMos)
 		}
 		if fwdMos > 0 || revMos > 0 {
 			meanCount++
@@ -262,7 +257,7 @@ func BuildWorkspaceReportData(ctx context.Context, db *gorm.DB, ch *sqlDB, works
 	if meanCount > 0 {
 		out.Summary.MOS = meanMos / float64(meanCount)
 		out.Summary.RFactor = (out.Summary.MOS - 1) * 25
-		out.Summary.Grade = mosGradeString(out.Summary.MOS)
+		out.Summary.Grade = thresholds.MosGrade(out.Summary.MOS)
 	}
 	heatmapJSON := make([]VoiceReportHeatmapCellJSON, 0, len(heatmap))
 	heatmapJSON = append(heatmapJSON, heatmap...)
@@ -605,7 +600,7 @@ func buildReportTimeseries(t *probe.VoiceTrends) *VoiceReportTimeseriesJSON {
 func buildReportQuality(p probe.VoicePairSummary) []VoiceReportQualityRowJSON {
 	out := []VoiceReportQualityRowJSON{
 		{Component: "R-Factor (E-model, G.107)", Value: fmt.Sprintf("%.1f", (p.OverallMos-1)*25), Note: "≥ 80 = satisfied users"},
-		{Component: "MOS-CQE (estimated conversational)", Value: fmt.Sprintf("%.2f", p.OverallMos), Note: mosGradeString(p.OverallMos)},
+		{Component: "MOS-CQE (estimated conversational)", Value: fmt.Sprintf("%.2f", p.OverallMos), Note: p.OverallGrade},
 		{Component: "Effective latency (RTT + 2×jitter + 10)", Value: fmt.Sprintf("%.1f ms", effectiveLatency(p)), Note: ""},
 	}
 	if p.Baseline != nil {
@@ -699,21 +694,6 @@ func verdictText(vq *probe.VoiceQualitySummary) string {
 		}
 	}
 	return fmt.Sprintf("%d critical, %d warning issue(s) detected. See the issues section for details.", critical, warning)
-}
-
-func mosGradeString(mos float64) string {
-	switch {
-	case mos >= 4.3:
-		return "excellent"
-	case mos >= 4.0:
-		return "good"
-	case mos >= 3.6:
-		return "fair"
-	case mos >= 3.1:
-		return "poor"
-	default:
-		return "critical"
-	}
 }
 
 func severityRank(s string) int {

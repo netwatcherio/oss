@@ -22,7 +22,7 @@ const overallVerdict = computed(() => {
   const ps = pairs.value
   if (ps.length === 0) return { title: 'No voice data', text: 'No voice-quality probes reported data in this window.' }
   const avgMos = ps.reduce((acc, p) => acc + p.overall_mos, 0) / ps.length
-  if (avgMos >= 4.0) {
+  if (avgMos >= props.data.thresholds.good_mos) {
     return { title: 'All monitored paths within voice-quality targets', text: `Across ${ps.length} probe/target pairs, mean MOS is ${avgMos.toFixed(2)}. No critical issues detected.` }
   }
   const worst = ps.reduce((acc, p) => (p.overall_mos < acc.overall_mos ? p : acc), ps[0])
@@ -45,8 +45,8 @@ const ringColor = computed(() => {
   const ps = pairs.value
   if (ps.length === 0) return '#94a3b8'
   const avgMos = ps.reduce((acc, p) => acc + p.overall_mos, 0) / ps.length
-  if (avgMos >= 4.0) return '#22c55e'
-  if (avgMos >= 3.6) return '#f59e0b'
+  if (avgMos >= props.data.thresholds.good_mos) return '#22c55e'
+  if (avgMos >= props.data.thresholds.fair_mos) return '#f59e0b'
   return '#ef4444'
 })
 

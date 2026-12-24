@@ -117,3 +117,29 @@ func TestUpdateWorkspaceNameErrors(t *testing.T) {
 		t.Errorf("search: %v %v", ws, err)
 	}
 }
+
+func TestDeletedWorkspaceNameCanBeReused(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	// An existing install still has the old index, which counts deleted rows.
+	if err := s.db.Exec("CREATE UNIQUE INDEX uniq_ws_name ON workspaces (name)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AutoMigrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	in := CreateWorkspaceInput{Name: "A", OwnerID: 1}
+	a, err := s.CreateWorkspace(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateWorkspace(ctx, in); !errors.Is(err, ErrAlreadyExists) {
+		t.Errorf("live name reused: %v", err)
+	}
+	if err := s.db.Delete(a).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateWorkspace(ctx, in); err != nil {
+		t.Errorf("deleted name still taken: %v", err)
+	}
+}

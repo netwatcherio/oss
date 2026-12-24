@@ -13,6 +13,8 @@ export const env = {
   onlineAgentId: Number(process.env.E2E_AGENT_ID || 1),
   uninitializedAgentId: Number(process.env.E2E_UNINITIALIZED_AGENT_ID || 2),
   pingProbeId: Number(process.env.E2E_PING_PROBE_ID || 1),
+  dnsProbeId: Number(process.env.E2E_DNS_PROBE_ID || 6),
+  httpProbeId: Number(process.env.E2E_HTTP_PROBE_ID || 8),
   pingProbeTarget: process.env.E2E_PING_PROBE_TARGET || '1.1.1.1',
 };
 

@@ -1,6 +1,9 @@
 <script lang="ts" setup>
 import { ref, onMounted, onUnmounted, computed, reactive, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import ServiceResults from '@/components/ServiceResults.vue';
+import { useServiceData } from '@/composables/useServiceData';
+import { isServiceType, targetTitle } from '@/utils/serviceResults';
 import { PublicShareService } from '@/services/apiService';
 import { since } from '@/time';
 import { toast } from '@/composables/useToast';
@@ -92,6 +95,24 @@ const state = reactive({
     loadingMtr: false,
     loadingTrafficSim: false,
 });
+
+// DNS, HTTP and TLS results (same as Probe.vue)
+const service = useServiceData(async (p, from, to, limit) =>
+    parseDataResult(await PublicShareService.getProbeData(token.value, p.id, {
+        from: toRFC3339(from),
+        to: toRFC3339(to),
+        password: authenticatedPassword.value || undefined,
+        limit,
+        skipCache: true,
+    }), p.id),
+);
+
+function loadServiceData(): Promise<void> {
+    const [from, to] = state.timeRange;
+    return service.load(state.matchingProbes, new Date(from), new Date(to));
+}
+
+const serviceFirst = computed(() => isServiceType(probe.value?.type));
 
 // Computed: get the active direction's data for AGENT probes
 const activePingData = computed(() => {
@@ -435,7 +456,7 @@ async function loadProbeData() {
                 state.title = `Agent #${firstTarget.agent_id}`;
             }
         } else if (firstTarget?.target) {
-            state.title = String(firstTarget.target).split(':')[0] || firstTarget.target;
+            state.title = targetTitle(String(firstTarget.target));
         } else {
             state.title = `${probe.value.type} #${probe.value.id}`;
         }
@@ -557,7 +578,8 @@ async function loadProbeData() {
             const useAgg = aggregateSec > 0;
             
             // Build fetch promises for all matching probes
-            const fetchPromises = state.matchingProbes.map(p => {
+            const serviceLoad = loadServiceData();
+            const fetchPromises = state.matchingProbes.filter(p => !isServiceType(p.type)).map(p => {
                 const currentProbeId = p.id;
                 const probeType = p.type as string;
                 
@@ -592,6 +614,7 @@ async function loadProbeData() {
             
             // Execute all fetches in parallel
             const results = await Promise.allSettled(fetchPromises);
+            await serviceLoad;
             
             // Process results
             for (const result of results) {
@@ -1023,6 +1046,8 @@ function handleWebSocketData(data: ProbeDataPayload) {
     
     console.debug(`[SharedProbe] Real-time ${data.type} data received for probe ${data.probe_id}`);
     
+    service.addLive(probeData);
+
     // Add to appropriate data array based on type
     if (data.type === 'PING') {
         state.pingData.unshift(probeData);
@@ -1113,7 +1138,8 @@ const isRefreshing = computed(() =>
     loading.value ||
     state.loadingTrafficSim ||
     state.loadingPing ||
-    state.loadingMtr
+    state.loadingMtr ||
+    service.state.loading
 );
 
 // ---------- Per-type reload functions for independent graph refresh ----------
@@ -1244,12 +1270,17 @@ watch(
                 state.trafficSimData.length > 0 ||
                 state.pingData.length > 0 ||
                 state.mtrData.length > 0;
-            if (!hasAnyData) {
+            // A page with only DNS, HTTP or TLS probes has nothing else to load.
+            const onlyService = service.hasEntries.value && state.matchingProbes.every(p => isServiceType(p.type));
+            if (onlyService) {
+              loadServiceData();
+            } else if (!hasAnyData) {
                 console.debug('[SharedProbe] No data yet — full loadProbeData()');
                 PublicShareService.clearCache(token.value);
                 loadProbeData();
             } else {
                 console.debug(`[SharedProbe] Incremental fetch for [${from.toISOString()}..${to.toISOString()}]`);
+              if (service.hasEntries.value) loadServiceData();
                 Promise.allSettled([
                     loadMissingTrafficSimData(from, to),
                     loadMissingPingData(from, to),
@@ -1438,6 +1469,13 @@ watch(
                 <!-- Data Tabs (for AGENT probes, use selected direction's data) -->
                 <!-- Order matches Probe.vue: Latency → TrafficSim → MOS → MTR -->
                 <div class="data-tabs">
+                    <div v-for="e in service.state.entries" :key="e.probe.id" :style="serviceFirst ? undefined : { order: 1 }">
+                        <ServiceResults
+                            :probe="e.probe" :rows="e.rows" :failed="e.failed" :limited="e.limited" public-view
+                            :loading="service.state.loading" :time-range="state.timeRange" @retry="loadServiceData"
+                        />
+                    </div>
+
                     <!-- TrafficSim Data (Primary for voice quality) -->
                     <div v-if="containsProbeType('TRAFFICSIM') || state.isAgentProbe" class="data-section">
                         <div class="section-header">
@@ -1623,7 +1661,7 @@ watch(
                     </div>
 
                     <!-- No Data -->
-                    <div v-if="!loading && !containsProbeType('PING') && !containsProbeType('MTR') && !containsProbeType('TRAFFICSIM') && !state.isAgentProbe" class="no-data">
+                    <div v-if="!loading && !service.hasEntries.value && !containsProbeType('PING') && !containsProbeType('MTR') && !containsProbeType('TRAFFICSIM') && !state.isAgentProbe" class="no-data">
                         <i class="bi bi-inbox"></i>
                         <p>No data available for this probe in the selected time range.</p>
                     </div>

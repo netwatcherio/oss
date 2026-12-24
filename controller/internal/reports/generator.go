@@ -483,10 +483,10 @@ func (g *Generator) fetchAgentVoiceReportSummaryWithOptions(ctx context.Context,
 		summary.JitterScore = vq.JitterScore
 		summary.PacketLossScore = vq.PacketLossScore
 		summary.Recommendation = vq.Recommendation
-		summary.ForwardPath = toVoicePathSummary(vq.ForwardPath)
-		summary.ReturnPath = toVoicePathSummary(vq.ReturnPath)
-		summary.AggregateForward = toVoicePathSummary(vq.AggregateForward)
-		summary.AggregateReturn = toVoicePathSummary(vq.AggregateReturn)
+		summary.ForwardPath = toVoicePathSummary(vq.ForwardPath, *vq.ThresholdsUsed)
+		summary.ReturnPath = toVoicePathSummary(vq.ReturnPath, *vq.ThresholdsUsed)
+		summary.AggregateForward = toVoicePathSummary(vq.AggregateForward, *vq.ThresholdsUsed)
+		summary.AggregateReturn = toVoicePathSummary(vq.AggregateReturn, *vq.ThresholdsUsed)
 
 		for _, issue := range vq.Issues {
 			summary.Issues = append(summary.Issues, VoiceIssueSummary{
@@ -504,7 +504,7 @@ func (g *Generator) fetchAgentVoiceReportSummaryWithOptions(ctx context.Context,
 		}
 
 		for _, p := range vq.Probes {
-			summary.Probes = append(summary.Probes, *toVoicePathSummary(&p))
+			summary.Probes = append(summary.Probes, *toVoicePathSummary(&p, *vq.ThresholdsUsed))
 		}
 
 		summary.BaselineComparison = toBaselineSummary(vq.BaselineComparison)
@@ -522,7 +522,7 @@ func (g *Generator) fetchAgentVoiceReportSummaryWithOptions(ctx context.Context,
 // the probe struct tags (and the two packages can evolve their JSON
 // shape independently).
 
-func toVoicePathSummary(p *probe.VoicePathMetrics) *VoicePathSummary {
+func toVoicePathSummary(p *probe.VoicePathMetrics, t probe.VoiceThresholds) *VoicePathSummary {
 	if p == nil {
 		return nil
 	}
@@ -531,7 +531,7 @@ func toVoicePathSummary(p *probe.VoicePathMetrics) *VoicePathSummary {
 		TargetAgent:     p.TargetAgentName,
 		SourceAgent:     p.SourceAgentName,
 		MosScore:        p.MosScore,
-		Grade:           voiceGradeFromMos(p.MosScore),
+		Grade:           t.MosGrade(p.MosScore),
 		AvgLatency:      p.AvgLatency,
 		P95Latency:      p.P95Latency,
 		MedianLatency:   p.MedianLatency,
@@ -646,21 +646,6 @@ func toThresholdsSummary(t *probe.VoiceThresholds) *VoiceThresholdsSummary {
 		GoodMos:          t.GoodMos,
 		FairMos:          t.FairMos,
 		PoorMos:          t.PoorMos,
-	}
-}
-
-func voiceGradeFromMos(mos float64) string {
-	switch {
-	case mos >= 4.3:
-		return "excellent"
-	case mos >= 4.0:
-		return "good"
-	case mos >= 3.6:
-		return "fair"
-	case mos >= 3.1:
-		return "poor"
-	default:
-		return "critical"
 	}
 }
 
@@ -1213,8 +1198,7 @@ func (g *Generator) renderVoiceAppendix(pdf *gofpdf.Fpdf, summary *AgentVoiceRep
 	pdf.SetTextColor(50, 50, 50)
 	pdf.MultiCell(0, 5,
 		"MOS (Mean Opinion Score) is computed per the simplified ITU-T G.107 E-model, "+
-			"on a 1.0 (worst) to 4.5 (best) scale. The voice-quality grade mapping is: "+
-			"excellent ≥ 4.3, good ≥ 4.0, fair ≥ 3.6, poor ≥ 3.1, critical < 3.1.",
+			"on a 1.0 (worst) to 4.5 (best) scale. The grade cutoffs used here are listed under Effective Thresholds.",
 		"", "", false)
 	pdf.Ln(2)
 	pdf.MultiCell(0, 5,

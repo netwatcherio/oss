@@ -347,8 +347,23 @@ func workspaceSettingsFor(ctx context.Context, db *gorm.DB, agentID uint) []byte
 	if err := db.WithContext(ctx).Table("agents").Select("workspace_id").Where("id = ?", agentID).Scan(&wsID).Error; err != nil || wsID == 0 {
 		return nil
 	}
+	return settingsForWorkspace(ctx, db, wsID)
+}
+
+// WorkspaceVoiceThresholds resolves the effective thresholds for a whole
+// workspace, falling back to the defaults if they can't be read.
+func WorkspaceVoiceThresholds(ctx context.Context, db *gorm.DB, workspaceID uint) VoiceThresholds {
+	t, err := ResolveVoiceThresholds(db.WithContext(ctx), settingsForWorkspace(ctx, db, workspaceID))
+	if err != nil {
+		log.Warnf("[voice] threshold resolution failed for workspace %d, using defaults: %v", workspaceID, err)
+		return VoiceDefaultThresholds
+	}
+	return t
+}
+
+func settingsForWorkspace(ctx context.Context, db *gorm.DB, workspaceID uint) []byte {
 	var settings []byte
-	row := db.WithContext(ctx).Table("workspaces").Select("settings").Where("id = ?", wsID).Row()
+	row := db.WithContext(ctx).Table("workspaces").Select("settings").Where("id = ?", workspaceID).Row()
 	if row == nil {
 		return nil
 	}

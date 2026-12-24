@@ -27,8 +27,8 @@ const a = `/workspaces/${ws}/agents/${env.onlineAgentId}`;
 const a2 = `/workspaces/${ws}/agents/${env.uninitializedAgentId}`;
 const probe = (id: number | string) => `${a}/probes/${id}`;
 const MTR = process.env.E2E_MTR_PROBE_ID || 2;
-const DNS = process.env.E2E_DNS_PROBE_ID || 6;
-const HTTP = process.env.E2E_HTTP_PROBE_ID || 8;
+const DNS = env.dnsProbeId;
+const HTTP = env.httpProbeId;
 
 type Group = 'app' | 'auth' | 'shared' | 'admin';
 type Page = { name: string; url: string; settle?: number; group?: Group };
@@ -89,6 +89,8 @@ const PAGES: Page[] = [
   // Public share links ({token} is filled in at run time)
   { group: 'shared', name: 'shared-agent', url: '/shared/{token}', settle: 3000 },
   { group: 'shared', name: 'shared-probe', url: `/shared/{token}/probe/${env.pingProbeId}`, settle: 4000 },
+  { group: 'shared', name: 'shared-probe-dns', url: `/shared/{token}/probe/${DNS}`, settle: 4000 },
+  { group: 'shared', name: 'shared-probe-http', url: `/shared/{token}/probe/${HTTP}`, settle: 4000 },
   { group: 'shared', name: 'shared-dns', url: '/shared/{token}/dns', settle: 3000 },
   // Site admin
   { group: 'admin', name: 'admin-dashboard', url: '/admin', settle: 2000 },

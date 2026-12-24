@@ -9,22 +9,6 @@ func voiceScoreFromMos(mos float64) float64 {
 	return clampScore((mos - 1.0) / 3.5 * 100)
 }
 
-// voiceGradeFromMos converts MOS to grade string
-func voiceGradeFromMos(mos float64) string {
-	switch {
-	case mos >= 4.3:
-		return "excellent"
-	case mos >= 4.0:
-		return "good"
-	case mos >= 3.6:
-		return "fair"
-	case mos >= 3.1:
-		return "poor"
-	default:
-		return "critical"
-	}
-}
-
 // mosContributingFactors identifies what is degrading MOS for a given path
 func mosContributingFactors(avgLat, p95Lat, jitter, loss float64) []string {
 	var factors []string
@@ -47,33 +31,6 @@ func mosContributingFactors(avgLat, p95Lat, jitter, loss float64) []string {
 		factors = append(factors, fmt.Sprintf("mild_packet_loss=%.1f%%", loss))
 	}
 	return factors
-}
-
-// congestionLevelFromMetrics determines congestion level from voice metrics
-func congestionLevelFromMetrics(jitter, loss, avgLat float64) CongestionLevel {
-	// Severe: high jitter + loss + latency
-	if jitter > 30 && loss > 3 && avgLat > 100 {
-		return CongestionSevere
-	}
-	// Moderate: elevated on two or more metrics
-	elevatedCount := 0
-	if jitter > 15 {
-		elevatedCount++
-	}
-	if loss > 1 {
-		elevatedCount++
-	}
-	if avgLat > 80 {
-		elevatedCount++
-	}
-	if elevatedCount >= 2 {
-		return CongestionModerate
-	}
-	// Mild: one metric elevated
-	if jitter > 10 || loss > 0.5 || avgLat > 60 {
-		return CongestionMild
-	}
-	return CongestionNone
 }
 
 // ── Voice Quality Issue Detection ──────────────────────────────────────────

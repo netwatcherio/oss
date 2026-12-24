@@ -291,6 +291,12 @@ func ComputeAgentVoiceQuality(ctx context.Context, db *gorm.DB, ch *sql.DB, agen
 	log.Infof("[voice] agent %d (%s): probes trafficsim=%d agent/ping/mtr=%d reverse=%d → metrics forward=%d reverse=%d",
 		agentID, agentObj.Name, len(trafficSimProbes), len(agentProbes), len(reverseAgentProbes), len(forwardMetrics), len(reverseMetrics))
 
+	for _, byProbe := range []map[uint]*VoicePathMetrics{forwardMetrics, reverseMetrics} {
+		for _, m := range byProbe {
+			m.CongestionLevel = thresholds.CongestionLevel(m.JitterAvg, m.PacketLoss, m.AvgLatency)
+		}
+	}
+
 	// Worst-offender (lowest MOS) for backward compat with the existing
 	// `ForwardPath` / `ReturnPath` JSON field.
 	var worstForward, worstReturn *VoicePathMetrics
@@ -401,8 +407,8 @@ func ComputeAgentVoiceQuality(ctx context.Context, db *gorm.DB, ch *sql.DB, agen
 	for _, m := range reverseMetrics {
 		allProbes = append(allProbes, m)
 	}
-	aggForward := aggregateVoicePathMetrics(forwardSlice(forwardMetrics), VoicePathForward)
-	aggReturn := aggregateVoicePathMetrics(reverseSlice(reverseMetrics), VoicePathReturn)
+	aggForward := aggregateVoicePathMetrics(forwardSlice(forwardMetrics), VoicePathForward, thresholds)
+	aggReturn := aggregateVoicePathMetrics(reverseSlice(reverseMetrics), VoicePathReturn, thresholds)
 
 	// Compute overall MOS as weighted average of the WORST-OFFENDER
 	// paths (preserves existing behavior — the worst path is the
@@ -490,7 +496,7 @@ func ComputeAgentVoiceQuality(ctx context.Context, db *gorm.DB, ch *sql.DB, agen
 		AgentID:            agentID,
 		AgentName:          agentObj.Name,
 		OverallMos:         overallMos,
-		OverallGrade:       voiceGradeFromMos(overallMos),
+		OverallGrade:       thresholds.MosGrade(overallMos),
 		LatencyScore:       latencyScore,
 		JitterScore:        jitterScore,
 		PacketLossScore:    packetLossScore,
@@ -765,7 +771,7 @@ func finalizeVoicePair(pair *VoicePairSummary, baselineByProbeID, reverseBaselin
 	if weight > 0 {
 		pair.OverallMos = mos / weight
 	}
-	pair.OverallGrade = voiceGradeFromMos(pair.OverallMos)
+	pair.OverallGrade = pair.Thresholds.MosGrade(pair.OverallMos)
 
 	basePath := pair.Forward
 	baselines := baselineByProbeID
@@ -853,7 +859,7 @@ func reverseSlice(m map[uint]*VoicePathMetrics) []*VoicePathMetrics {
 // jitter, and loss are weighted by sample count; p95 metrics are the
 // max (the worst P95 across probes represents the worst-case p95 the
 // user can experience).
-func aggregateVoicePathMetrics(probes []*VoicePathMetrics, dir VoicePathDirection) *VoicePathMetrics {
+func aggregateVoicePathMetrics(probes []*VoicePathMetrics, dir VoicePathDirection, thresholds VoiceThresholds) *VoicePathMetrics {
 	if len(probes) == 0 {
 		return nil
 	}
@@ -904,7 +910,7 @@ func aggregateVoicePathMetrics(probes []*VoicePathMetrics, dir VoicePathDirectio
 		MosContributors: dedupeStrings(mosContribs),
 	}
 	out.MedianLatency = out.AvgLatency // close enough for an aggregate label
-	out.CongestionLevel = congestionLevelFromMetrics(out.JitterAvg, out.PacketLoss, out.AvgLatency)
+	out.CongestionLevel = thresholds.CongestionLevel(out.JitterAvg, out.PacketLoss, out.AvgLatency)
 	return out
 }
 
