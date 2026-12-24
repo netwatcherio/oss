@@ -298,7 +298,7 @@ func TestShareHidesHostAndNetworkResults(t *testing.T) {
 	hub.Subscribe("c", 1, 0)
 
 	const payload = `{"public_address":"198.51.100.7","local_address":"s3cr3t-lan","hostInfo":{"name":"s3cr3t-host"}}`
-	for id, typ := range map[uint]probe.Type{40: probe.TypeNetInfo, 41: probe.TypeSysInfo} {
+	for id, typ := range map[uint]probe.Type{40: probe.TypeNetInfo, 41: probe.TypeSysInfo, 42: probe.TypeSNMP} {
 		mustCreate(t, db, &probe.Probe{ID: id, WorkspaceID: 1, AgentID: 1, Type: typ, Enabled: true})
 		now := time.Now().UTC()
 		if _, err := ch.Exec(`INSERT INTO probe_data VALUES (?,?,?,?,1,1,0,'','',0,?)`, now, now, string(typ), id, payload); err != nil {
