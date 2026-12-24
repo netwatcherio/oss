@@ -197,15 +197,15 @@ func RegisterShareRoutes(app *fiber.App, db *gorm.DB, ch *sql.DB) {
 		}
 
 		// Filter to enabled probes only
-		var probes []probe.Probe
+		probes := make([]publicProbe, 0, len(owned)+len(reverse))
 		for _, p := range owned {
 			if p.Enabled {
-				probes = append(probes, p)
+				probes = append(probes, toPublicProbe(p))
 			}
 		}
 		for _, p := range reverse {
 			if p.Enabled {
-				probes = append(probes, p)
+				probes = append(probes, toPublicProbe(p))
 			}
 		}
 
@@ -219,13 +219,18 @@ func RegisterShareRoutes(app *fiber.App, db *gorm.DB, ch *sql.DB) {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "failed to fetch reverse probes"})
 		}
 		const redactedOwnerName = "Another agent"
-		publicReverseProbes := make([]probe.ReverseProbeView, 0, len(reverseViews))
+		publicReverseProbes := make([]publicReverseProbe, 0, len(reverseViews))
 		for _, v := range reverseViews {
 			if !v.Probe.Enabled {
 				continue
 			}
-			v.OwnerAgentName = redactedOwnerName
-			publicReverseProbes = append(publicReverseProbes, v)
+			publicReverseProbes = append(publicReverseProbes, publicReverseProbe{
+				Probe:            toPublicProbe(v.Probe),
+				OwnerAgentID:     v.OwnerAgentID,
+				OwnerAgentName:   redactedOwnerName,
+				OwnerWorkspaceID: v.OwnerWorkspaceID,
+				Bidirectional:    v.Bidirectional,
+			})
 		}
 
 		// Return limited agent info (no secrets)
@@ -438,8 +443,8 @@ func RegisterShareRoutes(app *fiber.App, db *gorm.DB, ch *sql.DB) {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "failed to query probe data"})
 		}
 
-		// Return the SAME format as the normal panel - NewListResponse(rows)
-		return c.JSON(NewListResponse(rows))
+		// Same format as the normal panel, without private values
+		return c.JSON(NewListResponse(toPublicProbeDataList(rows)))
 	})
 
 	// DNS dashboard data for shared agent
@@ -509,7 +514,7 @@ func RegisterShareRoutes(app *fiber.App, db *gorm.DB, ch *sql.DB) {
 
 			g, exists := groupMap[target]
 			if !exists {
-				g = &dnsGroup{Target: target}
+				g = &dnsGroup{Target: publicURL(target)}
 				groupMap[target] = g
 				groupOrder = append(groupOrder, target)
 			}
@@ -517,8 +522,8 @@ func RegisterShareRoutes(app *fiber.App, db *gorm.DB, ch *sql.DB) {
 			g.Entries = append(g.Entries, dnsGroupEntry{
 				CreatedAt: row.CreatedAt,
 				ProbeID:   row.ProbeID,
-				Payload:   row.Payload,
-				Target:    target,
+				Payload:   publicPayload(row.Type, row.Target, row.Payload),
+				Target:    publicURL(target),
 			})
 		}
 
@@ -618,7 +623,7 @@ func RegisterShareRoutes(app *fiber.App, db *gorm.DB, ch *sql.DB) {
 
 			g, exists := groupMap[target]
 			if !exists {
-				g = &httpGroup{Target: target}
+				g = &httpGroup{Target: publicURL(target)}
 				groupMap[target] = g
 				groupOrder = append(groupOrder, target)
 			}
@@ -626,8 +631,8 @@ func RegisterShareRoutes(app *fiber.App, db *gorm.DB, ch *sql.DB) {
 			g.Entries = append(g.Entries, httpGroupEntry{
 				CreatedAt: row.CreatedAt,
 				ProbeID:   row.ProbeID,
-				Payload:   row.Payload,
-				Target:    target,
+				Payload:   publicPayload(row.Type, row.Target, row.Payload),
+				Target:    publicURL(target),
 			})
 		}
 
