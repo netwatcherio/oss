@@ -214,3 +214,24 @@ func TestAdminSettingsJSONRoundTrip(t *testing.T) {
 	// integration suite.
 	_ = bytes.NewReader
 }
+
+func TestValidate(t *testing.T) {
+	if err := VoiceDefaultThresholds.Validate(); err != nil {
+		t.Fatalf("defaults must validate: %v", err)
+	}
+	// Only the warning is overridden; it still clashes with the default critical.
+	if err := VoiceDefaultThresholds.MergeOverlay(&VoiceThresholds{WarningJitterMs: 50}).Validate(); err == nil {
+		t.Error("warning above inherited critical should fail")
+	}
+	if err := VoiceDefaultThresholds.MergeOverlay(&VoiceThresholds{GoodMos: 4.6}).Validate(); err == nil {
+		t.Error("good above excellent should fail")
+	}
+}
+
+func TestMergeOverlay_CodecTolerances(t *testing.T) {
+	want := CodecTolerance{LossMultiplier: 3, JitterMultiplier: 1}
+	got := VoiceDefaultThresholds.MergeOverlay(&VoiceThresholds{CodecTolerances: map[string]CodecTolerance{"Opus": want}})
+	if got.CodecTolerances["Opus"] != want {
+		t.Errorf("codec tolerance override dropped: %+v", got.CodecTolerances)
+	}
+}

@@ -97,6 +97,7 @@ const PAGES: Page[] = [
   { group: 'admin', name: 'admin-workspace-detail', url: `/admin/workspaces/${ws}` },
   { group: 'admin', name: 'admin-agents', url: '/admin/agents' },
   { group: 'admin', name: 'admin-global-agents', url: '/admin/global-agents' },
+  { group: 'admin', name: 'admin-voice-thresholds', url: '/admin/voice-thresholds' },
   { group: 'admin', name: 'admin-system', url: '/admin/system', settle: 2000 },
 ];
 

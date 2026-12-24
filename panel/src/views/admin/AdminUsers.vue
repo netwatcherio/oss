@@ -1,428 +1,170 @@
-<template>
-  <div class="admin-users">
-    <div class="page-header">
-      <div>
-        <router-link to="/admin" class="back-link">
-          <i class="bi bi-arrow-left"></i> Back to Admin
-        </router-link>
-        <h1><i class="bi bi-people"></i> User Management</h1>
-      </div>
-      <div class="search-box">
-        <input 
-          type="text" 
-          v-model="searchQuery" 
-          @input="debouncedSearch"
-          placeholder="Search users..." 
-          class="form-control"
-        />
-      </div>
-    </div>
-
-    <!-- Loading -->
-    <div class="loading-state" v-if="loading">
-      <div class="spinner-border text-primary" role="status"></div>
-    </div>
-
-    <!-- Error -->
-    <div class="alert alert-danger" v-if="error">{{ error }}</div>
-
-    <!-- Users Table -->
-    <div class="table-container" v-if="!loading">
-      <table class="table">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Email</th>
-            <th>Name</th>
-            <th>Role</th>
-            <th>Verified</th>
-            <th>Last Login</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="user in users" :key="user.id">
-            <td>{{ user.id }}</td>
-            <td>{{ user.email }}</td>
-            <td>{{ user.name || '-' }}</td>
-            <td>
-              <span class="badge" :class="user.role === 'SITE_ADMIN' ? 'bg-danger' : 'bg-secondary'">
-                {{ user.role }}
-              </span>
-            </td>
-            <td>
-              <i class="bi" :class="user.verified ? 'bi-check-circle-fill text-success' : 'bi-x-circle text-muted'"></i>
-            </td>
-            <td>{{ formatDate(user.last_login_at) }}</td>
-            <td>
-              <div class="action-buttons">
-                <button class="btn btn-sm btn-outline-primary" @click="editUser(user)">
-                  <i class="bi bi-pencil"></i>
-                </button>
-                <button
-                  class="btn btn-sm"
-                  :class="user.role === 'SITE_ADMIN' ? 'btn-outline-warning' : 'btn-outline-success'"
-                  @click="toggleAdmin(user)"
-                  :disabled="user.id === currentUserId"
-                  :title="user.id === currentUserId ? 'Cannot change own role' : ''" :aria-label="user.id === currentUserId ? 'Cannot change own role' : ''"
-                >
-                  <i class="bi" :class="user.role === 'SITE_ADMIN' ? 'bi-shield-minus' : 'bi-shield-plus'"></i>
-                </button>
-                <button
-                  class="btn btn-sm btn-outline-info"
-                  @click="confirmResetPassword(user)"
-                  :title="'Send password reset email to ' + user.email" :aria-label="'Send password reset email to ' + user.email"
-                >
-                  <i class="bi bi-key"></i>
-                </button>
-                <button 
-                  class="btn btn-sm btn-outline-danger" 
-                  @click="confirmDelete(user)"
-                  :disabled="user.id === currentUserId"
-                >
-                  <i class="bi bi-trash"></i>
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
-      <!-- Pagination -->
-      <div class="pagination-controls" v-if="total > limit">
-        <button class="btn btn-outline-secondary" @click="prevPage" :disabled="offset === 0">
-          <i class="bi bi-chevron-left"></i> Previous
-        </button>
-        <span class="page-info">{{ offset + 1 }}-{{ Math.min(offset + limit, total) }} of {{ total }}</span>
-        <button class="btn btn-outline-secondary" @click="nextPage" :disabled="offset + limit >= total">
-          Next <i class="bi bi-chevron-right"></i>
-        </button>
-      </div>
-    </div>
-
-    <!-- Edit Modal -->
-    <div class="modal-overlay" v-if="editingUser" @click.self="editingUser = null">
-      <div class="modal-content">
-        <h3>Edit User</h3>
-        <form @submit.prevent="saveUser">
-          <div class="mb-3">
-            <label class="form-label">Email</label>
-            <input type="email" v-model="editForm.email" class="form-control" required />
-          </div>
-          <div class="mb-3">
-            <label class="form-label">Name</label>
-            <input type="text" v-model="editForm.name" class="form-control" />
-          </div>
-          <div class="form-check mb-3">
-            <input type="checkbox" v-model="editForm.verified" class="form-check-input" id="verified" />
-            <label class="form-check-label" for="verified">Verified</label>
-          </div>
-          <div class="modal-actions">
-            <button type="button" class="btn btn-secondary" @click="editingUser = null">Cancel</button>
-            <button type="submit" class="btn btn-primary" :disabled="saving">
-              {{ saving ? 'Saving...' : 'Save' }}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <!-- Delete Confirmation -->
-    <div class="modal-overlay" v-if="deletingUser" @click.self="deletingUser = null">
-      <div class="modal-content">
-        <h3>Delete User</h3>
-        <p>Are you sure you want to delete <strong>{{ deletingUser.email }}</strong>?</p>
-        <p class="text-danger">This action cannot be undone.</p>
-        <div class="modal-actions">
-          <button class="btn btn-secondary" @click="deletingUser = null">Cancel</button>
-          <button class="btn btn-danger" @click="doDelete" :disabled="saving">
-            {{ saving ? 'Deleting...' : 'Delete' }}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Password Reset Confirmation -->
-    <div class="modal-overlay" v-if="resettingUser" @click.self="resettingUser = null">
-      <div class="modal-content">
-        <h3>Send Password Reset</h3>
-        <p>
-          Send a password reset email to <strong>{{ resettingUser.email }}</strong>?
-        </p>
-        <p class="text-muted small">
-          The link will expire after the configured password-reset window
-          (default 1 hour).
-        </p>
-        <div v-if="resetError" class="alert alert-danger py-2">{{ resetError }}</div>
-        <div v-if="resetSuccess" class="alert alert-success py-2">
-          Reset email sent successfully.
-        </div>
-        <div class="modal-actions">
-          <button class="btn btn-secondary" @click="resettingUser = null">Cancel</button>
-          <button class="btn btn-primary" @click="doResetPassword" :disabled="saving">
-            {{ saving ? 'Sending...' : 'Send Reset Email' }}
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-</template>
-
-<script setup lang="ts">
-import { ref, onMounted, computed } from 'vue';
+<script lang="ts" setup>
+import { reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import StateBlock from '@/components/ui/StateBlock.vue';
+import AdminDialog from '@/components/admin/AdminDialog.vue';
+import AdminPager from '@/components/admin/AdminPager.vue';
 import * as adminService from '@/services/adminService';
 import type { AdminUser } from '@/services/adminService';
 import { AuthService } from '@/services/apiService';
+import { getSession } from '@/session';
+import { useAdminList } from '@/composables/useAdminList';
+import { confirmDialog } from '@/composables/useConfirm';
+import { useQueryState } from '@/composables/useQueryState';
+import { toast } from '@/composables/useToast';
+import { errorMessage } from '@/utils/errors';
+import { fullDate, shortDate, timeAgo } from '@/utils/timeAgo';
 
-const users = ref<AdminUser[]>([]);
-const loading = ref(true);
-const error = ref('');
-const searchQuery = ref('');
-const limit = ref(50);
-const offset = ref(0);
-const total = ref(0);
+const router = useRouter();
+const myId = Number(getSession()?.user?.id);
 
-const editingUser = ref<AdminUser | null>(null);
-const deletingUser = ref<AdminUser | null>(null);
-const resettingUser = ref<AdminUser | null>(null);
-const resetError = ref('');
-const resetSuccess = ref(false);
-const saving = ref(false);
-const editForm = ref({ email: '', name: '', verified: false });
+const role = useQueryState<string>('role', '', { allowed: ['', 'USER', 'SITE_ADMIN'] });
+const status = useQueryState<string>('status', '', { allowed: ['', 'verified', 'unverified', 'pending'] });
+const { query, page, pageNumber, rows, total, loading, error, filtered, load, clearFilters } =
+  useAdminList<AdminUser>(p => adminService.listUsers({ ...p, role: role.value, status: status.value }), [role, status]);
 
-// Get current user ID from JWT
-const currentUserId = computed(() => {
+/** User whose row has a request in flight. */
+const busyId = ref<number | null>(null);
+
+async function run(user: AdminUser, action: () => Promise<unknown>, done: string, failed: string) {
+  busyId.value = user.id;
   try {
-    const token = localStorage.getItem('token');
-    if (token) {
-      const payload = JSON.parse(atob(token.split('.')[1]));
-      return payload.uid;
-    }
-  } catch { /* ignore */ }
-  return 0;
-});
-
-let searchTimeout: number;
-const debouncedSearch = () => {
-  clearTimeout(searchTimeout);
-  searchTimeout = window.setTimeout(() => {
-    offset.value = 0;
-    loadUsers();
-  }, 300);
-};
-
-async function loadUsers() {
-  loading.value = true;
-  error.value = '';
-  try {
-    const res = await adminService.listUsers(limit.value, offset.value, searchQuery.value);
-    users.value = res.data || [];
-    total.value = res.total || 0;
+    await action();
+    toast.success(done);
+    await load();
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Failed to load users';
+    toast.error(errorMessage(e, failed));
   } finally {
-    loading.value = false;
-  }
-}
-
-function prevPage() {
-  offset.value = Math.max(0, offset.value - limit.value);
-  loadUsers();
-}
-
-function nextPage() {
-  offset.value += limit.value;
-  loadUsers();
-}
-
-function editUser(user: AdminUser) {
-  editingUser.value = user;
-  editForm.value = { email: user.email, name: user.name, verified: user.verified };
-}
-
-async function saveUser() {
-  if (!editingUser.value) return;
-  saving.value = true;
-  try {
-    await adminService.updateUser(editingUser.value.id, editForm.value);
-    editingUser.value = null;
-    loadUsers();
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Failed to save user';
-  } finally {
-    saving.value = false;
+    busyId.value = null;
   }
 }
 
 async function toggleAdmin(user: AdminUser) {
-  const newRole = user.role === 'SITE_ADMIN' ? 'USER' : 'SITE_ADMIN';
-  try {
-    await adminService.setUserRole(user.id, newRole);
-    loadUsers();
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Failed to update role';
+  const promote = user.role !== 'SITE_ADMIN';
+  const ok = await confirmDialog(promote
+    ? { title: `Make ${user.email} a site admin?`, message: 'They will be able to manage every user, workspace and agent on this controller.', confirmLabel: 'Make site admin' }
+    : { title: `Remove site admin from ${user.email}?`, message: 'They keep their account and workspace memberships.', confirmLabel: 'Remove site admin', destructive: true });
+  if (!ok) return;
+  await run(user, () => adminService.setUserRole(user.id, promote ? 'SITE_ADMIN' : 'USER'),
+    promote ? `${user.email} is now a site admin` : `${user.email} is no longer a site admin`, 'Could not change the role.');
+}
+
+async function resetPassword(user: AdminUser) {
+  if (!await confirmDialog({ title: 'Send a password reset?', message: `${user.email} will get an email with a link to choose a new password.`, confirmLabel: 'Send email' })) return;
+  await run(user, () => AuthService.adminResetUserPassword(user.id), `Password reset queued for ${user.email}`, 'Could not send the reset email.');
+}
+
+async function remove(user: AdminUser) {
+  const owned = user.owned_workspaces ?? 0;
+  if (owned > 0) {
+    const show = await confirmDialog({
+      title: `${user.email} still owns ${owned === 1 ? 'a workspace' : `${owned} workspaces`}`,
+      message: 'Transfer or delete what they own first, so nothing is left without an owner.',
+      confirmLabel: 'Show workspaces',
+    });
+    if (show) router.push({ path: '/admin/workspaces', query: { q: user.email } });
+    return;
   }
+  if (!await confirmDialog({ title: `Delete ${user.email}?`, message: 'They are signed out and removed from every workspace. This cannot be undone.', confirmLabel: 'Delete user', destructive: true })) return;
+  await run(user, () => adminService.deleteUser(user.id), `Deleted ${user.email}`, 'Could not delete the user.');
 }
 
-function confirmDelete(user: AdminUser) {
-  deletingUser.value = user;
+const editing = ref<AdminUser | null>(null);
+const form = reactive({ email: '', name: '', verified: false });
+const saving = ref(false);
+const saveError = ref('');
+
+function edit(user: AdminUser) {
+  editing.value = user;
+  saveError.value = '';
+  Object.assign(form, { email: user.email, name: user.name, verified: user.verified });
 }
 
-async function doDelete() {
-  if (!deletingUser.value) return;
+async function save() {
+  if (!editing.value) return;
   saving.value = true;
+  saveError.value = '';
   try {
-    await adminService.deleteUser(deletingUser.value.id);
-    deletingUser.value = null;
-    loadUsers();
+    await adminService.updateUser(editing.value.id, { ...form });
+    toast.success(`Saved ${form.email}`);
+    editing.value = null;
+    await load();
   } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Failed to delete user';
+    saveError.value = errorMessage(e, 'Could not save the user.');
   } finally {
     saving.value = false;
   }
 }
-
-function confirmResetPassword(user: AdminUser) {
-  resettingUser.value = user;
-  resetError.value = '';
-  resetSuccess.value = false;
-}
-
-async function doResetPassword() {
-  if (!resettingUser.value) return;
-  saving.value = true;
-  resetError.value = '';
-  resetSuccess.value = false;
-  try {
-    await AuthService.adminResetUserPassword(resettingUser.value.id);
-    resetSuccess.value = true;
-    setTimeout(() => {
-      resettingUser.value = null;
-    }, 1500);
-  } catch (e: any) {
-    resetError.value = e?.response?.data?.error || e?.message || 'Failed to send reset email';
-  } finally {
-    saving.value = false;
-  }
-}
-
-function formatDate(date: string | null): string {
-  if (!date) return 'Never';
-  return new Date(date).toLocaleDateString();
-}
-
-onMounted(loadUsers);
 </script>
 
-<style scoped>
-.admin-users {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 2rem;
-}
+<template>
+  <div>
+    <header class="adm-head">
+      <div><h1>Users</h1><p>Accounts on this controller. People join through registration or a workspace invite.</p></div>
+    </header>
 
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 2rem;
-  flex-wrap: wrap;
-  gap: 1rem;
-}
+    <div class="adm-filters" role="search">
+      <div class="adm-search"><i class="bi bi-search" aria-hidden="true"></i><input v-model="query" type="search" class="form-control" placeholder="Search name or email" aria-label="Search users" /></div>
+      <select v-model="role" class="form-select" aria-label="Role">
+        <option value="">Any role</option><option value="SITE_ADMIN">Site admins</option><option value="USER">Regular users</option>
+      </select>
+      <select v-model="status" class="form-select" aria-label="Status">
+        <option value="">Any status</option><option value="verified">Verified</option><option value="unverified">Unverified</option><option value="pending">Invited</option>
+      </select>
+      <button v-if="filtered" type="button" class="btn btn-link" @click="clearFilters">Clear</button>
+      <span class="adm-count nw-num" aria-live="polite">{{ total }} {{ total === 1 ? 'user' : 'users' }}</span>
+    </div>
 
-.back-link {
-  font-size: 0.875rem;
-  color: var(--color-text-muted);
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  margin-bottom: 0.5rem;
-}
+    <div v-if="error && rows.length" class="alert alert-danger" role="alert">{{ error }}</div>
+    <div class="adm-card">
+      <StateBlock v-if="loading && !rows.length" kind="loading" title="Loading users…" />
+      <StateBlock v-else-if="error && !rows.length" kind="error" title="Users unavailable" :message="error" action-label="Try again" @action="load" />
+      <StateBlock v-else-if="!rows.length" icon="bi-people" title="No users match" action-label="Clear filters" action-icon="bi-x-lg" @action="clearFilters" />
+      <div v-else class="adm-scroll">
+        <table class="adm-table" :aria-busy="loading">
+          <thead><tr><th>User</th><th>Role</th><th>Status</th><th class="is-num">Workspaces</th><th>Last sign-in</th><th>Joined</th><th class="is-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+          <tbody>
+            <tr v-for="u in rows" :key="u.id" data-testid="user-row">
+              <td>
+                <span class="adm-primary">{{ u.name || u.email }}</span> <span v-if="u.id === myId" class="adm-pill adm-pill--accent">You</span>
+                <span class="adm-sub">{{ u.name ? u.email : 'No name set' }}, ID {{ u.id }}</span>
+              </td>
+              <td><span v-if="u.role === 'SITE_ADMIN'" class="adm-pill adm-pill--accent"><i class="bi bi-shield-lock" aria-hidden="true"></i>Site admin</span><span v-else class="adm-muted">User</span></td>
+              <td>
+                <span v-if="u.pending" class="adm-pill" title="Invited, but hasn't set a password yet">Invited</span>
+                <span v-else-if="u.verified" class="adm-pill adm-pill--good">Verified</span>
+                <span v-else class="adm-pill adm-pill--warn">Unverified</span>
+              </td>
+              <td class="is-num">{{ u.workspace_count }}<span v-if="u.owned_workspaces" class="adm-sub">owns {{ u.owned_workspaces }}</span></td>
+              <td :title="fullDate(u.last_login_at)">{{ timeAgo(u.last_login_at) }}</td>
+              <td :title="fullDate(u.created_at)">{{ shortDate(u.created_at) }}</td>
+              <td class="is-actions">
+                <button type="button" class="adm-icon-btn" :disabled="busyId === u.id" title="Edit" :aria-label="`Edit ${u.email}`" @click="edit(u)"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                <button
+                  type="button" class="adm-icon-btn" :disabled="busyId === u.id || u.id === myId"
+                  :title="u.id === myId ? 'You can\'t change your own role' : u.role === 'SITE_ADMIN' ? 'Remove site admin' : 'Make site admin'"
+                  :aria-label="`${u.role === 'SITE_ADMIN' ? 'Remove site admin from' : 'Make site admin:'} ${u.email}`" @click="toggleAdmin(u)"
+                ><i class="bi" :class="u.role === 'SITE_ADMIN' ? 'bi-shield-minus' : 'bi-shield-plus'" aria-hidden="true"></i></button>
+                <button type="button" class="adm-icon-btn" :disabled="busyId === u.id" title="Send password reset" :aria-label="`Send password reset to ${u.email}`" @click="resetPassword(u)"><i class="bi bi-key" aria-hidden="true"></i></button>
+                <button
+                  type="button" class="adm-icon-btn adm-icon-btn--danger" :disabled="busyId === u.id || u.id === myId"
+                  :title="u.id === myId ? 'You can\'t delete your own account here' : 'Delete'" :aria-label="`Delete ${u.email}`" @click="remove(u)"
+                ><i class="bi bi-trash" aria-hidden="true"></i></button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <AdminPager :page="pageNumber" :total="total" :busy="loading" @go="page = $event" />
+    </div>
 
-.page-header h1 {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  color: var(--color-text);
-  margin: 0;
-}
-
-.search-box {
-  width: 300px;
-}
-
-.table-container {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  overflow: hidden;
-}
-
-.table {
-  color: var(--color-text);
-  margin: 0;
-}
-
-.table th, .table td {
-  border-color: var(--color-border);
-  vertical-align: middle;
-}
-
-.action-buttons {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.pagination-controls {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 1rem;
-  padding: 1rem;
-  border-top: 1px solid var(--color-border);
-}
-
-.page-info {
-  color: var(--color-text-muted);
-}
-
-.loading-state {
-  display: flex;
-  justify-content: center;
-  padding: 3rem;
-}
-
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0,0,0,0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-}
-
-.modal-content {
-  background: var(--color-surface);
-  border-radius: 12px;
-  padding: 2rem;
-  width: 100%;
-  max-width: 400px;
-}
-
-.modal-content h3 {
-  margin-bottom: 1.5rem;
-  color: var(--color-text);
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 1rem;
-  margin-top: 1.5rem;
-}
-</style>
+    <AdminDialog v-if="editing" heading="Edit user" submit-text="Save" :busy="saving" :error="saveError" @submit="save" @close="editing = null">
+      <label class="adm-field"><span>Name</span><input v-model="form.name" class="form-control" maxlength="255" /></label>
+      <label class="adm-field"><span>Email</span><input v-model="form.email" type="email" class="form-control" required maxlength="255" /><small>This is also how they sign in.</small></label>
+      <div class="form-check">
+        <input id="adm-verified" v-model="form.verified" type="checkbox" class="form-check-input" :disabled="editing.id === myId" />
+        <label class="form-check-label" for="adm-verified">Email verified</label>
+      </div>
+    </AdminDialog>
+  </div>
+</template>

@@ -67,12 +67,14 @@ func (s *Store) CreateInvite(ctx context.Context, in CreateInviteInput) (*Member
 
 	// Check if member already exists
 	var existing Member
-	err := s.db.WithContext(ctx).
+	// Unscoped: (workspace_id, email) is unique across removed members too, so a
+	// removed member's row has to be revived rather than inserted again.
+	err := s.db.WithContext(ctx).Unscoped().
 		Where("workspace_id = ? AND email = ?", in.WorkspaceID, email).
 		First(&existing).Error
 	if err == nil {
 		// Member already exists
-		if existing.UserID != 0 {
+		if existing.UserID != 0 && !existing.DeletedAt.Valid {
 			return nil, "", ErrAlreadyExists // already accepted
 		}
 		// Re-invite: generate new token
@@ -89,7 +91,15 @@ func (s *Store) CreateInvite(ctx context.Context, in CreateInviteInput) (*Member
 			"invited_at":          now,
 			"role":                in.Role,
 		}
-		if err := s.db.WithContext(ctx).Model(&existing).Updates(updates).Error; err != nil {
+		if existing.DeletedAt.Valid {
+			updates["deleted_at"] = nil
+			updates["user_id"] = 0
+			updates["accepted_at"] = nil
+			existing.DeletedAt = gorm.DeletedAt{}
+			existing.UserID = 0
+			existing.AcceptedAt = nil
+		}
+		if err := s.db.WithContext(ctx).Unscoped().Model(&existing).Updates(updates).Error; err != nil {
 			return nil, "", err
 		}
 		existing.InviteToken = token

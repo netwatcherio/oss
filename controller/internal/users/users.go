@@ -303,7 +303,12 @@ func SetRole(ctx context.Context, db *gorm.DB, id uint, role string) error {
 
 // MarkVerified sets verified=true.
 func MarkVerified(ctx context.Context, db *gorm.DB, id uint) error {
-	res := db.WithContext(ctx).Model(&User{}).Where("id = ?", id).Update("verified", true)
+	return SetVerified(ctx, db, id, true)
+}
+
+// SetVerified sets or clears a user's verified flag.
+func SetVerified(ctx context.Context, db *gorm.DB, id uint, verified bool) error {
+	res := db.WithContext(ctx).Model(&User{}).Where("id = ?", id).Update("verified", verified)
 	if res.Error != nil {
 		return res.Error
 	}

@@ -88,12 +88,16 @@ func IsSiteAdmin(u *users.User) bool {
 
 // Stats holds system-wide statistics
 type Stats struct {
-	TotalUsers      int64     `json:"total_users"`
-	TotalWorkspaces int64     `json:"total_workspaces"`
-	TotalAgents     int64     `json:"total_agents"`
-	ActiveAgents    int64     `json:"active_agents"`
-	TotalProbes     int64     `json:"total_probes"`
-	GeneratedAt     time.Time `json:"generated_at"`
+	TotalUsers      int64          `json:"total_users"`
+	AdminUsers      int64          `json:"admin_users"`
+	PendingUsers    int64          `json:"pending_users"` // invited, no password yet
+	TotalWorkspaces int64          `json:"total_workspaces"`
+	TotalAgents     int64          `json:"total_agents"`
+	ActiveAgents    int64          `json:"active_agents"`
+	NeverSeenAgents int64          `json:"never_seen_agents"`
+	TotalProbes     int64          `json:"total_probes"`
+	Versions        []VersionCount `json:"versions"`
+	GeneratedAt     time.Time      `json:"generated_at"`
 }
 
 // GetStats retrieves system-wide statistics
@@ -107,6 +111,13 @@ func GetStats(ctx context.Context, db *gorm.DB) (*Stats, error) {
 		return nil, err
 	}
 
+	if err := db.WithContext(ctx).Table("users").Where("role = ?", SiteAdminRole).Count(&stats.AdminUsers).Error; err != nil {
+		return nil, err
+	}
+	if err := db.WithContext(ctx).Table("users").Where("password_hash = ''").Count(&stats.PendingUsers).Error; err != nil {
+		return nil, err
+	}
+
 	// Count workspaces
 	if err := db.WithContext(ctx).Table("workspaces").Where("deleted_at IS NULL").Count(&stats.TotalWorkspaces).Error; err != nil {
 		return nil, err
@@ -117,9 +128,23 @@ func GetStats(ctx context.Context, db *gorm.DB) (*Stats, error) {
 		return nil, err
 	}
 
-	// Count active agents (seen in last 5 minutes)
-	fiveMinutesAgo := time.Now().Add(-5 * time.Minute)
+	// Count active agents
+	fiveMinutesAgo := time.Now().Add(-OnlineWindow)
 	if err := db.WithContext(ctx).Table("agents").Where("last_seen_at > ? AND deleted_at IS NULL", fiveMinutesAgo).Count(&stats.ActiveAgents).Error; err != nil {
+		return nil, err
+	}
+
+	if err := db.WithContext(ctx).Table("agents").
+		Where("(last_seen_at IS NULL OR last_seen_at < ?) AND deleted_at IS NULL", neverSeenBefore).
+		Count(&stats.NeverSeenAgents).Error; err != nil {
+		return nil, err
+	}
+
+	stats.Versions = []VersionCount{}
+	if err := db.WithContext(ctx).Table("agents").
+		Select("COALESCE(version, '') AS version, COUNT(*) AS count").
+		Where("deleted_at IS NULL").Group("COALESCE(version, '')").Order("count DESC, version DESC").
+		Scan(&stats.Versions).Error; err != nil {
 		return nil, err
 	}
 
@@ -141,46 +166,15 @@ type WorkspaceStats struct {
 	ProbeCount    int64  `json:"probe_count"`
 }
 
-// GetWorkspaceStats retrieves statistics for all workspaces
+// GetWorkspaceStats retrieves statistics for all workspaces, by name.
 func GetWorkspaceStats(ctx context.Context, db *gorm.DB) ([]WorkspaceStats, error) {
-	type workspace struct {
-		ID   uint
-		Name string
-	}
-	var workspaces []workspace
-	if err := db.WithContext(ctx).Table("workspaces").Where("deleted_at IS NULL").Find(&workspaces).Error; err != nil {
-		return nil, err
-	}
-
-	fiveMinutesAgo := time.Now().Add(-5 * time.Minute)
-	result := make([]WorkspaceStats, 0, len(workspaces))
-
-	for _, ws := range workspaces {
-		stats := WorkspaceStats{
-			WorkspaceID:   ws.ID,
-			WorkspaceName: ws.Name,
-		}
-
-		db.WithContext(ctx).Table("workspace_members").
-			Where("workspace_id = ? AND deleted_at IS NULL", ws.ID).
-			Count(&stats.MemberCount)
-
-		db.WithContext(ctx).Table("agents").
-			Where("workspace_id = ? AND deleted_at IS NULL", ws.ID).
-			Count(&stats.AgentCount)
-
-		db.WithContext(ctx).Table("agents").
-			Where("workspace_id = ? AND last_seen_at > ? AND deleted_at IS NULL", ws.ID, fiveMinutesAgo).
-			Count(&stats.ActiveAgents)
-
-		db.WithContext(ctx).Table("probes").
-			Where("workspace_id = ? AND deleted_at IS NULL", ws.ID).
-			Count(&stats.ProbeCount)
-
-		result = append(result, stats)
-	}
-
-	return result, nil
+	result := []WorkspaceStats{}
+	err := db.WithContext(ctx).Table("workspaces").
+		Select("workspaces.id AS workspace_id, workspaces.name AS workspace_name,"+workspaceCounts, time.Now().Add(-OnlineWindow)).
+		Where("workspaces.deleted_at IS NULL").
+		Order("workspaces.name").
+		Scan(&result).Error
+	return result, err
 }
 
 // AgentWithWorkspace represents an agent with its workspace info for admin views
@@ -195,47 +189,8 @@ type AgentWithWorkspace struct {
 	LastSeenAt    time.Time `json:"last_seen_at"`
 	Initialized   bool      `json:"initialized"`
 	CreatedAt     time.Time `json:"created_at"`
-	IsOnline      bool      `json:"is_online"`
-}
-
-// ListAllAgents returns all agents across all workspaces for admin view
-func ListAllAgents(ctx context.Context, db *gorm.DB, limit, offset int) ([]AgentWithWorkspace, int64, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-
-	var total int64
-	if err := db.WithContext(ctx).Table("agents").Where("deleted_at IS NULL").Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
-
-	fiveMinutesAgo := time.Now().Add(-5 * time.Minute)
-
-	rows, err := db.WithContext(ctx).
-		Table("agents").
-		Select("agents.id, agents.workspace_id, workspaces.name as workspace_name, agents.name, agents.description, agents.version, agents.location, agents.last_seen_at, agents.initialized, agents.created_at").
-		Joins("LEFT JOIN workspaces ON workspaces.id = agents.workspace_id").
-		Where("agents.deleted_at IS NULL").
-		Order("agents.id DESC").
-		Limit(limit).
-		Offset(offset).
-		Rows()
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-
-	var result []AgentWithWorkspace
-	for rows.Next() {
-		var a AgentWithWorkspace
-		if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.WorkspaceName, &a.Name, &a.Description, &a.Version, &a.Location, &a.LastSeenAt, &a.Initialized, &a.CreatedAt); err != nil {
-			return nil, 0, err
-		}
-		a.IsOnline = a.LastSeenAt.After(fiveMinutesAgo)
-		result = append(result, a)
-	}
-
-	return result, total, nil
+	IsGlobal      bool      `json:"is_global"`
+	IsOnline      bool      `json:"is_online" gorm:"-"`
 }
 
 func getenv(key, defaultValue string) string {
@@ -259,7 +214,7 @@ type GlobalAgentInfo struct {
 	LastSeenAt           time.Time `json:"last_seen_at"`
 	Initialized          bool      `json:"initialized"`
 	CreatedAt            time.Time `json:"created_at"`
-	IsOnline             bool      `json:"is_online"`
+	IsOnline             bool      `json:"is_online" gorm:"-"`
 	IsGlobal             bool      `json:"is_global"`
 	BidirectionalDefault bool      `json:"bidirectional_default"`
 	CrossWorkspaceProbes int64     `json:"cross_workspace_probes"` // Number of probes from other workspaces targeting this agent
@@ -267,37 +222,22 @@ type GlobalAgentInfo struct {
 
 // ListGlobalAgents returns all global agents with workspace info
 func ListGlobalAgents(ctx context.Context, db *gorm.DB) ([]GlobalAgentInfo, error) {
-	fiveMinutesAgo := time.Now().Add(-5 * time.Minute)
-
-	rows, err := db.WithContext(ctx).
+	cutoff := time.Now().Add(-OnlineWindow)
+	result := []GlobalAgentInfo{}
+	err := db.WithContext(ctx).
 		Table("agents").
-		Select("agents.id, agents.workspace_id, workspaces.name as workspace_name, agents.name, agents.description, agents.version, agents.location, agents.last_seen_at, agents.initialized, agents.created_at, agents.is_global, agents.bidirectional_default").
+		Select(`agents.id, agents.workspace_id, COALESCE(workspaces.name, '') AS workspace_name, agents.name,
+			agents.description, agents.version, agents.location, agents.last_seen_at, agents.initialized,
+			agents.created_at, agents.is_global, agents.bidirectional_default,
+			(SELECT COUNT(*) FROM probe_targets t JOIN probes p ON p.id = t.probe_id
+				WHERE t.agent_id = agents.id AND p.workspace_id <> agents.workspace_id
+				AND p.deleted_at IS NULL AND t.deleted_at IS NULL) AS cross_workspace_probes`).
 		Joins("LEFT JOIN workspaces ON workspaces.id = agents.workspace_id").
 		Where("agents.is_global = ? AND agents.deleted_at IS NULL", true).
-		Order("agents.id DESC").
-		Rows()
-	if err != nil {
-		return nil, err
+		Order("agents.name").
+		Scan(&result).Error
+	for i := range result {
+		result[i].IsOnline = result[i].LastSeenAt.After(cutoff)
 	}
-	defer rows.Close()
-
-	var result []GlobalAgentInfo
-	for rows.Next() {
-		var a GlobalAgentInfo
-		if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.WorkspaceName, &a.Name, &a.Description, &a.Version, &a.Location, &a.LastSeenAt, &a.Initialized, &a.CreatedAt, &a.IsGlobal, &a.BidirectionalDefault); err != nil {
-			return nil, err
-		}
-		a.IsOnline = a.LastSeenAt.After(fiveMinutesAgo)
-
-		// Count cross-workspace probes targeting this agent
-		db.WithContext(ctx).
-			Table("probe_targets").
-			Joins("JOIN probes ON probes.id = probe_targets.probe_id").
-			Where("probe_targets.agent_id = ? AND probes.workspace_id <> ? AND probes.deleted_at IS NULL AND probe_targets.deleted_at IS NULL", a.ID, a.WorkspaceID).
-			Count(&a.CrossWorkspaceProbes)
-
-		result = append(result, a)
-	}
-
-	return result, nil
+	return result, err
 }

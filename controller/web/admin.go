@@ -2,8 +2,9 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
-	"strconv"
+	"sort"
 	"strings"
 
 	"netwatcher-controller/internal/admin"
@@ -23,7 +24,7 @@ import (
 // All routes require SITE_ADMIN role via AdminMiddleware
 func RegisterAdminRoutes(api fiber.Router, db *gorm.DB, deletionStore *deletion.QueueStore, emailStore *email.QueueStore) {
 	adminAPI := api.Group("/admin")
-	adminAPI.Use(AdminMiddleware(db))
+	adminAPI.Use(AdminMiddleware(db), adminAuditLog)
 
 	// Stats
 	adminAPI.Get("/stats", adminStatsHandler(db))
@@ -42,10 +43,11 @@ func RegisterAdminRoutes(api fiber.Router, db *gorm.DB, deletionStore *deletion.
 	adminAPI.Get("/workspaces/:id", adminGetWorkspaceHandler(db))
 	adminAPI.Put("/workspaces/:id", adminUpdateWorkspaceHandler(db))
 	adminAPI.Delete("/workspaces/:id", adminDeleteWorkspaceHandler(db, deletionStore))
+	adminAPI.Post("/workspaces/:id/transfer-ownership", adminTransferOwnershipHandler(db))
 
 	// Workspace members
 	adminAPI.Get("/workspaces/:id/members", adminListMembersHandler(db))
-	adminAPI.Post("/workspaces/:id/members", adminAddMemberHandler(db))
+	adminAPI.Post("/workspaces/:id/members", adminAddMemberHandler(db, emailStore))
 	adminAPI.Put("/workspaces/:wID/members/:mID", adminUpdateMemberHandler(db))
 	adminAPI.Delete("/workspaces/:wID/members/:mID", adminRemoveMemberHandler(db))
 
@@ -67,6 +69,37 @@ func RegisterAdminRoutes(api fiber.Router, db *gorm.DB, deletionStore *deletion.
 	adminAPI.Put("/voice-thresholds", adminSetVoiceThresholdsHandler(db))
 	adminAPI.Delete("/voice-thresholds", adminClearVoiceThresholdsHandler(db))
 	adminAPI.Get("/voice-thresholds/defaults", adminDefaultVoiceThresholdsHandler())
+}
+
+// adminAuditLog records who made each successful admin change. Reads are not logged.
+func adminAuditLog(c *fiber.Ctx) error {
+	err := c.Next()
+	if c.Method() == fiber.MethodGet || err != nil || c.Response().StatusCode() >= http.StatusBadRequest {
+		return err
+	}
+	log.WithFields(log.Fields{
+		"admin_id": currentUserID(c),
+		"method":   c.Method(),
+		"path":     c.Path(),
+	}).Info("[admin] change applied")
+	return nil
+}
+
+// adminError maps store errors to a status the panel can act on. Anything
+// unrecognised is a 500.
+func adminError(c *fiber.Ctx, err error) error {
+	status := http.StatusInternalServerError
+	msg := err.Error()
+	switch {
+	case errors.Is(err, users.ErrNotFound), errors.Is(err, workspace.ErrNotFound), errors.Is(err, agent.ErrNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, users.ErrDuplicateEmail), errors.Is(err, admin.ErrOwnsWorkspaces), errors.Is(err, workspace.ErrOwnerMember):
+		status = http.StatusConflict
+	case errors.Is(err, workspace.ErrInvalidInput), errors.Is(err, workspace.ErrInvalidRole),
+		errors.Is(err, workspace.ErrEmailRequired), errors.Is(err, workspace.ErrNameRequired):
+		status = http.StatusBadRequest
+	}
+	return c.Status(status).JSON(fiber.Map{"error": msg})
 }
 
 // adminGetVoiceThresholdsHandler returns the current admin-global
@@ -92,18 +125,16 @@ func adminSetVoiceThresholdsHandler(db *gorm.DB) fiber.Handler {
 		if err := c.BodyParser(&t); err != nil {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "invalid JSON body: " + err.Error()})
 		}
-		// Sanity-check: warning threshold must be ≤ critical.
-		if t.WarningJitterMs > 0 && t.CriticalJitterMs > 0 && t.WarningJitterMs > t.CriticalJitterMs {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "warning_jitter_ms must be ≤ critical_jitter_ms"})
-		}
-		if t.WarningLossPct > 0 && t.CriticalLossPct > 0 && t.WarningLossPct > t.CriticalLossPct {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "warning_loss_pct must be ≤ critical_loss_pct"})
+		// Validate against what the override produces once merged, so a lone
+		// "warning" can't exceed the default "critical" it inherits.
+		effective := probe.VoiceDefaultThresholds.MergeOverlay(&t)
+		if err := effective.Validate(); err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 		}
 		if err := probe.SetAdminVoiceThresholds(db, &t); err != nil {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 		}
-		log.Info("[admin] voice thresholds override updated")
-		return c.JSON(voiceThresholdResponse{Source: "admin", Override: &t, Effective: probe.VoiceDefaultThresholds.MergeOverlay(&t)})
+		return c.JSON(voiceThresholdResponse{Source: "admin", Override: &t, Effective: effective})
 	}
 }
 
@@ -112,7 +143,6 @@ func adminClearVoiceThresholdsHandler(db *gorm.DB) fiber.Handler {
 		if err := probe.SetAdminVoiceThresholds(db, nil); err != nil {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 		}
-		log.Info("[admin] voice thresholds override cleared")
 		return c.JSON(voiceThresholdResponse{Source: "defaults", Effective: probe.VoiceDefaultThresholds})
 	}
 }
@@ -131,9 +161,9 @@ func adminDefaultVoiceThresholdsHandler() fiber.Handler {
 // decide whether to show a "this is overriding the default" badge
 // and `effective` to render the merged view.
 type voiceThresholdResponse struct {
-	Source    string              `json:"source"` // "defaults" | "admin"
+	Source    string                 `json:"source"` // "defaults" | "admin"
 	Override  *probe.VoiceThresholds `json:"override,omitempty"`
-	Effective probe.VoiceThresholds `json:"effective"`
+	Effective probe.VoiceThresholds  `json:"effective"`
 }
 
 // ==================== Stats ====================
@@ -162,11 +192,14 @@ func adminWorkspaceStatsHandler(db *gorm.DB) fiber.Handler {
 
 func adminListUsersHandler(db *gorm.DB) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		limit, _ := strconv.Atoi(c.Query("limit", "50"))
-		offset, _ := strconv.Atoi(c.Query("offset", "0"))
-		query := c.Query("q")
-
-		usersList, total, err := users.List(context.Background(), db, limit, offset, query)
+		limit, offset := intParam(c, "limit", 50, 1, 200), intParam(c, "offset", 0, 0, 1<<30)
+		usersList, total, err := admin.ListUsers(c.UserContext(), db, admin.UserFilter{
+			Query:  c.Query("q"),
+			Role:   c.Query("role"),
+			Status: c.Query("status"),
+			Limit:  limit,
+			Offset: offset,
+		})
 		if err != nil {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 		}
@@ -209,6 +242,10 @@ func adminUpdateUserHandler(db *gorm.DB) fiber.Handler {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 		}
 
+		if input.Verified != nil && !*input.Verified && currentUserID(c) == id {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "you can't un-verify your own account"})
+		}
+
 		// Update profile fields
 		if input.Email != nil || input.Name != nil {
 			profileInput := users.UpdateProfileInput{
@@ -216,16 +253,15 @@ func adminUpdateUserHandler(db *gorm.DB) fiber.Handler {
 				Name:  input.Name,
 			}
 			if err := users.UpdateProfile(context.Background(), db, id, profileInput); err != nil {
-				if err == users.ErrNotFound {
-					return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "user not found"})
-				}
-				return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+				return adminError(c, err)
 			}
 		}
 
 		// Update verified status
-		if input.Verified != nil && *input.Verified {
-			_ = users.MarkVerified(context.Background(), db, id)
+		if input.Verified != nil {
+			if err := users.SetVerified(context.Background(), db, id, *input.Verified); err != nil {
+				return adminError(c, err)
+			}
 		}
 
 		user, err := users.Get(context.Background(), db, id)
@@ -246,11 +282,8 @@ func adminDeleteUserHandler(db *gorm.DB) fiber.Handler {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "cannot delete yourself"})
 		}
 
-		if err := users.Delete(context.Background(), db, id); err != nil {
-			if err == users.ErrNotFound {
-				return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "user not found"})
-			}
-			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		if err := admin.DeleteUser(c.UserContext(), db, id); err != nil {
+			return adminError(c, err)
 		}
 
 		return c.JSON(fiber.Map{"ok": true})
@@ -333,13 +366,9 @@ func adminResetUserPasswordHandler(db *gorm.DB, emailStore *email.QueueStore) fi
 
 func adminListWorkspacesHandler(db *gorm.DB) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		store := workspace.NewStore(db)
-		limit, _ := strconv.Atoi(c.Query("limit", "50"))
-		offset, _ := strconv.Atoi(c.Query("offset", "0"))
-		query := c.Query("q")
-
-		workspaces, err := store.ListWorkspaces(context.Background(), workspace.ListWorkspacesFilter{
-			Query:  query,
+		limit, offset := intParam(c, "limit", 50, 1, 200), intParam(c, "offset", 0, 0, 1<<30)
+		workspaces, total, err := admin.ListWorkspaces(c.UserContext(), db, admin.WorkspaceFilter{
+			Query:  c.Query("q"),
 			Limit:  limit,
 			Offset: offset,
 		})
@@ -349,6 +378,7 @@ func adminListWorkspacesHandler(db *gorm.DB) fiber.Handler {
 
 		return c.JSON(fiber.Map{
 			"data":   workspaces,
+			"total":  total,
 			"limit":  limit,
 			"offset": offset,
 		})
@@ -368,16 +398,20 @@ func adminGetWorkspaceHandler(db *gorm.DB) fiber.Handler {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 		}
 
-		// Get members
-		members, _ := store.ListMembers(context.Background(), id)
-
-		// Get agents
-		agents, _, _ := agent.ListAgentsByWorkspace(context.Background(), db, id, 100, 0)
+		members, err := admin.ListMembers(c.UserContext(), db, id)
+		if err != nil {
+			return adminError(c, err)
+		}
+		agents, agentTotal, err := admin.ListAgents(c.UserContext(), db, admin.AgentFilter{WorkspaceID: id, Limit: 200})
+		if err != nil {
+			return adminError(c, err)
+		}
 
 		return c.JSON(fiber.Map{
-			"workspace": ws,
-			"members":   members,
-			"agents":    agents,
+			"workspace":   ws,
+			"members":     members,
+			"agents":      agents,
+			"agent_total": agentTotal,
 		})
 	}
 }
@@ -400,10 +434,10 @@ func adminUpdateWorkspaceHandler(db *gorm.DB) fiber.Handler {
 			Description: input.Description,
 		})
 		if err != nil {
-			if err == workspace.ErrNotFound {
-				return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "workspace not found"})
+			if errors.Is(err, workspace.ErrAlreadyExists) {
+				return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "a workspace with that name already exists"})
 			}
-			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+			return adminError(c, err)
 		}
 		return c.JSON(ws)
 	}
@@ -424,16 +458,32 @@ func adminDeleteWorkspaceHandler(db *gorm.DB, deletionStore *deletion.QueueStore
 	}
 }
 
+// adminTransferOwnershipHandler hands a workspace to another existing user.
+func adminTransferOwnershipHandler(db *gorm.DB) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		var input struct {
+			UserID uint `json:"user_id"`
+		}
+		if err := c.BodyParser(&input); err != nil || input.UserID == 0 {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "user_id required"})
+		}
+		if _, err := users.Get(c.UserContext(), db, input.UserID); err != nil {
+			return adminError(c, err)
+		}
+		if err := workspace.NewStore(db).TransferOwnership(c.UserContext(), uintParam(c, "id"), input.UserID); err != nil {
+			return adminError(c, err)
+		}
+		return c.JSON(fiber.Map{"ok": true})
+	}
+}
+
 // ==================== Workspace Members ====================
 
 func adminListMembersHandler(db *gorm.DB) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		store := workspace.NewStore(db)
-		id := uintParam(c, "id")
-
-		members, err := store.ListMembers(context.Background(), id)
+		members, err := admin.ListMembers(c.UserContext(), db, uintParam(c, "id"))
 		if err != nil {
-			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+			return adminError(c, err)
 		}
 		return c.JSON(fiber.Map{"data": members})
 	}
@@ -445,32 +495,39 @@ type adminAddMemberInput struct {
 	Role   string `json:"role"`
 }
 
-func adminAddMemberHandler(db *gorm.DB) fiber.Handler {
+// adminAddMemberHandler adds an existing user straight away, or emails an
+// invite when no account has that address.
+func adminAddMemberHandler(db *gorm.DB, emailStore *email.QueueStore) fiber.Handler {
 	return func(c *fiber.Ctx) error {
+		ctx := c.UserContext()
 		store := workspace.NewStore(db)
-		wsID := uintParam(c, "id")
 
 		var input adminAddMemberInput
 		if err := c.BodyParser(&input); err != nil {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 		}
-
 		role := workspace.Role(strings.ToUpper(input.Role))
-		if !role.Valid() {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "invalid role"})
+		if !role.Valid() || role == workspace.RoleOwner {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "role must be VIEWER, USER or ADMIN; use transfer ownership to change the owner"})
+		}
+		ws, err := store.GetWorkspace(ctx, uintParam(c, "id"))
+		if err != nil {
+			return adminError(c, err)
+		}
+		if input.UserID != 0 {
+			u, err := users.Get(ctx, db, input.UserID)
+			if err != nil {
+				return adminError(c, err)
+			}
+			input.Email = u.Email
 		}
 
-		member, err := store.AddMember(context.Background(), workspace.AddMemberInput{
-			WorkspaceID: wsID,
-			UserID:      input.UserID,
-			Email:       input.Email,
-			Role:        role,
-		})
+		member, err := InviteMemberWithEmail(ctx, db, store, emailStore, ws.ID, ws.Name, input.Email, role, currentUserID(c))
+		if errors.Is(err, workspace.ErrAlreadyExists) {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "that person is already a member or has a pending invite"})
+		}
 		if err != nil {
-			if err == workspace.ErrAlreadyExists {
-				return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "member already exists"})
-			}
-			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+			return adminError(c, err)
 		}
 		return c.JSON(member)
 	}
@@ -478,35 +535,16 @@ func adminAddMemberHandler(db *gorm.DB) fiber.Handler {
 
 func adminUpdateMemberHandler(db *gorm.DB) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		store := workspace.NewStore(db)
-		mID := uintParam(c, "mID")
-
 		var input struct {
 			Role string `json:"role"`
 		}
 		if err := c.BodyParser(&input); err != nil {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 		}
-
 		role := workspace.Role(strings.ToUpper(input.Role))
-		if !role.Valid() {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "invalid role"})
-		}
-
-		member, err := store.GetMemberByID(context.Background(), mID)
+		member, err := workspace.NewStore(db).UpdateMemberRole(c.UserContext(), uintParam(c, "wID"), uintParam(c, "mID"), role)
 		if err != nil {
-			if err == workspace.ErrNotFound {
-				return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "member not found"})
-			}
-			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-		}
-
-		member, err = store.UpdateMemberRole(context.Background(), member.WorkspaceID, mID, role)
-		if err != nil {
-			if err == workspace.ErrNotFound {
-				return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "member not found"})
-			}
-			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+			return adminError(c, err)
 		}
 		return c.JSON(member)
 	}
@@ -514,22 +552,8 @@ func adminUpdateMemberHandler(db *gorm.DB) fiber.Handler {
 
 func adminRemoveMemberHandler(db *gorm.DB) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		store := workspace.NewStore(db)
-		mID := uintParam(c, "mID")
-
-		member, err := store.GetMemberByID(context.Background(), mID)
-		if err != nil {
-			if err == workspace.ErrNotFound {
-				return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "member not found"})
-			}
-			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-		}
-
-		if err := store.RemoveMember(context.Background(), member.WorkspaceID, mID); err != nil {
-			if err == workspace.ErrNotFound {
-				return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "member not found"})
-			}
-			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		if err := workspace.NewStore(db).RemoveMember(c.UserContext(), uintParam(c, "wID"), uintParam(c, "mID")); err != nil {
+			return adminError(c, err)
 		}
 		return c.JSON(fiber.Map{"ok": true})
 	}
@@ -539,10 +563,15 @@ func adminRemoveMemberHandler(db *gorm.DB) fiber.Handler {
 
 func adminListAgentsHandler(db *gorm.DB) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		limit, _ := strconv.Atoi(c.Query("limit", "50"))
-		offset, _ := strconv.Atoi(c.Query("offset", "0"))
-
-		agents, total, err := admin.ListAllAgents(context.Background(), db, limit, offset)
+		limit, offset := intParam(c, "limit", 50, 1, 200), intParam(c, "offset", 0, 0, 1<<30)
+		agents, total, err := admin.ListAgents(c.UserContext(), db, admin.AgentFilter{
+			Query:       c.Query("q"),
+			Status:      c.Query("status"),
+			Version:     c.Query("version"),
+			WorkspaceID: uint(intParam(c, "workspace_id", 0, 0, 1<<30)),
+			Limit:       limit,
+			Offset:      offset,
+		})
 		if err != nil {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 		}
@@ -629,7 +658,7 @@ func adminDebugConnectionsHandler(db *gorm.DB) fiber.Handler {
 
 		// Build enriched connections and group by workspace
 		groupMap := make(map[uint]*WorkspaceGroup)
-		var enriched []EnrichedConnection
+		enriched := []EnrichedConnection{} // never null: the panel reads .length
 
 		for _, conn := range connections {
 			ec := EnrichedConnection{
@@ -660,6 +689,9 @@ func adminDebugConnectionsHandler(db *gorm.DB) fiber.Handler {
 		for _, g := range groupMap {
 			groups = append(groups, *g)
 		}
+		sort.Slice(groups, func(i, j int) bool {
+			return strings.ToLower(groups[i].WorkspaceName) < strings.ToLower(groups[j].WorkspaceName)
+		})
 
 		return c.JSON(fiber.Map{
 			"connected_count": len(connections),

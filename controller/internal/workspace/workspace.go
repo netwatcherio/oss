@@ -91,6 +91,8 @@ var (
 	ErrEmailRequired        = errors.New("email required")
 	ErrWorkspaceHasOwner    = errors.New("workspace already has an owner")
 	ErrMemberNotInWorkspace = errors.New("member does not belong to this workspace")
+	ErrOwnerMember          = errors.New("this member owns the workspace; transfer ownership first")
+	ErrNameRequired         = errors.New("workspace name is required")
 )
 
 // --- Store (single simple entrypoint) ---
@@ -212,7 +214,7 @@ func (s *Store) ListWorkspaces(ctx context.Context, f ListWorkspacesFilter) ([]W
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		pat := "%" + strings.ToLower(q) + "%"
-		db = db.Where("LOWER(name) LIKE ?", pat, pat)
+		db = db.Where("LOWER(name) LIKE ?", pat)
 	}
 	limit := f.Limit
 	if limit <= 0 || limit > 200 {
@@ -264,7 +266,11 @@ func (s *Store) UpdateWorkspace(ctx context.Context, id uint, in UpdateWorkspace
 		updates["description"] = strings.TrimSpace(*in.Description)
 	}
 	if in.Name != nil {
-		updates["name"] = strings.TrimSpace(*in.Name)
+		name := strings.TrimSpace(*in.Name)
+		if name == "" {
+			return nil, ErrNameRequired
+		}
+		updates["name"] = name
 	}
 	if in.Settings != nil {
 		updates["settings"] = jdefault(*in.Settings)
@@ -273,6 +279,9 @@ func (s *Store) UpdateWorkspace(ctx context.Context, id uint, in UpdateWorkspace
 		return &ws, nil
 	}
 	if err := s.db.WithContext(ctx).Model(&ws).Updates(updates).Error; err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) || strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return nil, ErrAlreadyExists
+		}
 		return nil, err
 	}
 	return &ws, nil
@@ -484,13 +493,43 @@ func (s *Store) UpdateMemberRole(ctx context.Context, workspaceID, memberID uint
 		}
 		return nil, err
 	}
+	if err := s.rejectOwner(ctx, &m); err != nil {
+		return nil, err
+	}
 	if err := s.db.WithContext(ctx).Model(&m).Update("role", newRole).Error; err != nil {
 		return nil, err
 	}
 	return &m, nil
 }
 
+// rejectOwner returns ErrOwnerMember when m is the workspace's current owner.
+// Demoting or removing them would leave a workspace nobody can administer.
+func (s *Store) rejectOwner(ctx context.Context, m *Member) error {
+	if m.UserID == 0 {
+		return nil
+	}
+	var n int64
+	if err := s.db.WithContext(ctx).Model(&Workspace{}).
+		Where("id = ? AND owner_id = ?", m.WorkspaceID, m.UserID).Count(&n).Error; err != nil {
+		return err
+	}
+	if n > 0 {
+		return ErrOwnerMember
+	}
+	return nil
+}
+
 func (s *Store) RemoveMember(ctx context.Context, workspaceID, memberID uint) error {
+	var m Member
+	if err := s.db.WithContext(ctx).First(&m, "id = ? AND workspace_id = ?", memberID, workspaceID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if err := s.rejectOwner(ctx, &m); err != nil {
+		return err
+	}
 	res := s.db.WithContext(ctx).Delete(&Member{}, "id = ? AND workspace_id = ?", memberID, workspaceID)
 	if res.Error != nil {
 		return res.Error
@@ -532,24 +571,43 @@ func (s *Store) AcceptInvite(ctx context.Context, workspaceID uint, email string
 	return &m, nil
 }
 
-// TransferOwnership changes the workspace OwnerID and ensures membership.
+// TransferOwnership makes newOwnerUserID the workspace's only OWNER: it updates
+// owner_id, promotes (or restores, or creates) the new owner's membership, and
+// demotes every previous OWNER to ADMIN.
 func (s *Store) TransferOwnership(ctx context.Context, workspaceID uint, newOwnerUserID uint) error {
 	if workspaceID == 0 || newOwnerUserID == 0 {
 		return ErrInvalidInput
 	}
-	// set owner on workspace
-	if err := s.db.WithContext(ctx).Model(&Workspace{}).
-		Where("id = ?", workspaceID).
-		Update("owner_id", newOwnerUserID).Error; err != nil {
-		return err
-	}
-	// ensure owner member entry exists
-	ownerMember := &Member{
-		WorkspaceID: workspaceID,
-		UserID:      newOwnerUserID,
-		Role:        RoleOwner,
-	}
-	return s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(ownerMember).Error
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&Workspace{}).Where("id = ?", workspaceID).Update("owner_id", newOwnerUserID)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		if err := tx.Model(&Member{}).
+			Where("workspace_id = ? AND role = ? AND user_id <> ?", workspaceID, RoleOwner, newOwnerUserID).
+			Update("role", RoleAdmin).Error; err != nil {
+			return err
+		}
+		// Unscoped: (workspace_id, user_id) is unique across removed members too.
+		res = tx.Unscoped().Model(&Member{}).
+			Where("workspace_id = ? AND user_id = ?", workspaceID, newOwnerUserID).
+			Updates(map[string]any{"role": RoleOwner, "deleted_at": nil})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected > 0 {
+			return nil
+		}
+		return tx.Create(&Member{
+			WorkspaceID: workspaceID,
+			UserID:      newOwnerUserID,
+			Role:        RoleOwner,
+			Meta:        jdefault(nil),
+		}).Error
+	})
 }
 
 // --- Access Control ---

@@ -1,191 +1,72 @@
+<script lang="ts" setup>
+import { computed, onMounted, ref } from 'vue';
+import StateBlock from '@/components/ui/StateBlock.vue';
+import AdminPager from '@/components/admin/AdminPager.vue';
+import AgentStatusPill from '@/components/admin/AgentStatusPill.vue';
+import * as adminService from '@/services/adminService';
+import type { AdminAgent } from '@/services/adminService';
+import { useAdminList } from '@/composables/useAdminList';
+import { useQueryState } from '@/composables/useQueryState';
+import { fullDate, timeAgo } from '@/utils/timeAgo';
+
+const status = useQueryState<string>('status', '', { allowed: ['', 'online', 'offline', 'never'] });
+const version = useQueryState<string>('version', '');
+const { query, page, pageNumber, rows, total, loading, error, filtered, load, clearFilters } =
+  useAdminList<AdminAgent>(p => adminService.listAgents({ ...p, status: status.value, version: version.value }), [status, version]);
+
+const known = ref<string[]>([]);
+/** Always offers the selected version, even before (or without) the list. */
+const versions = computed(() => Array.from(new Set([...known.value, version.value])).filter(Boolean));
+onMounted(async () => {
+  try {
+    known.value = (await adminService.getStats()).versions.map(v => v.version || 'unknown');
+  } catch { /* the filter just offers fewer options; the list reports its own errors */ }
+});
+</script>
+
 <template>
-  <div class="admin-agents">
-    <div class="page-header">
-      <div>
-        <router-link to="/admin" class="back-link">
-          <i class="bi bi-arrow-left"></i> Back to Admin
-        </router-link>
-        <h1><i class="bi bi-hdd-network"></i> All Agents</h1>
+  <div>
+    <header class="adm-head">
+      <div><h1>Agents</h1><p>Every agent on this controller. An agent counts as online if it checked in within the last 5 minutes.</p></div>
+      <div class="adm-head__actions">
+        <button type="button" class="btn btn-outline-secondary" :disabled="loading" @click="load"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh</button>
       </div>
+    </header>
+
+    <div class="adm-filters" role="search">
+      <div class="adm-search"><i class="bi bi-search" aria-hidden="true"></i><input v-model="query" type="search" class="form-control" placeholder="Search name, workspace, location or ID" aria-label="Search agents" /></div>
+      <select v-model="status" class="form-select" aria-label="Status">
+        <option value="">Any status</option><option value="online">Online</option><option value="offline">Offline</option><option value="never">Never connected</option>
+      </select>
+      <select v-model="version" class="form-select" aria-label="Version">
+        <option value="">Any version</option><option v-for="v in versions" :key="v" :value="v">{{ v === 'unknown' ? 'Not reported' : v }}</option>
+      </select>
+      <button v-if="filtered" type="button" class="btn btn-link" @click="clearFilters">Clear</button>
+      <span class="adm-count nw-num" aria-live="polite">{{ total }} {{ total === 1 ? 'agent' : 'agents' }}</span>
     </div>
 
-    <div class="loading-state" v-if="loading">
-      <div class="spinner-border text-primary" role="status"></div>
-    </div>
-
-    <div class="alert alert-danger" v-if="error">{{ error }}</div>
-
-    <div class="table-container" v-if="!loading">
-      <table class="table">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Name</th>
-            <th>Workspace</th>
-            <th>Version</th>
-            <th>Location</th>
-            <th>Status</th>
-            <th>Last Seen</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="agent in agents" :key="agent.id">
-            <td>{{ agent.id }}</td>
-            <td>{{ agent.name }}</td>
-            <td>
-              <router-link :to="`/admin/workspaces/${agent.workspace_id}`">
-                {{ agent.workspace_name }}
-              </router-link>
-            </td>
-            <td><code>{{ agent.version || '-' }}</code></td>
-            <td>{{ agent.location || '-' }}</td>
-            <td>
-              <span class="status-badge" :class="agent.is_online ? 'online' : 'offline'">
-                <i class="bi" :class="agent.is_online ? 'bi-circle-fill' : 'bi-circle'"></i>
-                {{ agent.is_online ? 'Online' : 'Offline' }}
-              </span>
-            </td>
-            <td>{{ formatRelativeTime(agent.last_seen_at) }}</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <div class="pagination-controls" v-if="total > limit">
-        <button class="btn btn-outline-secondary" @click="prevPage" :disabled="offset === 0">
-          <i class="bi bi-chevron-left"></i> Previous
-        </button>
-        <span class="page-info">{{ offset + 1 }}-{{ Math.min(offset + limit, total) }} of {{ total }}</span>
-        <button class="btn btn-outline-secondary" @click="nextPage" :disabled="offset + limit >= total">
-          Next <i class="bi bi-chevron-right"></i>
-        </button>
+    <div v-if="error && rows.length" class="alert alert-danger" role="alert">{{ error }}</div>
+    <div class="adm-card">
+      <StateBlock v-if="loading && !rows.length" kind="loading" title="Loading agents…" />
+      <StateBlock v-else-if="error && !rows.length" kind="error" title="Agents unavailable" :message="error" action-label="Try again" @action="load" />
+      <StateBlock v-else-if="!rows.length && filtered" icon="bi-hdd-network" title="No agents match" action-label="Clear filters" action-icon="bi-x-lg" @action="clearFilters" />
+      <StateBlock v-else-if="!rows.length" icon="bi-hdd-network" title="No agents yet" message="Agents are created inside a workspace." />
+      <div v-else class="adm-scroll">
+        <table class="adm-table" :aria-busy="loading">
+          <thead><tr><th>Agent</th><th>Workspace</th><th>Status</th><th>Last seen</th><th>Version</th><th>Location</th></tr></thead>
+          <tbody>
+            <tr v-for="a in rows" :key="a.id" data-testid="agent-row">
+              <td><span class="adm-primary">{{ a.name }}</span> <router-link v-if="a.is_global" to="/admin/global-agents" class="adm-pill adm-pill--accent">Global</router-link><span class="adm-sub">ID {{ a.id }}</span></td>
+              <td><router-link :to="`/admin/workspaces/${a.workspace_id}`">{{ a.workspace_name || `Workspace ${a.workspace_id}` }}</router-link></td>
+              <td><AgentStatusPill :agent="a" /></td>
+              <td :title="fullDate(a.last_seen_at)">{{ timeAgo(a.last_seen_at) }}</td>
+              <td class="adm-mono">{{ a.version || '–' }}</td>
+              <td>{{ a.location || '–' }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
+      <AdminPager :page="pageNumber" :total="total" :busy="loading" @go="page = $event" />
     </div>
   </div>
 </template>
-
-<script setup lang="ts">
-import { ref, onMounted } from 'vue';
-import * as adminService from '@/services/adminService';
-import type { AdminAgent } from '@/services/adminService';
-
-const agents = ref<AdminAgent[]>([]);
-const loading = ref(true);
-const error = ref('');
-const limit = ref(50);
-const offset = ref(0);
-const total = ref(0);
-
-async function loadAgents() {
-  loading.value = true;
-  error.value = '';
-  try {
-    const res = await adminService.listAgents(limit.value, offset.value);
-    agents.value = res.data || [];
-    total.value = res.total || 0;
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Failed to load agents';
-  } finally {
-    loading.value = false;
-  }
-}
-
-function prevPage() {
-  offset.value = Math.max(0, offset.value - limit.value);
-  loadAgents();
-}
-
-function nextPage() {
-  offset.value += limit.value;
-  loadAgents();
-}
-
-function formatRelativeTime(date: string): string {
-  const d = new Date(date);
-  const now = new Date();
-  const diff = (now.getTime() - d.getTime()) / 1000;
-  
-  if (diff < 60) return 'Just now';
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return d.toLocaleDateString();
-}
-
-onMounted(loadAgents);
-</script>
-
-<style scoped>
-.admin-agents {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 2rem;
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 2rem;
-}
-
-.back-link {
-  font-size: 0.875rem;
-  color: var(--color-text-muted);
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  margin-bottom: 0.5rem;
-}
-
-.page-header h1 {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  color: var(--color-text);
-  margin: 0;
-}
-
-.table-container {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  overflow: hidden;
-}
-
-.table { color: var(--color-text); margin: 0; }
-.table th, .table td { border-color: var(--color-border); vertical-align: middle; }
-
-.status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.25rem 0.75rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 500;
-}
-
-.status-badge.online {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
-}
-
-.status-badge.offline {
-  background: rgba(107, 114, 128, 0.15);
-  color: #6b7280;
-}
-
-.status-badge i { font-size: 0.5rem; }
-
-.pagination-controls {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 1rem;
-  padding: 1rem;
-  border-top: 1px solid var(--color-border);
-}
-
-.page-info { color: var(--color-text-muted); }
-.loading-state { display: flex; justify-content: center; padding: 3rem; }
-</style>

@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -109,6 +110,33 @@ var VoiceDefaultThresholds = VoiceThresholds{
 	Codec:                  "G.711",
 }
 
+// Validate checks a complete (merged) set of thresholds for values that would
+// make the heuristics contradict each other. Validate the merged result, not a
+// partial override: "warning 50" is only wrong next to the critical it inherits.
+func (t VoiceThresholds) Validate() error {
+	for _, c := range []struct {
+		lowName, highName string
+		low, high         float64
+	}{
+		{"warning_jitter_ms", "critical_jitter_ms", t.WarningJitterMs, t.CriticalJitterMs},
+		{"warning_loss_pct", "critical_loss_pct", t.WarningLossPct, t.CriticalLossPct},
+		{"poor_mos", "fair_mos", t.PoorMos, t.FairMos},
+		{"fair_mos", "good_mos", t.FairMos, t.GoodMos},
+		{"good_mos", "excellent_mos", t.GoodMos, t.ExcellentMos},
+	} {
+		if c.low > c.high {
+			return fmt.Errorf("%s (%g) must be ≤ %s (%g)", c.lowName, c.low, c.highName, c.high)
+		}
+	}
+	if t.ExcellentMos > 5 {
+		return fmt.Errorf("excellent_mos (%g) must be ≤ 5", t.ExcellentMos)
+	}
+	if t.CriticalLossPct > 100 {
+		return fmt.Errorf("critical_loss_pct (%g) must be ≤ 100", t.CriticalLossPct)
+	}
+	return nil
+}
+
 // Clone returns a deep copy. Useful when applying a partial override
 // on top of defaults without mutating the source.
 func (t VoiceThresholds) Clone() VoiceThresholds {
@@ -186,6 +214,16 @@ func (t VoiceThresholds) MergeOverlay(overlay *VoiceThresholds) VoiceThresholds 
 	if overlay.Codec != "" {
 		out.Codec = overlay.Codec
 	}
+	if len(overlay.CodecTolerances) > 0 {
+		merged := make(map[string]CodecTolerance, len(out.CodecTolerances)+len(overlay.CodecTolerances))
+		for k, v := range out.CodecTolerances {
+			merged[k] = v
+		}
+		for k, v := range overlay.CodecTolerances {
+			merged[k] = v
+		}
+		out.CodecTolerances = merged
+	}
 	return out
 }
 
@@ -228,7 +266,8 @@ func GetAdminVoiceThresholds(db *gorm.DB) (*VoiceThresholds, error) {
 		}
 		return nil, err
 	}
-	if len(row.Value) == 0 {
+	// Clearing the override stores JSON null; that means "no override" too.
+	if v := bytes.TrimSpace(row.Value); len(v) == 0 || bytes.Equal(v, []byte("null")) {
 		return nil, nil
 	}
 	var out VoiceThresholds

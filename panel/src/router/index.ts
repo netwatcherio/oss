@@ -47,12 +47,14 @@ import ProbeVoiceReport from '@/views/voice-report/ProbeVoiceReport.vue'
 import WorkspaceVoiceReport from '@/views/voice-report/WorkspaceVoiceReport.vue'
 
 // admin views
+import AdminLayout from '@/views/admin/AdminLayout.vue'
 import AdminDashboard from '@/views/admin/AdminDashboard.vue'
 import AdminUsers from '@/views/admin/AdminUsers.vue'
 import AdminWorkspaces from '@/views/admin/AdminWorkspaces.vue'
 import AdminWorkspaceDetail from '@/views/admin/AdminWorkspaceDetail.vue'
 import AdminAgents from '@/views/admin/AdminAgents.vue'
 import AdminGlobalAgents from '@/views/admin/AdminGlobalAgents.vue'
+import AdminVoiceThresholds from '@/views/admin/AdminVoiceThresholds.vue'
 import AdminSystemDebug from '@/views/admin/AdminSystemDebug.vue'
 
 // Permission utilities
@@ -342,7 +344,7 @@ const routes: RouteRecordRaw[] = [
             // Admin routes (requires SITE_ADMIN role)
             {
                 path: 'admin',
-                component: BasicView,
+                component: AdminLayout,
                 meta: { requiresSiteAdmin: true },
                 children: [
                     { path: '', name: 'adminDashboard', component: AdminDashboard },
@@ -351,6 +353,7 @@ const routes: RouteRecordRaw[] = [
                     { path: 'workspaces/:wID', name: 'adminWorkspaceDetail', component: AdminWorkspaceDetail },
                     { path: 'agents', name: 'adminAgents', component: AdminAgents },
                     { path: 'global-agents', name: 'adminGlobalAgents', component: AdminGlobalAgents },
+                    { path: 'voice-thresholds', name: 'adminVoiceThresholds', component: AdminVoiceThresholds },
                     { path: 'system', name: 'adminSystem', component: AdminSystemDebug },
                 ],
             },
@@ -394,35 +397,38 @@ async function getUserRoleForWorkspace(workspaceId: string): Promise<string | nu
     }
 }
 
+// Last successful site-admin check, so moving between admin pages doesn't refetch.
+const ADMIN_CHECK_TTL = 60_000
+let adminCheck = { token: '', at: 0 }
+
 // Navigation guard for permission checking
 router.beforeEach(async (to, _from, next) => {
     // Check for site admin requirement first
     if (to.matched.some(r => r.meta.requiresSiteAdmin)) {
-        try {
-            const session = getSession()
-            const token = session?.token
-            if (token) {
+        const session = getSession()
+        const toLogin = { name: 'login', query: { redirect: to.fullPath } }
+        if (!session?.token) return next(toLogin)
+
+        // The API enforces the role on every request; this check only decides
+        // what to show, so a recent answer is good enough between admin pages.
+        const fresh = adminCheck.token === session.token && Date.now() - adminCheck.at < ADMIN_CHECK_TTL
+        if (!fresh) {
+            try {
                 // Same base URL as every other API call (services/request.ts).
-                // This used VITE_CONTROLLER_ENDPOINT, which the build never
-                // defines, so /auth/me hit the panel and admins got bounced to login.
                 const response = await fetch(`${controllerEndpoint()}/auth/me`, {
-                    headers: { 'Authorization': `Bearer ${token}` }
+                    headers: { 'Authorization': `Bearer ${session.token}` }
                 })
-                if (response.ok) {
-                    const user = await response.json()
-                    if (user.role !== 'SITE_ADMIN') {
-                        return next({ name: 'forbidden' })
-                    }
-                } else {
-                    console.warn('[Admin Route] Auth check failed:', response.status)
-                    return next({ name: 'login' })
-                }
-            } else {
-                return next({ name: 'login' })
+                if (response.status === 401) return next(toLogin)
+                if (!response.ok) throw new Error(`auth check returned ${response.status}`)
+                const user = await response.json()
+                if (user.role !== 'SITE_ADMIN') return next({ name: 'forbidden' })
+                adminCheck = { token: session.token, at: Date.now() }
+            } catch (err) {
+                // Controller unreachable or failing: that's not a reason to sign the
+                // admin out. Fall back to the stored role; the page shows the error.
+                console.warn('[Admin Route] Could not verify admin access:', err)
+                if (session.user?.role !== 'SITE_ADMIN') return next({ name: 'forbidden' })
             }
-        } catch (err) {
-            console.error('[Admin Route] Error checking admin access:', err)
-            return next({ name: 'login' })
         }
     }
 
