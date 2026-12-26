@@ -20,6 +20,8 @@ import { themeService, type Theme } from '@/services/themeService';
 import type { PingResult, MtrResult, TrafficSimResult, ProbeData, Probe } from '@/types';
 import { findProbesByInitialTarget } from '@/utils/probeGrouping';
 import { addProbeDataUnique, memoByRows } from '@/utils/probeData';
+import ProbeVerdict from '@/components/ProbeVerdict.vue';
+import { PROBE_TYPES, VOICE_QUALITY_WHAT } from '@/utils/metricGuide';
 import { SharedWebSocketService } from '@/services/sharedWebSocketService';
 import type { ProbeDataPayload } from '@/composables/useSharedWebSocket';
 
@@ -1466,6 +1468,15 @@ watch(
                     </div>
                 </div>
                 
+                <ProbeVerdict
+                    v-if="!serviceFirst && (activePingData.length > 0 || activeTrafficSimData.length > 0)"
+                    :target="state.agentPairData[state.selectedDirection]?.targetAgentName || state.title"
+                    :source="state.agentPairData[state.selectedDirection]?.sourceAgentName || agent?.name"
+                    :ping-results="transformPingDataMulti(activePingData)"
+                    :traffic-results="transformToTrafficSimResult(activeTrafficSimData)"
+                    :time-range="state.timeRange"
+                />
+
                 <!-- Data Tabs (for AGENT probes, use selected direction's data) -->
                 <!-- Order matches Probe.vue: Latency → TrafficSim → MOS → MTR -->
                 <div class="data-tabs">
@@ -1479,7 +1490,7 @@ watch(
                     <!-- TrafficSim Data (Primary for voice quality) -->
                     <div v-if="containsProbeType('TRAFFICSIM') || state.isAgentProbe" class="data-section">
                         <div class="section-header">
-                            <h2><i class="bi bi-speedometer"></i> Traffic Simulation</h2>
+                            <div><h2><i class="bi bi-speedometer"></i> Simulated traffic</h2><p class="section-what">{{ PROBE_TYPES.TRAFFICSIM.what }}</p></div>
                             <button
                                 class="reload-btn"
                                 @click="reloadTrafficSimData"
@@ -1534,7 +1545,7 @@ watch(
                     <!-- PING/Latency Data (shown when configured and either loading or has data) -->
                     <div v-if="(containsProbeType('PING') || state.isAgentProbe) && (activePingData.length > 0 || loading || state.loadingPing)" class="data-section">
                         <div class="section-header">
-                            <h2><i class="bi bi-broadcast-pin"></i> Latency</h2>
+                            <div><h2><i class="bi bi-broadcast-pin"></i> Latency</h2><p class="section-what">{{ PROBE_TYPES.PING.what }}</p></div>
                             <button
                                 class="reload-btn"
                                 @click="reloadPingData"
@@ -1573,7 +1584,7 @@ watch(
                     <!-- MTR Data -->
                     <div v-if="containsProbeType('MTR') || state.isAgentProbe" class="data-section">
                         <div class="section-header">
-                            <h2><i class="bi bi-diagram-2"></i> Route Trace</h2>
+                            <div><h2><i class="bi bi-diagram-2"></i> Traceroutes</h2><p class="section-what">{{ PROBE_TYPES.MTR.what }}</p></div>
                             <button
                                 class="reload-btn"
                                 @click="reloadMtrData"
@@ -1608,7 +1619,7 @@ watch(
                                         @node-select="onNodeSelect"
                                     />
                                     <div class="mtr-help-text">
-                                        <i class="bi bi-info-circle"></i> Click on any node in the map to view detailed traceroute data
+                                        <i class="bi bi-info-circle"></i> Each circle is a hop, coloured by its latency and loss. Click one to see its details.
                                     </div>
                                 </div>
 
@@ -1810,6 +1821,12 @@ watch(
 
 .section-header h2 {
     margin: 0;
+}
+
+.section-what {
+    margin: 0.25rem 0 0;
+    font-size: 0.85rem;
+    color: var(--nw-text-muted);
 }
 
 .reload-btn {

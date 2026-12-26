@@ -106,7 +106,7 @@ function closeDetail() {
       <div class="section-header">
         <h5 class="section-title">
           <i class="bi bi-diagram-2"></i>
-          Monitoring Probes
+          Monitored targets
         </h5>
         <span class="badge bg-primary" v-if="!loadingProbes">
           {{ totalProbes }} Probes
@@ -195,20 +195,20 @@ function closeDetail() {
                       <template v-else-if="groupStats[g.key].hasData">
                         <div class="probe-stat" v-if="groupStats[g.key].successRate !== undefined">
                           <i class="bi bi-graph-up"></i>
-                          <span>{{ groupStats[g.key].successRate.toFixed(1) }}% success</span>
+                          <span>{{ groupStats[g.key].successRate.toFixed(groupStats[g.key].successRate === 100 ? 0 : 1) }}% of checks answered</span>
                         </div>
                         <div class="probe-stat" v-if="groupStats[g.key].avgResponseTime !== undefined">
                           <i class="bi bi-stopwatch"></i>
-                          <span>{{ groupStats[g.key].avgResponseTime.toFixed(0) }}ms avg</span>
+                          <span>{{ groupStats[g.key].avgResponseTime.toFixed(0) }} ms average latency</span>
                         </div>
                         <div class="probe-stat" v-if="groupStats[g.key].lastRun">
                           <i class="bi bi-clock"></i>
-                          <span>{{ since(groupStats[g.key].lastRun, true) }}</span>
+                          <span>Last result {{ since(groupStats[g.key].lastRun, true) }}</span>
                         </div>
                       </template>
                       <div v-else class="probe-stat text-muted">
                         <i class="bi bi-info-circle"></i>
-                        <span>No ping data available</span>
+                        <span>No results yet</span>
                       </div>
                       <!-- Target agent connectivity status for agent-type groups -->
                       <div v-if="g.kind === 'agent' && targetAgents[Number(g.id)]" 

@@ -1,5 +1,12 @@
 <template>
   <div class="traffic-graph-container">
+    <div v-if="tiles.length" class="stats-row">
+      <MetricTile
+        v-for="(t, i) in tiles" :key="t.label"
+        :label="t.label" :value="t.value" :caption="t.caption" :hint="t.hint" :tone="t.tone"
+        :hint-align="i >= tiles.length - 2 ? 'end' : 'start'"
+      />
+    </div>
     <!-- Chart Container -->
     <div id="trafficGraph" ref="trafficGraph"></div>
   </div>
@@ -12,6 +19,9 @@ import type { TrafficSimResult } from '@/types';
 import { themeService } from '@/services/themeService';
 import { chartChrome, cssVar, seriesColors as tokenSeriesColors } from '@/utils/tokens';
 import { calculateMOS, getMosQuality, getMosQualityLabel } from '@/utils/mos';
+import MetricTile from '@/components/ui/MetricTile.vue';
+import { METRICS, fmtMs, fmtPct, rateJitter, rateLatency, rateLoss } from '@/utils/metricGuide';
+import type { LinkStatus } from '@/utils/status';
 
 // Loss %, guarded against rows/buckets with totalPackets=0 (plain division yields
 // NaN, which poisons every average it touches).
@@ -21,6 +31,7 @@ function lossPercent(d: { lostPackets: number; totalPackets: number }): number {
 
 export default {
   name: 'TrafficGraph',
+  components: { MetricTile },
   props: {
     trafficResults: Array as () => TrafficSimResult[],
     intervalSec: {
@@ -58,6 +69,8 @@ export default {
       const outOfSequence = props.trafficResults.map(d => d.outOfSequence);
       const duplicates = props.trafficResults.map(d => d.duplicates ?? 0);
       
+      const totalPackets = props.trafficResults.reduce((n, d) => n + (d.totalPackets || 0), 0);
+      const totalLost = props.trafficResults.reduce((n, d) => n + (d.lostPackets || 0), 0);
       const currentRtt = avgRtts[avgRtts.length - 1] || 0;
       const avgRtt = avgRtts.reduce((a, b) => a + b, 0) / avgRtts.length;
       const avgPacketLoss = packetLosses.reduce((a, b) => a + b, 0) / packetLosses.length;
@@ -103,6 +116,8 @@ export default {
         minRtt: Math.min(...minRtts),
         maxRtt: Math.max(...maxRtts),
         avgPacketLoss,
+        totalPackets,
+        totalLost,
         totalOutOfSequence: outOfSequence.reduce((a, b) => a + b, 0),
         totalDuplicates: duplicates.reduce((a, b) => a + b, 0),
         jitter,
@@ -155,6 +170,32 @@ export default {
         mosQualityLabel: getMosQualityLabel(quality),
         sampleCount: lastHourData.length
       };
+    });
+
+    // Headline tiles: what each number is, with the ones outside the healthy
+    // range flagged (thresholds in utils/metricGuide.ts).
+    const tiles = computed(() => {
+      const st = statistics.value;
+      if (!st) return [];
+      const flag = (s: LinkStatus): LinkStatus | undefined => (s === 'degraded' || s === 'critical' ? s : undefined);
+      const n = (v: number) => v.toLocaleString();
+      // Loss over all packets sent, not the mean of per-cycle percentages.
+      const lossPct = st.totalPackets > 0 ? (st.totalLost / st.totalPackets) * 100 : st.avgPacketLoss;
+      const share = (count: number) => (st.totalPackets > 0 ? `${fmtPct((count / st.totalPackets) * 100)} of packets` : '');
+      const out: { label: string; value: string; caption: string; hint: string; tone?: LinkStatus }[] = [
+        { label: 'Average delay', value: fmtMs(st.avgRtt), caption: 'round trip, per packet', hint: METRICS.average.explain, tone: flag(rateLatency(st.avgRtt)) },
+      ];
+      // Same figure as the verdict above the chart: 95th percentile of the cycle averages.
+      const sorted = props.trafficResults.map(d => d.averageRTT || 0).sort((x, y) => x - y);
+      const p95 = sorted[Math.floor(sorted.length * 0.95)] ?? sorted[sorted.length - 1] ?? 0;
+      out.push({ label: METRICS.p95.label, value: fmtMs(p95), caption: '95% of test cycles were faster', hint: 'Each test cycle sends a burst of packets and records their average delay. 95% of cycles were at or under this, so it shows the slow spells an overall average hides.', tone: flag(rateLatency(p95)) });
+      out.push(
+        { label: 'Packet loss', value: fmtPct(lossPct), caption: st.totalPackets > 0 ? `${n(st.totalLost)} of ${n(st.totalPackets)} packets lost` : 'packets that never arrived', hint: METRICS.loss.explain.replace(/pings/g, 'packets'), tone: flag(rateLoss(lossPct)) },
+        { label: METRICS.jitter.label, value: fmtMs(st.jitter), caption: 'variation between packets', hint: METRICS.jitter.explain.replace(/ping/g, 'packet'), tone: flag(rateJitter(st.jitter)) },
+        { label: METRICS.outOfOrder.label, value: n(st.totalOutOfSequence), caption: share(st.totalOutOfSequence) || METRICS.outOfOrder.caption, hint: METRICS.outOfOrder.explain },
+        { label: METRICS.duplicates.label, value: n(st.totalDuplicates), caption: share(st.totalDuplicates) || METRICS.duplicates.caption, hint: METRICS.duplicates.explain },
+      );
+      return out;
     });
 
     const getLatencyClass = (latency: number) => {
@@ -264,6 +305,7 @@ export default {
     return {
       trafficGraph,
       statistics,
+      tiles,
       lastHourStats,
       getLatencyClass,
       getPacketLossClass,
@@ -1040,186 +1082,6 @@ function createChartOptions(
   gap: 1rem;
   margin-bottom: 1.5rem;
 }
-
-.stat-card {
-  background: var(--nw-surface-sunken);
-  border: 1px solid var(--nw-border);
-  border-radius: 6px;
-  padding: 0.75rem;
-  text-align: center;
-}
-
-.stat-label {
-  font-size: 0.75rem;
-  color: var(--nw-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-bottom: 0.25rem;
-}
-
-.stat-value {
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: var(--nw-text);
-}
-
-/* Latency scale: good / poor / critical are plain status; "fair" is a blue
-   in-between step kept as literal hex */
-.stat-value.good {
-  color: var(--nw-status-healthy);
-}
-
-.stat-value.fair {
-  color: #3b82f6;
-}
-
-.stat-value.poor {
-  color: var(--nw-status-degraded);
-}
-
-.stat-value.critical {
-  color: var(--nw-status-critical);
-}
-
-/* MOS Quality Colors (five-step scale, kept as literal hex) */
-.stat-value.mos-excellent {
-  color: #10b981;
-}
-
-.stat-value.mos-good {
-  color: #3b82f6;
-}
-
-.stat-value.mos-fair {
-  color: #eab308;
-}
-
-.stat-value.mos-poor {
-  color: #f97316;
-}
-
-.stat-value.mos-bad {
-  color: #ef4444;
-}
-
-/* Status-based card backgrounds (MOS scale, kept as literal hex) */
-.stat-card.status-excellent {
-  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
-  border-color: #a7f3d0;
-}
-
-.stat-card.status-good {
-  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
-  border-color: #bfdbfe;
-}
-
-.stat-card.status-fair {
-  background: linear-gradient(135deg, #fefce8 0%, #fef9c3 100%);
-  border-color: #fde047;
-}
-
-.stat-card.status-poor {
-  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
-  border-color: #fed7aa;
-}
-
-.stat-card.status-bad {
-  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
-  border-color: #fecaca;
-}
-
-/* Quality Badge (MOS five-step scale, kept as literal hex) */
-.quality-badge {
-  font-size: 0.625rem;
-  font-weight: 500;
-  padding: 0.125rem 0.375rem;
-  border-radius: 4px;
-  margin-left: 0.5rem;
-  text-transform: uppercase;
-  letter-spacing: 0.025em;
-}
-
-.badge-excellent {
-  background-color: #d1fae5;
-  color: #065f46;
-}
-
-.badge-good {
-  background-color: #dbeafe;
-  color: #1e40af;
-}
-
-.badge-fair {
-  background-color: #fef9c3;
-  color: #854d0e;
-}
-
-.badge-poor {
-  background-color: #ffedd5;
-  color: #9a3412;
-}
-
-.badge-bad {
-  background-color: #fee2e2;
-  color: #991b1b;
-}
-
-/* Last Hour Summary */
-.last-hour-summary {
-  background: var(--nw-info-soft);
-  border: 1px solid color-mix(in srgb, var(--nw-info) 35%, transparent);
-  border-radius: 8px;
-  padding: 1rem;
-  margin-bottom: 1rem;
-}
-
-.summary-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
-}
-
-.summary-icon {
-  font-size: 1.25rem;
-}
-
-.summary-title {
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--nw-info-fg);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.summary-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 1rem;
-}
-
-.summary-item {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.summary-label {
-  font-size: 0.7rem;
-  color: var(--nw-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.025em;
-}
-
-.summary-value {
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--nw-text);
-}
-
-/* Time-range buttons and annotation toggle were removed — the page-level
-   date picker controls the range, and anomaly regions are always on. */
-
 
 /* Custom tooltip styles */
 :deep(.traffic-sim-tooltip) {

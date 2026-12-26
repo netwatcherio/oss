@@ -26,6 +26,8 @@ import { isServiceType, targetTitle } from "@/utils/serviceResults";
 import {AgentService, ProbeDataService, ProbeService, WorkspaceService} from "@/services/apiService";
 import {findMatchingProbesByProbeId, findProbesByInitialTarget} from "@/utils/probeGrouping";
 import {addProbeDataUnique, addProbeDataUniqueMany, memoByRows} from "@/utils/probeData";
+import ProbeVerdict from "@/components/ProbeVerdict.vue";
+import {PROBE_TYPES, VOICE_QUALITY_WHAT, describeProbes} from "@/utils/metricGuide";
 
 // WebSocket for real-time updates
 import { useProbeSubscription, type ProbeDataEvent } from "@/composables/useWebSocket";
@@ -1091,6 +1093,13 @@ function loadServiceData(): Promise<void> {
 // The opened probe is itself a DNS/HTTP/TLS one: its results come first.
 const serviceFirst = computed(() => isServiceType(state.probe?.type));
 
+// "Ping and traceroute from Office Agent, every 60 s": says what the page is
+// measuring before any chart does.
+const pageSubtitle = computed(() => {
+  const types = state.probes.length ? state.probes.map(p => p.type) : state.probe?.type ? [state.probe.type] : [];
+  return describeProbes(types as string[], state.agent?.name, state.probe?.interval_sec);
+});
+
 const hasNoData = computed(() =>
   !service.hasEntries.value && !state.pingData.length && !state.mtrData.length && !state.trafficSimData.length
 );
@@ -1616,12 +1625,12 @@ const { connected: wsConnected } = useProbeSubscription(
   <div class="container-fluid">
     <Title
         :history="[
-        {title: 'workspaces', link: '/workspaces'},
+        {title: 'Workspaces', link: '/workspaces'},
         {title: state.workspace.name || 'Loading...', link: `/workspaces/${state.workspace.id}`},
         {title: state.agent.name || 'Loading...', link: `/workspaces/${state.workspace.id}/agents/${state.agent.id}`},
       ]"
         :title="state.title"
-        subtitle="information about this target">
+        :subtitle="pageSubtitle">
       <div v-if="state.ready" class="d-flex gap-2 align-items-center date-picker-wrapper">
         <ProbeHealthPopup
           v-if="state.probe?.id && workspaceIdRef"
@@ -1742,7 +1751,15 @@ const { connected: wsConnected } = useProbeSubscription(
         <!-- Direction content - use v-if for proper D3/NetworkMap rendering -->
         <template v-for="(pair, index) in state.agentPairData" :key="`content-${index}`">
 <div v-if="index === state.selectedDirection">
-            
+            <ProbeVerdict
+              v-if="pair.pingData.length > 0 || pair.trafficSimData.length > 0"
+              :target="pair.targetAgentName"
+              :source="pair.sourceAgentName"
+              :ping-results="transformPingDataMulti(pair.pingData)"
+              :traffic-results="transformToTrafficSimResult(pair.trafficSimData)"
+              :time-range="state.timeRange"
+            />
+
             <div class="row">
               <!-- Traffic Sim Data (Primary for voice quality) -->
               <div class="col-lg-12 mb-3" v-if="pair.trafficSimData.length > 0">
@@ -1875,7 +1892,7 @@ const { connected: wsConnected } = useProbeSubscription(
                       @node-select="(node: any) => { state.selectedMtrData = pair.mtrData; onNodeSelect(node); }"
                     />
                     <div class="mtr-help-text">
-                      <i class="bi bi-info-circle"></i> Click on any node in the map to view detailed traceroute data
+                      <i class="bi bi-info-circle"></i> Each circle is a hop, coloured by its latency and loss. Click one to see its details.
                     </div>
 
                     <!-- MTR Summary with route aggregation for AGENT probes -->
@@ -1906,6 +1923,15 @@ const { connected: wsConnected } = useProbeSubscription(
 
 <!-- Original probe views for non-AGENT probes -->
         <template v-if="!state.isAgentProbe">
+          <div v-if="!serviceFirst && (state.pingData.length > 0 || state.trafficSimData.length > 0)" class="col-12">
+            <ProbeVerdict
+              :target="state.title"
+              :source="state.agent?.name"
+              :ping-results="transformPingDataMulti(state.pingData)"
+              :traffic-results="transformToTrafficSimResult(state.trafficSimData)"
+              :time-range="state.timeRange"
+            />
+          </div>
           <div v-for="e in service.state.entries" :key="e.probe.id" class="col-12" :class="{ 'order-first': serviceFirst }">
             <ServiceResults
               :probe="e.probe" :rows="e.rows" :failed="e.failed" :limited="e.limited"
@@ -1925,7 +1951,7 @@ const { connected: wsConnected } = useProbeSubscription(
             <div class="card mb-3">
               <div class="card-header">
                 <h5 class="card-title mb-0">Simulated Traffic</h5>
-                <small class="text-muted">displays the stats for simulated traffic</small>
+                <small class="text-muted">{{ PROBE_TYPES.TRAFFICSIM.what }}</small>
               </div>
               <div class="card-body position-relative">
                 <div v-if="state.loadingTrafficSim" class="graph-loading-overlay" aria-live="polite">
@@ -1948,7 +1974,7 @@ const { connected: wsConnected } = useProbeSubscription(
                   </div>
                 </div>
                 <div class="d-flex justify-content-between align-items-center mb-1">
-                <h5 class="card-title mb-0">Voice Quality Score (MOS)</h5>
+                <h5 class="card-title mb-0">Call quality (MOS)</h5>
                 <router-link
                   v-if="state.probe?.id"
                   :to="`/workspaces/${state.workspace?.id || currentWorkspaceId()}/probes/${state.probe.id}/voice-report`"
@@ -1959,7 +1985,7 @@ const { connected: wsConnected } = useProbeSubscription(
                   View Report
                 </router-link>
               </div>
-                <p class="card-text">aggregated voice quality scoring from available data sources</p>
+                <p class="card-text text-muted">{{ VOICE_QUALITY_WHAT }}</p>
                 <MosGraph
                   :traffic-sim-results="transformToTrafficSimResult(state.trafficSimData)"
                   :intervalSec="state.probe?.interval_sec || 60"
@@ -1976,7 +2002,7 @@ const { connected: wsConnected } = useProbeSubscription(
               <div class="card-header d-flex justify-content-between align-items-center">
                 <div>
                   <h5 class="card-title mb-0">Latency</h5>
-                  <small class="text-muted">displays the stats associated with latency</small>
+                  <small class="text-muted">{{ PROBE_TYPES.PING.what }}</small>
                 </div>
                 <button
                   class="btn btn-sm btn-outline-primary"
@@ -2022,7 +2048,7 @@ const { connected: wsConnected } = useProbeSubscription(
             <div class="d-flex justify-content-between align-items-start mb-3">
               <div>
                 <h5 class="card-title mb-0">Traceroutes</h5>
-                <p class="card-text text-muted mb-0">view the recent trace routes for the selected period of time</p>
+                <p class="card-text text-muted mb-0">{{ PROBE_TYPES.MTR.what }}</p>
               </div>
             </div>
 
@@ -2041,7 +2067,7 @@ const { connected: wsConnected } = useProbeSubscription(
             <div v-else>
               <NetworkMap :mtrResults="transformMtrDataMulti(state.mtrData)" @node-select="onNodeSelect" />
               <div class="mtr-help-text">
-                <i class="bi bi-info-circle"></i> Click on any node in the map to view detailed traceroute data
+                <i class="bi bi-info-circle"></i> Each circle is a hop, coloured by its latency and loss. Click one to see its details.
               </div>
 
               <!-- MTR Summary with route aggregation -->

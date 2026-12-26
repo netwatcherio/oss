@@ -10,8 +10,10 @@ import { themeService } from '@/services/themeService';
 import { chartChrome, cssVar } from '@/utils/tokens';
 import { fullDate, timeAgo } from '@/utils/timeAgo';
 import {
-  describeProbe, formatMs, formatPct, summarize, toServiceChecks, type Verdict,
+  describeProbe, formatMs, formatPct, summarize, summarizeService, targetTitle, toServiceChecks, type Verdict,
 } from '@/utils/serviceResults';
+import VerdictBanner from '@/components/ui/VerdictBanner.vue';
+import { describeRange } from '@/utils/metricGuide';
 
 const props = defineProps<{
   probe: Probe;
@@ -46,6 +48,15 @@ const summary = computed(() => summarize(checks.value));
 const device = computed(() => checks.value.find(c => c.values?.some(v => v.found)));
 /** The server never sends these results to share links. */
 const notShared = computed(() => props.publicView && props.probe.type === 'SNMP');
+
+// The answer in words, above the numbers: is this service OK right now, and
+// how has it been over the selected period.
+const targetName = computed(() => {
+  const m: any = props.probe.metadata ?? {};
+  const raw = (props.probe.type === 'HTTP' && m.url) || props.probe.targets?.[0]?.target || '';
+  return targetTitle(String(raw));
+});
+const answer = computed(() => summarizeService(props.probe.type, targetName.value, checks.value));
 
 // ---- table ----
 const PAGE = 10;
@@ -166,6 +177,10 @@ onUnmounted(() => {
     />
 
     <template v-else>
+      <VerdictBanner
+        class="svc-verdict" :status="answer.status" :headline="answer.headline" :detail="answer.detail"
+        :context="describeRange(timeRange)"
+      />
       <dl class="svc-tiles">
         <div class="svc-tile">
           <dt>Latest result</dt>
@@ -260,6 +275,8 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+/* Sits inside the results card, so it takes the inset surface rather than a second card. */
+.svc-verdict { background: var(--nw-surface-sunken); }
 /* !important: custom.css forces the colour of every dark table cell. */
 /* `.svc` is repeated where custom.css's dark rules for bare tags would win. */
 .svc { background: var(--nw-surface); border: 1px solid var(--nw-border); border-radius: var(--nw-radius); padding: 1.25rem; margin-bottom: 1rem; color: var(--nw-text); }

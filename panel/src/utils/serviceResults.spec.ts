@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProbeData } from '@/types';
-import { describeProbe, formatMs, formatPct, summarize, targetTitle, toServiceChecks } from './serviceResults';
+import { describeProbe, formatMs, formatPct, summarize, summarizeService, targetTitle, toServiceChecks } from './serviceResults';
 
 const row = (payload: any, at = '2026-01-01T00:00:00Z') => ({ created_at: at, agent_id: 1, payload } as ProbeData);
 const one = (type: string, payload: any, metadata: any = {}) => toServiceChecks([row(payload)], { type, metadata })[0]!;
@@ -99,4 +99,74 @@ it('never shows 100% when something failed', () => {
   expect(formatPct(99.98)).toBe('99.9%');
   expect(formatPct(100)).toBe('100%');
   expect(formatMs(null)).toBe('–');
+});
+
+describe('summarizeService', () => {
+    it('words SNMP results as a device answering, not as a status', () => {
+        const check = (verdict: 'ok' | 'warn' | 'fail', label: string) => ({ verdict, label, detail: '', ms: 12 } as any);
+        expect(summarizeService('SNMP', 'switch-1', [check('ok', '3 values')]).headline).toBe('switch-1 is answering SNMP queries');
+        expect(summarizeService('SNMP', 'switch-1', [check('warn', 'No values')])).toMatchObject({ status: 'degraded', headline: 'switch-1 answered, but returned none of the requested values' });
+        expect(summarizeService('SNMP', 'switch-1', [check('fail', 'Failed')])).toMatchObject({ status: 'critical', headline: 'switch-1 is not answering SNMP queries' });
+    });
+  const at = (i: number) => new Date(Date.UTC(2026, 0, 1, 0, 60 - i)).toISOString();
+  // payloads[0] is the newest check
+  const checks = (type: string, payloads: any[], metadata: any = {}) =>
+    toServiceChecks(payloads.map((p, i) => row(p, at(i))), { type, metadata });
+  const dnsOk = { response_code: 'NOERROR', query_time_ms: 20, answers: [{ type: 'A', value: '1.2.3.4', ttl: 60 }] };
+  const httpOk = { status_code: 200, status_text: '200 OK', total_ms: 80 };
+
+  it('no checks is unknown, not healthy', () => {
+    expect(summarizeService('DNS', 'example.com', []).status).toBe('unknown');
+  });
+
+  it('healthy DNS says what it resolved to and how fast', () => {
+    const v = summarizeService('DNS', 'example.com', checks('DNS', [dnsOk, dnsOk, dnsOk]));
+    expect(v.status).toBe('healthy');
+    expect(v.headline).toBe('example.com resolves normally');
+    expect(v.detail).toContain('NOERROR (1.2.3.4)');
+    expect(v.detail).toContain('All 3 lookups in this period succeeded');
+    expect(v.detail).toContain('20.0 ms on average');
+  });
+
+  it('a failing latest check is critical and gives the reason', () => {
+    const v = summarizeService('HTTP', 'example.com', checks('HTTP', [{ error: 'connection refused' }, httpOk]));
+    expect(v.status).toBe('critical');
+    expect(v.headline).toBe('example.com is not responding correctly');
+    expect(v.detail).toContain('connection refused');
+    expect(v.detail).toContain('1 of 2 checks in this period failed');
+  });
+
+  it('working now but under 95% success is degraded', () => {
+    const v = summarizeService('HTTP', 'example.com', checks('HTTP', [httpOk, { error: 'timeout' }, httpOk, httpOk]));
+    expect(v.status).toBe('degraded');
+    expect(v.headline).toContain('unreliable');
+    expect(v.detail).toContain('1 of 4 checks');
+  });
+
+  it('a rare past failure stays healthy but is still mentioned', () => {
+    const many = [httpOk, { error: 'timeout' }, ...Array.from({ length: 28 }, () => httpOk)];
+    const v = summarizeService('HTTP', 'example.com', checks('HTTP', many));
+    expect(v.status).toBe('healthy');
+    expect(v.detail).toContain('1 of 30 checks in this period failed (96.7% succeeded)');
+  });
+
+  it('NXDOMAIN is explained rather than called a failure', () => {
+    const v = summarizeService('DNS', 'nope.example', checks('DNS', [{ response_code: 'NXDOMAIN' }]));
+    expect(v.status).toBe('degraded');
+    expect(v.headline).toBe('The resolver says nope.example does not exist');
+  });
+
+  it('TLS: valid, expiring and expired', () => {
+    const t = (p: any) => summarizeService('TLS', 'example.com', checks('TLS', [{ start_timestamp: at(0), stop_timestamp: at(0), issuer_org: 'Example CA', ...p }]));
+    const ok = t({ days_until_expiry: 41 });
+    expect(ok.status).toBe('healthy');
+    expect(ok.headline).toBe('The certificate for example.com is valid');
+    expect(ok.detail).toContain('41 days left, issued by Example CA');
+    const soon = t({ days_until_expiry: 5, is_expiring_soon: true });
+    expect(soon.status).toBe('degraded');
+    expect(soon.headline).toBe('The certificate for example.com expires soon');
+    const gone = t({ days_until_expiry: -2, is_expired: true });
+    expect(gone.status).toBe('critical');
+    expect(gone.headline).toBe('The certificate for example.com has expired');
+  });
 });

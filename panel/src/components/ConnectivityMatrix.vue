@@ -5,6 +5,7 @@ import type { ConnectivityMatrix, ConnectivityMatrixEntry, ProbeStatusSummary, T
 import MatrixCell from './MatrixCell.vue'
 import HistoryStrip from './HistoryStrip.vue'
 import request from '@/services/request'
+import { entryStatus } from '@/utils/agentHealth'
 import { severityOf, isIssue, countFlaps, STATUSES, STATUS_LABEL, STATUS_ICON, type LinkStatus } from '@/utils/status'
 
 const props = defineProps<{
@@ -285,17 +286,6 @@ const targetAgentMatch = computed(() => {
   }
   return null
 })
-
-function entryStatus(e: ConnectivityMatrixEntry): LinkStatus {
-  if (e.worst_status) return e.worst_status
-  let worst: LinkStatus = 'unknown'
-  let sev = -1
-  for (const ps of e.probe_status) {
-    const v = severityOf(ps.status)
-    if (v > sev) { sev = v; worst = ps.status }
-  }
-  return worst
-}
 
 function entrySeverity(e: ConnectivityMatrixEntry): number {
   return severityOf(entryStatus(e))

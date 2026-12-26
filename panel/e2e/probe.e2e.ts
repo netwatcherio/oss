@@ -14,6 +14,13 @@ test.describe('probe page', () => {
     await expect(latencyCard).toBeVisible({ timeout: 45_000 });
     await expect(latencyCard.locator('canvas, svg').first()).toBeVisible({ timeout: 45_000 });
 
+    // The page answers "is this path OK?" in words, and labels its numbers.
+    const verdict = page.getByTestId('verdict-banner');
+    await expect(verdict).toContainText(env.pingProbeTarget);
+    await expect(verdict).toContainText(/Healthy|Degraded|Critical/);
+    await expect(latencyCard.getByTestId('metric-tile').filter({ hasText: 'Packet loss' })).toContainText('%');
+    await expect(latencyCard.getByRole('button', { name: 'About Jitter' })).toBeVisible();
+
     await page.waitForLoadState('networkidle').catch(() => {});
     expect(failures, 'failed /workspaces/* requests').toEqual([]);
   });
@@ -31,6 +38,7 @@ test.describe('probe page', () => {
       const results = section.getByText('Latest result');
       await expect(results.or(section.getByText('No results in this time range'))).toBeVisible();
       if (await results.isVisible()) {
+        await expect(section.getByTestId('verdict-banner')).toContainText(/Healthy|Degraded|Critical/);
         await expect(section.locator('.svc-chart svg').first()).toBeVisible();
         await section.getByRole('button', { name: /^Details for/ }).first().click();
         await expect(section.locator('.svc-facts')).toBeVisible();
@@ -54,7 +62,10 @@ test.describe('probe page', () => {
     await page.goto(pageOf(env.httpProbeId));
     const section = page.getByTestId(`service-HTTP-${env.httpProbeId}`);
     await expect(section.getByText('1 of 30 failed')).toBeVisible();
-    await expect(section.getByText('96.7%')).toBeVisible();
+    // Working now, one failure in 30: still healthy, but the failure is stated.
+    await expect(section.getByTestId('verdict-banner')).toContainText('example.com is responding normally');
+    await expect(section.getByTestId('verdict-banner')).toContainText('1 of 30 checks in this period failed');
+    await expect(section.getByText('96.7%', { exact: true })).toBeVisible();
     await section.getByLabel(/Only problems \(1\)/).check();
     await expect(section.locator('tbody tr')).toHaveCount(1);
     await expect(section.locator('tbody')).toContainText('connection refused');

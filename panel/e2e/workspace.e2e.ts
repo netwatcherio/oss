@@ -22,6 +22,17 @@ test.describe('workspace page', () => {
     await expect(page.getByText(/offline/i).first()).toBeVisible();
   });
 
+  test('agent cards say how their targets are doing, from one workspace-wide request', async ({ page }) => {
+    const calls: string[] = [];
+    page.on('request', r => { if (r.url().includes('/connectivity-matrix')) calls.push(r.url()); });
+    await page.goto(wsPath);
+    const health = page.getByTestId('agent-target-health');
+    // Only the reporting agent gets a line; the never-connected one does not.
+    await expect(health).toHaveCount(1);
+    await expect(health).toContainText(/targets? healthy|needs? attention|no results|No targets/);
+    expect(calls.length).toBe(1);
+  });
+
   test('view toggle reflects state via aria-pressed and persists in the URL', async ({ page }) => {
     await page.goto(wsPath);
     const group = page.getByRole('group', { name: 'Workspace view' });
@@ -30,8 +41,12 @@ test.describe('workspace page', () => {
     await expect(grid).toHaveAttribute('aria-pressed', 'true');
     await expect(matrix).toHaveAttribute('aria-pressed', 'false');
 
+    const what = page.getByTestId('view-description');
+    await expect(what).toContainText('Every agent in this workspace');
+
     await matrix.click();
     await expect(page).toHaveURL(/[?&]view=matrix/);
+    await expect(what).toContainText('Rows are agents, columns are targets');
     await expect(matrix).toHaveAttribute('aria-pressed', 'true');
     await expect(grid).toHaveAttribute('aria-pressed', 'false');
 

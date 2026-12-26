@@ -86,7 +86,7 @@ function getLocalAddresses(addresses: string[]): string[] {
 <template>
   <div class="tab-panel">
     <!-- Network Information Grid -->
-    <div class="info-grid mt-4">
+    <div class="info-grid">
       <!-- Network Information Card -->
       <div class="info-card enhanced" :class="{'loading': loadingState.networkInfo}">
         <div class="card-header">

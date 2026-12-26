@@ -126,3 +126,46 @@ describe('ToastHost', () => {
         expect(wrapper.findAll('.nw-toast').length).toBe(1)
     })
 })
+
+describe('VerdictBanner / MetricTile / InfoHint', () => {
+    it('VerdictBanner shows the status word, headline and reasons', async () => {
+        const { default: VerdictBanner } = await import('./VerdictBanner.vue');
+        const w = mount(VerdictBanner, {
+            props: { status: 'degraded', headline: 'The connection to 8.8.8.8 is degraded', detail: '6% of packets were lost.', context: 'last 3 hours' },
+        });
+        expect(w.attributes('role')).toBe('status');
+        expect(w.classes()).toContain('nw-verdict--degraded');
+        expect(w.text()).toContain('Degraded');
+        expect(w.text()).toContain('The connection to 8.8.8.8 is degraded');
+        expect(w.text()).toContain('6% of packets were lost.');
+        expect(w.text()).toContain('last 3 hours');
+    });
+
+    it('MetricTile renders label, value, caption and badge, and a hint only when given', async () => {
+        const { default: MetricTile } = await import('./MetricTile.vue');
+        const w = mount(MetricTile, { props: { label: 'Packet loss', value: '6.0%', caption: '27 of 450 lost', tone: 'degraded', badge: 'High' } });
+        expect(w.classes()).toContain('nw-metric--degraded');
+        expect(w.text()).toContain('Packet loss');
+        expect(w.text()).toContain('6.0%');
+        expect(w.text()).toContain('27 of 450 lost');
+        expect(w.text()).toContain('High');
+        expect(w.find('button').exists()).toBe(false);
+
+        const withHint = mount(MetricTile, { props: { label: 'Jitter', value: '2 ms', hint: 'Variation between pings.' } });
+        expect(withHint.find('button').attributes('aria-label')).toBe('About Jitter');
+    });
+
+    it('InfoHint is described by its tooltip and toggles on click', async () => {
+        const { default: InfoHint } = await import('./InfoHint.vue');
+        const w = mount(InfoHint, { props: { label: 'MOS', text: 'Estimated call quality.' } });
+        const btn = w.find('button');
+        const tip = w.find('[role="tooltip"]');
+        expect(btn.attributes('aria-describedby')).toBe(tip.attributes('id'));
+        expect(tip.text()).toBe('Estimated call quality.');
+        expect(btn.attributes('aria-expanded')).toBe('false');
+        await btn.trigger('click');
+        expect(btn.attributes('aria-expanded')).toBe('true');
+        await btn.trigger('keydown', { key: 'Escape' });
+        expect(btn.attributes('aria-expanded')).toBe('false');
+    });
+});
