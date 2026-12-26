@@ -210,3 +210,82 @@ export function targetTitle(raw: string): string {
     if ((target.match(/:/g) ?? []).length > 1) return target;
     return target.split(':')[0] || target;
 }
+
+export interface ServiceVerdict {
+    status: 'healthy' | 'degraded' | 'critical' | 'unknown';
+    headline: string;
+    detail: string;
+}
+
+/** Below this share of successful checks, a service that works right now is still called degraded. */
+export const SERVICE_DEGRADED_PCT = 95;
+
+/**
+ * One-sentence answer to "is this service OK?" for a DNS, HTTP or TLS probe.
+ * The latest check decides the headline (that is what is true now); failures
+ * earlier in the period are reported in the detail, and enough of them
+ * (under 95% success) make a currently working service "degraded".
+ * `checks` must be newest first, as toServiceChecks returns them.
+ */
+export function summarizeService(type: string, name: string, checks: ServiceCheck[]): ServiceVerdict {
+    const target = name || 'the target';
+    const latest = checks[0];
+    if (!latest) {
+        return {
+            status: 'unknown',
+            headline: `No results for ${target} in this period`,
+            detail: 'Pick a longer time range, or check that the agent is online and the probe is enabled.',
+        };
+    }
+    const s = summarize(checks);
+    const n = s.total.toLocaleString();
+    const noun = type === 'DNS' ? 'lookup' : type === 'TLS' ? 'handshake' : 'check';
+    const nouns = `${noun}${s.total === 1 ? '' : 's'}`;
+    const timing = s.avgMs != null
+        ? ` ${type === 'DNS' ? 'Answers' : type === 'TLS' ? 'Handshakes' : 'Responses'} took ${formatMs(s.avgMs)} on average${s.p95Ms != null && s.total > 1 ? `, and 95% within ${formatMs(s.p95Ms)}` : ''}.`
+        : '';
+    const history = s.failed === 0
+        ? (s.total === 1 ? `The only ${noun} in this period succeeded.` : `All ${n} ${nouns} in this period succeeded.`)
+        : `${s.failed.toLocaleString()} of ${n} ${nouns} in this period failed (${formatPct(s.successPct)} succeeded).`;
+    const reason = latest.detail ? `: ${latest.detail.replace(/\.$/, '')}` : '';
+
+    if (latest.verdict === 'fail') {
+        const headline =
+            type === 'DNS' ? `DNS lookups for ${target} are failing`
+            : type === 'TLS' ? (latest.label === 'Expired' ? `The certificate for ${target} has expired` : `The TLS check for ${target} is failing`)
+            : `${target} is not responding correctly`;
+        const what = latest.label === 'Expired' ? 'Browsers and clients will refuse to connect until it is renewed.'
+            : `The latest ${noun} ${latest.label && latest.label !== 'Failed' ? `returned ${latest.label}` : 'failed'}${reason}.`;
+        return { status: 'critical', headline, detail: `${what} ${history}` };
+    }
+
+    if (latest.verdict === 'warn') {
+        const headline =
+            type === 'DNS' ? `The resolver says ${target} does not exist`
+            : type === 'TLS' ? `The certificate for ${target} expires soon`
+            : `${target} returned an unexpected status`;
+        const what =
+            type === 'DNS' ? `The latest lookup returned ${latest.label}, a valid reply meaning there is no such name. Check the name and record type.`
+            : type === 'TLS' ? `${latest.label}. Renew it before then to avoid an outage.`
+            : `The latest check returned ${latest.label}${reason}.`;
+        return { status: 'degraded', headline, detail: `${what} ${history}` };
+    }
+
+    const flaky = s.successPct != null && s.successPct < SERVICE_DEGRADED_PCT;
+    const okHeadline =
+        type === 'DNS' ? `${target} resolves normally`
+        : type === 'TLS' ? `The certificate for ${target} is valid`
+        : `${target} is responding normally`;
+    const now =
+        type === 'DNS' ? `The latest lookup returned ${latest.label}${latest.detail && latest.detail !== 'No answers returned' ? ` (${latest.detail})` : ''}.`
+        : type === 'TLS' ? `${latest.label}${latest.detail ? `, issued by ${latest.detail.split(' · ')[0]}` : ''}.`
+        : `The latest check returned ${latest.label}.`;
+    if (flaky) {
+        return {
+            status: 'degraded',
+            headline: type === 'TLS' ? `The TLS check for ${target} is unreliable` : `${target} is working now, but has been unreliable`,
+            detail: `${now} ${history}${timing}`,
+        };
+    }
+    return { status: 'healthy', headline: okHeadline, detail: `${now} ${history}${timing}` };
+}

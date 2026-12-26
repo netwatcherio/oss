@@ -47,6 +47,9 @@ import UninitializedState from "@/components/agent/UninitializedState.vue";
 import OverviewTab from "@/components/agent/OverviewTab.vue";
 import ProbesTab from "@/components/agent/ProbesTab.vue";
 import SystemTab from "@/components/agent/SystemTab.vue";
+import VerdictBanner from "@/components/ui/VerdictBanner.vue";
+import {summariseTargets} from "@/utils/metricGuide";
+import {STATUS_ICON, STATUS_LABEL, severityOf, type LinkStatus} from "@/utils/status";
 
 interface OrganizedProbe {
   key: string;
@@ -313,6 +316,44 @@ const agentHealthTrend = computed((): 'improving' | 'degrading' | 'stable' => {
   if (score > prev + 2) return 'improving';
   if (score < prev - 2) return 'degrading';
   return 'stable';
+});
+
+// ── "What this agent sees": one sentence, plus a chip per target ──────────
+const groupLabel = (g: { kind: string; id: string; label: string }) =>
+  g.kind === 'host' ? g.label
+  : g.kind === 'agent' ? (state.agentNames[Number(g.id)] || `Agent #${g.id}`)
+  : 'Local checks';
+
+const targetChips = computed(() => state.targetGroups.map(g => {
+  const st = state.groupStats[g.key];
+  const status: LinkStatus = !st?.hasData ? 'unknown'
+    : st.status === 'critical' ? 'critical'
+    : st.status === 'warning' ? 'degraded'
+    : st.status === 'healthy' ? 'healthy' : 'unknown';
+  return {
+    key: g.key,
+    label: groupLabel(g),
+    status,
+    latency: st?.hasData && st.avgResponseTime !== undefined ? `${Math.round(st.avgResponseTime)} ms` : '',
+    to: `/workspaces/${state.workspace.id}/agents/${state.agent.id}/probes/${g.probes[0]?.id || ''}`,
+  };
+}).sort((a, b) => severityOf(b.status) - severityOf(a.status)));
+
+const targetVerdict = computed(() => {
+  const chips = targetChips.value;
+  const name = state.agent.name || 'This agent';
+  if (!isOnline.value && state.agent.initialized) {
+    return {
+      status: 'critical' as LinkStatus,
+      headline: `${name} is offline`,
+      detail: `It last reported ${agentStatus.getLastSeenText(state.agent).toLowerCase()}, so nothing is being measured from here right now. Figures on this page are from before it disconnected. Check that the host is up and the agent service is running.`,
+    };
+  }
+  const count = (s: LinkStatus) => chips.filter(c => c.status === s).length;
+  return summariseTargets(
+    { total: chips.length, critical: count('critical'), degraded: count('degraded'), unknown: count('unknown') },
+    chips.filter(c => c.status === 'critical' || c.status === 'degraded').map(c => c.label),
+  );
 });
 
 // Update previous score whenever it changes (with debounce to avoid jitter)
@@ -1064,6 +1105,27 @@ onMounted(async () => {
     />
 
 
+    <!-- What this agent sees: one sentence and a chip per target -->
+    <VerdictBanner
+      v-if="state.agent.initialized && !loadingState.agent && !loadingState.probes"
+      class="mt-3 mb-3"
+      :status="targetVerdict.status"
+      :headline="targetVerdict.headline"
+      :detail="targetVerdict.detail"
+      :context="`Measured from ${state.agent.name}${state.agent.location ? ' · ' + state.agent.location : ''}`"
+    >
+      <ul v-if="targetChips.length" class="target-chips" aria-label="Monitored targets">
+        <li v-for="c in targetChips" :key="c.key">
+          <router-link :to="c.to" class="target-chip" :class="`target-chip--${c.status}`">
+            <i class="bi" :class="STATUS_ICON[c.status]" aria-hidden="true"></i>
+            <span class="target-chip__name">{{ c.label }}</span>
+            <span v-if="c.latency" class="target-chip__value">{{ c.latency }}</span>
+            <span class="visually-hidden">{{ STATUS_LABEL[c.status] }}</span>
+          </router-link>
+        </li>
+      </ul>
+    </VerdictBanner>
+
     <!-- Error Messages -->
     <div v-if="Object.values(errors).some(e => e !== null)" class="alert alert-warning mt-3">
       <i class="bi bi-exclamation-triangle"></i>
@@ -1182,6 +1244,40 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+/* .agent-content already spaces its children; the tab bar's own margin doubled it. */
+.agent-content > .nw-tabs { margin-bottom: 0; }
+
+/* Target chips inside the "what this agent sees" banner */
+.target-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.target-chip {
+  --tone: var(--nw-status-unknown-fg);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--nw-border);
+  border-radius: 999px;
+  background: var(--nw-surface-sunken);
+  color: var(--nw-text);
+  font-size: 0.8rem;
+  text-decoration: none;
+}
+.target-chip:hover { border-color: var(--nw-border-strong); background: var(--nw-surface-hover); }
+.target-chip:focus-visible { outline: 2px solid var(--nw-accent-ring); outline-offset: 1px; }
+.target-chip .bi { color: var(--tone); }
+.target-chip--healthy { --tone: var(--nw-status-healthy-fg); }
+.target-chip--degraded { --tone: var(--nw-status-degraded-fg); }
+.target-chip--critical { --tone: var(--nw-status-critical-fg); }
+.target-chip__name { font-weight: 600; }
+.target-chip__value { color: var(--nw-text-muted); font-variant-numeric: tabular-nums; }
+
 /* Loading States */
 .skeleton {
   position: relative;

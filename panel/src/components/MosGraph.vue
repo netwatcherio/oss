@@ -1,5 +1,12 @@
 <template>
   <div class="mos-graph-container">
+    <div v-if="tiles.length" class="stats-row">
+      <MetricTile
+        v-for="(t, i) in tiles" :key="t.label"
+        :label="t.label" :value="t.value" :caption="t.caption" :hint="t.hint" :tone="t.tone" :badge="t.badge"
+        :hint-align="i >= tiles.length - 2 ? 'end' : 'start'"
+      />
+    </div>
     <!-- Chart Container -->
     <div id="mosGraph" ref="mosGraph"></div>
 
@@ -19,6 +26,9 @@ import type { TrafficSimResult } from '@/types';
 import { themeService } from '@/services/themeService';
 import { chartChrome, seriesColors } from '@/utils/tokens';
 import { calculateMOS, getMosQuality, getMosQualityLabel, type MosQuality } from '@/utils/mos';
+import MetricTile from '@/components/ui/MetricTile.vue';
+import { METRICS, MOS_CLEAR, fmtPct, rateMos } from '@/utils/metricGuide';
+import type { LinkStatus } from '@/utils/status';
 
 interface MosPoint {
   timestamp: number;
@@ -30,6 +40,7 @@ interface MosPoint {
 
 export default defineComponent({
   name: 'MosGraph',
+  components: { MetricTile },
   props: {
     trafficSimResults: {
       type: Array as PropType<TrafficSimResult[]>,
@@ -105,6 +116,30 @@ export default defineComponent({
         dataSources: 'TrafficSim',
         sampleCount: points.length
       };
+    });
+
+    // Headline tiles: how calls sound now, typically and at the worst moment,
+    // and how much of the period was clear.
+    const tiles = computed(() => {
+      const st = statistics.value;
+      if (!st) return [];
+      const points = mosDataPoints.value;
+      const flag = (s: LinkStatus): LinkStatus | undefined => (s === 'degraded' || s === 'critical' ? s : undefined);
+      const tile = (label: string, mos: number, caption: string, hint: string) => {
+        const q = getMosQuality(mos);
+        return { label, value: mos.toFixed(2), caption, hint, tone: rateMos(q), badge: getMosQualityLabel(q) };
+      };
+      const clearPct = (points.filter(p => p.mos >= MOS_CLEAR).length / points.length) * 100;
+      return [
+        tile('Latest', st.current, 'most recent score', METRICS.mos.explain),
+        tile('Average', st.average, 'over the selected period', METRICS.mos.explain),
+        tile('Lowest', st.min, 'the worst moment', 'The lowest score in the period. A good average can hide short spells where calls broke up; this shows how bad they got.'),
+        {
+          label: 'Time with clear calls', value: fmtPct(clearPct), caption: `score of ${MOS_CLEAR.toFixed(1)} or more`,
+          hint: `Share of the period where the score was ${MOS_CLEAR.toFixed(1)} or higher, the level at which calls sound clear.`,
+          tone: flag(clearPct >= 99 ? 'healthy' : clearPct >= 90 ? 'degraded' : 'critical'), badge: undefined as string | undefined,
+        },
+      ];
     });
 
     function createChartOptions(data: typeof mosDataPoints.value, darkMode: boolean): ApexCharts.ApexOptions {
@@ -337,6 +372,7 @@ export default defineComponent({
     return {
       mosGraph,
       statistics,
+      tiles,
       hasData
     };
   }
@@ -357,103 +393,6 @@ export default defineComponent({
   gap: 0.75rem;
   margin-bottom: 1.25rem;
 }
-
-.stat-card {
-  background: var(--nw-surface-sunken);
-  border: 1px solid var(--nw-border);
-  border-radius: 10px;
-  padding: 0.875rem;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-
-.stat-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-}
-
-.stat-icon {
-  font-size: 1.25rem;
-  flex-shrink: 0;
-}
-
-.stat-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.stat-label {
-  font-size: 0.7rem;
-  color: var(--nw-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-bottom: 0.125rem;
-}
-
-.stat-value {
-  font-size: 1.1rem;
-  font-weight: 600;
-  color: var(--nw-text);
-  line-height: 1.3;
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-}
-
-/* Status-based backgrounds: MOS quality scale, kept as literal hex */
-.stat-card.status-excellent {
-  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
-  border-color: #a7f3d0;
-}
-
-.stat-card.status-good {
-  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
-  border-color: #bfdbfe;
-}
-
-.stat-card.status-fair {
-  background: linear-gradient(135deg, #fefce8 0%, #fef9c3 100%);
-  border-color: #fde047;
-}
-
-.stat-card.status-poor {
-  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
-  border-color: #fed7aa;
-}
-
-.stat-card.status-bad {
-  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
-  border-color: #fecaca;
-}
-
-/* MOS Quality Colors (five-step scale, kept as literal hex) */
-.stat-value.mos-excellent { color: #10b981; }
-.stat-value.mos-good { color: #3b82f6; }
-.stat-value.mos-fair { color: #eab308; }
-.stat-value.mos-poor { color: #f97316; }
-.stat-value.mos-bad { color: #ef4444; }
-
-/* Quality Badge */
-.quality-badge {
-  font-size: 0.6rem;
-  font-weight: 500;
-  padding: 0.125rem 0.375rem;
-  border-radius: 4px;
-  margin-left: 0.5rem;
-  display: inline-block;
-  white-space: nowrap;
-  vertical-align: middle;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.badge-excellent { background: #d1fae5; color: #059669; }
-.badge-good { background: #dbeafe; color: #2563eb; }
-.badge-fair { background: #fef9c3; color: #ca8a04; }
-.badge-poor { background: #ffedd5; color: #ea580c; }
-.badge-bad { background: #fee2e2; color: #dc2626; }
 
 .no-data-message {
   display: flex;

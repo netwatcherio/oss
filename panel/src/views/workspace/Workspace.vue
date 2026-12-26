@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import {computed, defineAsyncComponent, onMounted, onUnmounted, reactive, ref} from "vue";
+import {computed, defineAsyncComponent, onMounted, onUnmounted, reactive, ref, watch} from "vue";
 import core from "@/core";
 import Title from "@/components/Title.vue";
 import StateBlock from "@/components/ui/StateBlock.vue";
@@ -19,9 +19,25 @@ import {useAgentStatus, agentLastSeen, type AgentStatusTier} from "@/composables
 import {useQueryState} from "@/composables/useQueryState";
 import {toast} from "@/composables/useToast";
 import {errorMessage} from "@/utils/errors";
+import request from "@/services/request";
+import type {ConnectivityMatrix as MatrixData} from "@/types";
+import {describeTargetHealth, targetHealthByAgent, type AgentTargetHealth} from "@/utils/agentHealth";
+import {STATUS_ICON} from "@/utils/status";
 
 const WORKSPACE_VIEWS = ['grid', 'network', 'globe', 'matrix', 'status', 'routes', 'mesh'] as const;
 type WorkspaceView = typeof WORKSPACE_VIEWS[number];
+
+// One line per view saying what it shows and what to use it for, so the
+// seven views read as answers to different questions rather than a row of jargon.
+const VIEW_INFO: { id: WorkspaceView; label: string; icon: string; what: string }[] = [
+  { id: 'grid', label: 'Agents Grid', icon: 'bi-grid-3x3-gap', what: 'Every agent in this workspace and whether it is reporting. Open one to see what it monitors.' },
+  { id: 'network', label: 'Network Map', icon: 'bi-diagram-3', what: 'The route from each agent to its targets, hop by hop, built from traceroutes. Use it to find where a path slows down or drops packets.' },
+  { id: 'globe', label: 'Globe', icon: 'bi-globe2', what: 'Agents and targets placed by location, with the links between them coloured by health.' },
+  { id: 'matrix', label: 'Connectivity Matrix', icon: 'bi-grid', what: 'Rows are agents, columns are targets. Each cell shows the latest latency and packet loss on that path, so one bad row or column stands out.' },
+  { id: 'status', label: 'Health Summary', icon: 'bi-cpu', what: 'Problems detected across the workspace, most serious first, each with its likely cause.' },
+  { id: 'mesh', label: 'Health Mesh', icon: 'bi-bezier2', what: 'The health of every link between agents at a glance. Use it to tell one bad site from a wider problem.' },
+  { id: 'routes', label: 'Route Analysis', icon: 'bi-diagram-2', what: 'Compare the routes agents take to a target and see where they differ or degrade.' },
+];
 const SORT_OPTIONS = ['status', 'name', 'location', 'updated'] as const;
 type SortOption = typeof SORT_OPTIONS[number];
 const STATUS_FILTERS = ['', 'online', 'stale', 'offline'] as const;
@@ -41,6 +57,7 @@ const state = reactive({
   workspace: {} as Workspace & { my_role?: Role },
   agents: [] as Agent[],
   netInfoByAgent: {} as Record<number, NetInfoPayload>,
+  healthByAgent: null as Record<number, AgentTargetHealth> | null,
   ready: false,
   loading: true,
   loadingNetInfo: false,
@@ -137,6 +154,8 @@ const filteredAgents = computed(() => {
   });
 });
 
+const activeViewInfo = computed(() => VIEW_INFO.find(v => v.id === state.currentView) ?? VIEW_INFO[0]);
+
 const onlineAgentsCount = computed(() =>
     state.agents.filter(agent => getAgentStatus(agent) === 'online').length
 );
@@ -150,6 +169,24 @@ const offlineAgentsCount = computed(() =>
 );
 
 // Refresh agent list for live status updates
+// Target health for the grid cards, from the same call the matrix view uses:
+// one request for the whole workspace, not one per agent. It is an extra on
+// the card, so a failure just leaves the line out.
+const HEALTH_LOOKBACK_MIN = 15;
+async function refreshTargetHealth() {
+  const id = router.currentRoute.value.params["wID"] as string;
+  if (!id || state.currentView !== 'grid') return;
+  try {
+    const res = await request.get<MatrixData>(`/workspaces/${id}/connectivity-matrix?lookback=${HEALTH_LOOKBACK_MIN}`);
+    state.healthByAgent = targetHealthByAgent(res.data);
+  } catch (e) {
+    console.debug('[Workspace] target health unavailable', e);
+  }
+}
+
+// Coming back to the grid from another view: don't wait for the next tick.
+watch(() => state.currentView, v => { if (v === 'grid') refreshTargetHealth(); });
+
 async function refreshAgents() {
   const id = router.currentRoute.value.params["wID"] as string;
   if (!id) return;
@@ -197,9 +234,10 @@ async function loadWorkspace() {
 
 onMounted(async () => {
   await loadWorkspace()
+  refreshTargetHealth()
 
   // Poll agents every 30 seconds to get updated_at from server
-  agentPollInterval = setInterval(refreshAgents, 30000);
+  agentPollInterval = setInterval(() => { refreshAgents(); refreshTargetHealth(); }, 30000);
 })
 
 onUnmounted(() => {
@@ -278,71 +316,22 @@ onUnmounted(() => {
     </div>
 
     <!-- View Toggle -->
-    <div class="view-toggle mb-3" role="group" aria-label="Workspace view" v-if="!state.loading && !state.loadError && state.agents.length > 0">
-      <button 
-        @click="state.currentView = 'grid'" 
-        class="btn" 
-        type="button"
-        :aria-pressed="state.currentView === 'grid'"
-        :class="state.currentView === 'grid' ? 'btn-primary' : 'btn-outline-secondary'"
-      >
-        <i class="bi bi-grid-3x3-gap"></i> Agents Grid
-      </button>
-      <button 
-        @click="state.currentView = 'network'" 
-        class="btn" 
-        type="button"
-        :aria-pressed="state.currentView === 'network'"
-        :class="state.currentView === 'network' ? 'btn-primary' : 'btn-outline-secondary'"
-      >
-        <i class="bi bi-diagram-3"></i> Network Map
-      </button>
+    <div class="view-toggle mb-2" role="group" aria-label="Workspace view" v-if="!state.loading && !state.loadError && state.agents.length > 0">
       <button
-        @click="state.currentView = 'globe'"
+        v-for="v in VIEW_INFO"
+        :key="v.id"
+        @click="state.currentView = v.id"
         class="btn"
         type="button"
-        :aria-pressed="state.currentView === 'globe'"
-        :class="state.currentView === 'globe' ? 'btn-primary' : 'btn-outline-secondary'"
+        :aria-pressed="state.currentView === v.id"
+        :class="state.currentView === v.id ? 'btn-primary' : 'btn-outline-secondary'"
       >
-        <i class="bi bi-globe2"></i> Globe
-      </button>
-      <button 
-        @click="state.currentView = 'matrix'" 
-        class="btn" 
-        type="button"
-        :aria-pressed="state.currentView === 'matrix'"
-        :class="state.currentView === 'matrix' ? 'btn-primary' : 'btn-outline-secondary'"
-      >
-        <i class="bi bi-grid"></i> Connectivity Matrix
-      </button>
-      <button
-        @click="state.currentView = 'status'"
-        class="btn"
-        type="button"
-        :aria-pressed="state.currentView === 'status'"
-        :class="state.currentView === 'status' ? 'btn-primary' : 'btn-outline-secondary'"
-      >
-        <i class="bi bi-cpu"></i> Health Summary
-      </button>
-      <button
-        @click="state.currentView = 'mesh'"
-        class="btn"
-        type="button"
-        :aria-pressed="state.currentView === 'mesh'"
-        :class="state.currentView === 'mesh' ? 'btn-primary' : 'btn-outline-secondary'"
-      >
-        <i class="bi bi-bezier2"></i> Health Mesh
-      </button>
-      <button 
-        @click="state.currentView = 'routes'" 
-        class="btn" 
-        type="button"
-        :aria-pressed="state.currentView === 'routes'"
-        :class="state.currentView === 'routes' ? 'btn-primary' : 'btn-outline-secondary'"
-      >
-        <i class="bi bi-diagram-2"></i> Route Analysis
+        <i class="bi" :class="v.icon"></i> {{ v.label }}
       </button>
     </div>
+    <p class="view-what mb-3" v-if="!state.loading && !state.loadError && state.agents.length > 0" data-testid="view-description">
+      {{ activeViewInfo.what }}
+    </p>
 
     <!-- Search and Filter Bar -->
     <div class="filter-bar mb-3" v-if="state.agents.length > 0 && state.currentView === 'grid'">
@@ -447,7 +436,7 @@ onUnmounted(() => {
 
           <template #secondary>
             <div class="last-seen-badge">
-              {{ getLastSeenText(agent) }}
+              {{ agent.initialized ? getStatusLabel(getAgentStatus(agent)) : 'Not set up' }}
             </div>
           </template>
           
@@ -455,6 +444,15 @@ onUnmounted(() => {
           <!--      todo add section panel on agent creation for pin      -->
             
             <div class="agent-stats">
+              <!-- What this agent sees. Only while it is reporting: an offline agent's last results are stale. -->
+              <div
+                v-if="state.healthByAgent && agent.initialized && getAgentStatus(agent) !== 'offline'"
+                class="mini-stat target-health" :class="`target-health--${state.healthByAgent[agent.id]?.status ?? 'unknown'}`"
+                data-testid="agent-target-health"
+              >
+                <i class="bi" :class="STATUS_ICON[state.healthByAgent[agent.id]?.status ?? 'unknown']" aria-hidden="true"></i>
+                <span>{{ describeTargetHealth(state.healthByAgent[agent.id], HEALTH_LOOKBACK_MIN) }}</span>
+              </div>
               <div class="mini-stat" v-if="state.netInfoByAgent[agent.id]?.internet_provider">
                 <i class="bi bi-signpost"></i>
                 <span>{{ state.netInfoByAgent[agent.id]?.internet_provider }} </span>
@@ -462,15 +460,13 @@ onUnmounted(() => {
 
               <div class="mini-stat">
                 <i class="bi bi-clock"></i>
-                <span>{{ getLastSeenText(agent) }}</span>
-              </div>
-              <div class="mini-stat" v-if="agent.location">
-                <i class="bi bi-geo-alt-fill"></i>
-                <span>{{ agent.location }}</span>
+                <span v-if="!agent.initialized">Not set up yet. Open it to install the agent.</span>
+                <span v-else-if="getAgentStatus(agent) === 'online'">Reporting now</span>
+                <span v-else>Last reported {{ getLastSeenText(agent).toLowerCase() }}</span>
               </div>
               <div class="mini-stat" v-if="agent.version">
-                <i class="bi bi-hammer"></i>
-                <span>{{agent.version}}</span>
+                <i class="bi bi-box-seam"></i>
+                <span>Agent version {{agent.version}}</span>
               </div>
             </div>
           </div>
@@ -513,6 +509,12 @@ onUnmounted(() => {
   display: flex;
   gap: 0.5rem;
   flex-wrap: wrap;
+}
+
+.view-what {
+  max-width: 80ch;
+  font-size: 0.9rem;
+  color: var(--nw-text-muted);
 }
 
 .view-toggle .btn {
@@ -740,6 +742,12 @@ onUnmounted(() => {
   font-size: 0.875rem;
   color: var(--nw-text-muted);
 }
+
+.target-health { color: var(--nw-text); font-weight: 500; }
+.target-health--healthy i { color: var(--nw-status-healthy-fg); }
+.target-health--degraded i { color: var(--nw-status-degraded-fg); }
+.target-health--critical i { color: var(--nw-status-critical-fg); }
+.target-health--blocked i { color: var(--nw-status-blocked-fg); }
 
 .mini-stat i {
   width: 1rem;

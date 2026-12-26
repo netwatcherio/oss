@@ -2,6 +2,8 @@
 import { computed } from 'vue';
 import type { SysInfoPayload } from '@/types';
 import { since } from '@/time';
+import InfoHint from '@/components/ui/InfoHint.vue';
+import { METRICS } from '@/utils/metricGuide';
 
 interface LoadingState {
   agent: boolean;
@@ -187,7 +189,7 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
             {{ healthScore }}<small class="health-grade">{{ healthGrade }}</small>
           </template>
         </div>
-        <div class="stat-label">Health Score</div>
+        <div class="stat-label">Health score <InfoHint :label="METRICS.healthScore.label" :text="METRICS.healthScore.explain" /></div>
         <div class="stat-breakdown" v-if="!isHealthLoading">
           <span class="health-status-text" :class="`status-${healthStatus}`">
             <i class="bi" :class="healthTrendIcon"></i>

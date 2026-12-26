@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-const HEX_BUDGET = 348;
+const HEX_BUDGET = 236;
 
 const SRC = join(__dirname, '..');
 // Places where literal colours are the point: the token definitions themselves,

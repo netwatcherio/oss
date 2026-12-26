@@ -4,6 +4,16 @@ import { env } from './env';
 const agentPath = (id: number) => `/workspaces/${env.workspaceId}/agents/${id}`;
 
 test.describe('agent page', () => {
+  test('summarises what the agent sees, with a link per target', async ({ page }) => {
+    await page.goto(agentPath(env.onlineAgentId));
+    const verdict = page.getByTestId('verdict-banner');
+    await expect(verdict).toContainText(/targets? (is|are) healthy|needs? attention|Waiting for the first results/, { timeout: 30_000 });
+    const chip = verdict.getByRole('link', { name: new RegExp(env.pingProbeTarget.replace(/\./g, '\\.')) });
+    await expect(chip).toBeVisible();
+    await chip.click();
+    await expect(page).toHaveURL(/\/probes\/\d+/);
+  });
+
   test('tabs are an accessible, URL-backed tablist', async ({ page }) => {
     await page.goto(agentPath(env.onlineAgentId));
     const tablist = page.getByRole('tablist', { name: 'Agent sections' });

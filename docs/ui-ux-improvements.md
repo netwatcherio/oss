@@ -61,6 +61,48 @@ Second pass (quick wins + e2e):
   - 41 icon-only buttons had no accessible name. They now have `aria-label`.
   - The user menu always said "Administrator". It now shows "Site admin" or the user's email.
 
+Third pass (explaining the data, December 2026):
+
+- ✅ **One vocabulary for "is this OK?":** `src/utils/metricGuide.ts` holds the plain-language
+  label, caption and explanation for each metric, the rating thresholds (the same ones as the
+  connectivity matrix legend), and `summarisePath()` / `summariseTargets()`, which turn numbers
+  into a one-sentence verdict.
+- ✅ **Shared pieces:** `<VerdictBanner>` (status, headline, reasons), `<MetricTile>` (label, value,
+  caption, hint, tone) and `<InfoHint>` (hover, focus or tap) in `components/ui/`.
+- ✅ **Probe pages (internal and shared):**
+  - A verdict sits above the charts, e.g. "1.1.1.1 is reachable and responding normally", with
+    the average, 95th percentile, loss and estimated call quality behind it.
+  - The subtitle says what is measured ("Ping and traceroute from Office, every 60 s") instead of
+    "information about this target".
+  - Latency tiles have captions and hints, and only values outside the healthy range are coloured.
+    The emoji icons and the two extra colour scales are gone (hex budget 348 → 297).
+  - The latency chart legend was drawn off-canvas and never visible. It now shows, with plain
+    series names.
+  - Each section says what it shows and what to use it for.
+  - The route map sizes itself to the route. A 2-hop path no longer leaves a 700 px empty box.
+- ✅ **Agent page:** a "what this agent sees" banner with one chip per target (status, latency,
+  link to the probe page). An offline agent says so, and says its figures are stale. The health
+  score has a hint explaining how it is calculated. The doubled gap under the tabs is fixed.
+- ✅ **Workspace page:** each of the seven views has a one-line description of what it answers.
+  Agent cards no longer repeat "Just now" and the location twice, and a never-connected agent
+  reads "Not set up" with what to do next.
+
+- ✅ **DNS, HTTP and TLS results:** the same verdict banner sits above the tiles
+  (`summarizeService()` in `utils/serviceResults.ts`). The latest check decides the headline;
+  earlier failures are counted in the detail, and under 95% success a service that works now is
+  called degraded. NXDOMAIN and a certificate close to expiry are explained, not just flagged.
+
+- ✅ **Target health on agent cards:** each reporting agent's card says how its targets are doing
+  ("All 3 targets healthy", "1 of 3 targets needs attention: 8.8.8.8"). It comes from the
+  connectivity-matrix endpoint, so it is one request per workspace every 30 seconds, only while
+  the grid is showing (`utils/agentHealth.ts`).
+
+- ✅ **Tiles on the simulated-traffic and call-quality charts:** the same captioned tiles as the
+  ping chart. Traffic: average delay, 95th percentile, packet loss (over all packets sent), jitter,
+  out of order, duplicates. Call quality: latest, average, lowest, and the share of the period at
+  4.0 or more. The verdict above now uses the agent's measured MOS when there is one, so it matches
+  the tiles. The unused stat-card styles in both components are gone (hex budget 297 → 236).
+
 Still open: the token migration (§1), time-range control (§6), view consolidation (§4),
 shared/internal page unification (§10), probe form (§8) and the `mtr-analysis-prototype/`
 folder (keep or delete?).

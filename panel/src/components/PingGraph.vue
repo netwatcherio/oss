@@ -2,64 +2,17 @@
   <div class="latency-graph-container">
     <!-- Statistics Summary -->
     <div class="stats-row" v-if="statistics">
-      <div class="stat-card" :class="'status-' + getLatencyClass(statistics.current)">
-        <div class="stat-icon">⚡</div>
-        <div class="stat-content">
-          <div class="stat-label">Current</div>
-          <div class="stat-value" :class="getLatencyClass(statistics.current)">
-            {{ statistics.current.toFixed(1) }} ms
-          </div>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon">📊</div>
-        <div class="stat-content">
-          <div class="stat-label">Average</div>
-          <div class="stat-value">{{ statistics.average.toFixed(1) }} ms</div>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon">↕️</div>
-        <div class="stat-content">
-          <div class="stat-label">Range</div>
-          <div class="stat-value">{{ statistics.min.toFixed(1) }} – {{ statistics.max.toFixed(1) }} ms</div>
-        </div>
-      </div>
-      <div class="stat-card" :class="'status-' + getLatencyClass(statistics.p95)">
-        <div class="stat-icon">📈</div>
-        <div class="stat-content">
-          <div class="stat-label">P95</div>
-          <div class="stat-value" :class="getLatencyClass(statistics.p95)">
-            {{ statistics.p95.toFixed(1) }} ms
-          </div>
-        </div>
-      </div>
-      <div class="stat-card" :class="'status-' + getPacketLossClass(statistics.avgPacketLoss)">
-        <div class="stat-icon">📦</div>
-        <div class="stat-content">
-          <div class="stat-label">Packet Loss</div>
-          <div class="stat-value" :class="getPacketLossClass(statistics.avgPacketLoss)">
-            {{ statistics.avgPacketLoss.toFixed(1) }}%
-          </div>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon">〰️</div>
-        <div class="stat-content">
-          <div class="stat-label">Jitter</div>
-          <div class="stat-value">{{ statistics.jitter.toFixed(1) }} ms</div>
-        </div>
-      </div>
-      <div class="stat-card" :class="'status-' + statistics.mosQuality">
-        <div class="stat-icon">🎙️</div>
-        <div class="stat-content">
-          <div class="stat-label">Voice Quality (MOS)</div>
-          <div class="stat-value" :class="'mos-' + statistics.mosQuality">
-            {{ statistics.mos.toFixed(2) }}
-            <span class="quality-badge" :class="'badge-' + statistics.mosQuality">{{ statistics.mosQualityLabel }}</span>
-          </div>
-        </div>
-      </div>
+      <MetricTile
+        v-for="(t, i) in tiles"
+        :key="t.label"
+        :label="t.label"
+        :value="t.value"
+        :caption="t.caption"
+        :hint="t.hint"
+        :tone="t.tone"
+        :badge="t.badge"
+        :hint-align="i >= tiles.length - 2 ? 'end' : 'start'"
+      />
     </div>
 
     <!-- Chart Container -->
@@ -88,7 +41,7 @@
             class="toggle-input"
           />
           <span class="toggle-switch"></span>
-          <span class="toggle-text">Show All Annotations</span>
+          <span class="toggle-text">Shade periods over 300 ms</span>
         </label>
       </div>
     </div>
@@ -103,6 +56,12 @@ import type { PingResult } from '@/types';
 import { themeService } from '@/services/themeService';
 import { chartChrome, cssVar, seriesColors } from '@/utils/tokens';
 import { calculateMOS, getMosQualityLabel } from '@/utils/mos';
+import MetricTile from '@/components/ui/MetricTile.vue';
+import { METRICS, fmtMs, fmtPct, rateJitter, rateLatency, rateLoss, rateMos } from '@/utils/metricGuide';
+import type { LinkStatus } from '@/utils/status';
+
+// Series names, shared by the series, the axes that bind to them and the legend.
+const SERIES = { min: 'Fastest ping', avg: 'Average', max: 'Slowest ping', loss: 'Packet loss' } as const;
 
 const NS_TO_MS = 1e-6;
 
@@ -162,6 +121,7 @@ function bucketPingResults(sorted: PingResult[], maxPoints: number): PingResult[
 
 export default defineComponent({
   name: 'LatencyGraph',
+  components: { MetricTile },
   props: {
     pingResults: {
       type: Array as PropType<PingResult[]>,
@@ -319,6 +279,26 @@ export default defineComponent({
       return 'critical';
     };
 
+    // Headline tiles: each says what the number is and flags the ones
+    // outside the healthy range (thresholds in utils/metricGuide.ts).
+    const tiles = computed(() => {
+      const st = statistics.value;
+      if (!st) return [];
+      const flag = (s: LinkStatus): LinkStatus | undefined => (s === 'degraded' || s === 'critical' ? s : undefined);
+      const answered = st.totalSent > 0
+        ? `${st.totalRecv.toLocaleString()} of ${st.totalSent.toLocaleString()} pings answered`
+        : METRICS.loss.caption;
+      return [
+        { label: METRICS.average.label, value: fmtMs(st.average), caption: METRICS.average.caption, hint: METRICS.average.explain, tone: flag(rateLatency(st.average)) },
+        { label: METRICS.p95.label, value: fmtMs(st.p95), caption: METRICS.p95.caption, hint: METRICS.p95.explain, tone: flag(rateLatency(st.p95)) },
+        { label: METRICS.range.label, value: `${fmtMs(st.min).replace(' ms', '')} – ${fmtMs(st.max)}`, caption: METRICS.range.caption, hint: METRICS.range.explain },
+        { label: METRICS.current.label, value: fmtMs(st.current), caption: METRICS.current.caption, hint: METRICS.current.explain, tone: flag(rateLatency(st.current)) },
+        { label: METRICS.loss.label, value: fmtPct(st.avgPacketLoss), caption: answered, hint: METRICS.loss.explain, tone: flag(rateLoss(st.avgPacketLoss)) },
+        { label: METRICS.jitter.label, value: fmtMs(st.jitter), caption: METRICS.jitter.caption, hint: METRICS.jitter.explain, tone: flag(rateJitter(st.jitter)) },
+        { label: METRICS.mos.label, value: st.mos.toFixed(2), caption: METRICS.mos.caption, hint: METRICS.mos.explain, tone: rateMos(st.mosQuality), badge: st.mosQualityLabel },
+      ] as { label: string; value: string; caption: string; hint: string; tone?: LinkStatus; badge?: string }[];
+    });
+
     const setTimeRange = (range: 'all' | '1h' | '6h' | '24h' | '7d') => {
       selectedRange.value = range;
       drawGraph();
@@ -391,22 +371,22 @@ export default defineComponent({
       // Build series - explicitly assign yAxisIndex to ensure correct axis alignment
       const series: ApexCharts.ApexOptions['series'] = [
         {
-          name: 'Min RTT',
+          name: SERIES.min,
           type: 'line',
           data: buildSeriesData(d => toMs(d.min_rtt))
         },
         {
-          name: 'Avg RTT',
+          name: SERIES.avg,
           type: 'line',
           data: buildSeriesData(d => toMs(d.avg_rtt))
         },
         {
-          name: 'Max RTT',
+          name: SERIES.max,
           type: 'line',
           data: buildSeriesData(d => toMs(d.max_rtt))
         },
         {
-          name: 'Packet Loss',
+          name: SERIES.loss,
           type: 'area',
           data: buildSeriesData(d => Number(d.packet_loss) || 0),
         } as any
@@ -543,31 +523,31 @@ export default defineComponent({
         },
         yaxis: [
           {
-            seriesName: 'Min RTT',
-            title: { text: 'Round Trip Time (ms)', style: { color: colors.foreColor, fontSize: '14px', fontWeight: 600 } },
+            seriesName: SERIES.min,
+            title: { text: 'Round trip time (ms)', style: { color: colors.foreColor, fontSize: '14px', fontWeight: 600 } },
             min: 0,
             max: yMax,
             tickAmount: 8,
             labels: { style: { colors: colors.labelColor, fontSize: '12px' }, formatter: (v: number) => v.toFixed(0) }
           },
           {
-            seriesName: 'Avg RTT',
+            seriesName: SERIES.avg,
             show: false,  // Hide duplicate axis
             min: 0,
             max: yMax,
             labels: { show: false }
           },
           {
-            seriesName: 'Max RTT',
+            seriesName: SERIES.max,
             show: false,  // Hide duplicate axis
             min: 0,
             max: yMax,
             labels: { show: false }
           },
           {
-            seriesName: 'Packet Loss',
+            seriesName: SERIES.loss,
             opposite: true,
-            title: { text: 'Packet Loss (%)', style: { color: colors.foreColor, fontSize: '14px', fontWeight: 600} },
+            title: { text: 'Packet loss (%)', style: { color: colors.foreColor, fontSize: '14px', fontWeight: 600} },
             min: 0,
             max: 100,
             tickAmount: 5,
@@ -610,10 +590,8 @@ export default defineComponent({
         legend: {
           show: true,
           position: 'top',
-          horizontalAlign: 'right',
-          floating: true,
-          offsetY: -25,
-          offsetX: -5,
+          horizontalAlign: 'left',
+          labels: { colors: colors.foreColor },
           markers: { width: 12, height: 12, radius: 12 },
           itemMargin: { horizontal: 10 }
         },
@@ -690,6 +668,7 @@ export default defineComponent({
     return {
       latencyGraph,
       statistics,
+      tiles,
       lastHourStats,
       getLatencyClass,
       getPacketLossClass,
@@ -713,181 +692,9 @@ export default defineComponent({
 
 .stats-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
   gap: 0.75rem;
   margin-bottom: 1.25rem;
-}
-
-.stat-card {
-  background: var(--nw-surface-sunken);
-  border: 1px solid var(--nw-border);
-  border-radius: 10px;
-  padding: 0.875rem;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-
-.stat-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-}
-
-.stat-icon {
-  font-size: 1.25rem;
-  flex-shrink: 0;
-}
-
-.stat-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.stat-label {
-  font-size: 0.7rem;
-  color: var(--nw-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-bottom: 0.125rem;
-}
-
-.stat-value {
-  font-size: 1.1rem;
-  font-weight: 600;
-  color: var(--nw-text);
-  line-height: 1.3;
-  /* Wrap long values (e.g. a range) rather than truncating them. Explicit,
-     because Agent.vue's unscoped .stat-value sets nowrap + ellipsis. */
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-}
-
-/* Status-based card backgrounds (latency scale: good / fair / poor / critical).
-   good, poor and critical are plain status; "fair" is a blue in-between step,
-   kept as literal hex. (status-good/fair/poor are redefined by the MOS block
-   below, which wins.) */
-.stat-card.status-good {
-  background: var(--nw-status-healthy-soft);
-  border-color: color-mix(in srgb, var(--nw-status-healthy) 40%, transparent);
-}
-
-.stat-card.status-fair {
-  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
-  border-color: #bfdbfe;
-}
-
-.stat-card.status-poor {
-  background: var(--nw-status-degraded-soft);
-  border-color: color-mix(in srgb, var(--nw-status-degraded) 40%, transparent);
-}
-
-.stat-card.status-critical {
-  background: var(--nw-status-critical-soft);
-  border-color: color-mix(in srgb, var(--nw-status-critical) 35%, transparent);
-}
-
-.stat-value.good {
-  color: var(--nw-status-healthy-fg);
-}
-
-.stat-value.fair {
-  color: #2563eb;
-}
-
-.stat-value.poor {
-  color: var(--nw-status-degraded-fg);
-}
-
-.stat-value.critical {
-  color: var(--nw-status-critical-fg);
-}
-
-/* MOS Quality Colors (five-step scale, kept as literal hex) */
-.stat-value.mos-excellent {
-  color: #10b981;
-}
-
-.stat-value.mos-good {
-  color: #3b82f6;
-}
-
-.stat-value.mos-fair {
-  color: #eab308;
-}
-
-.stat-value.mos-poor {
-  color: #f97316;
-}
-
-.stat-value.mos-bad {
-  color: #ef4444;
-}
-
-/* Status-based card backgrounds for MOS (five-step scale, kept as literal hex) */
-.stat-card.status-excellent {
-  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
-  border-color: #a7f3d0;
-}
-
-.stat-card.status-good {
-  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
-  border-color: #bfdbfe;
-}
-
-.stat-card.status-fair {
-  background: linear-gradient(135deg, #fefce8 0%, #fef9c3 100%);
-  border-color: #fde047;
-}
-
-.stat-card.status-poor {
-  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
-  border-color: #fed7aa;
-}
-
-.stat-card.status-bad {
-  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
-  border-color: #fecaca;
-}
-
-/* Quality Badge */
-.quality-badge {
-  font-size: 0.6rem;
-  font-weight: 500;
-  padding: 0.125rem 0.375rem;
-  border-radius: 4px;
-  margin-left: 0.375rem;
-  display: inline-block;
-  white-space: nowrap;
-  vertical-align: middle;
-  text-transform: uppercase;
-  letter-spacing: 0.025em;
-}
-
-.badge-excellent {
-  background-color: #d1fae5;
-  color: #065f46;
-}
-
-.badge-good {
-  background-color: #dbeafe;
-  color: #1e40af;
-}
-
-.badge-fair {
-  background-color: #fef9c3;
-  color: #854d0e;
-}
-
-.badge-poor {
-  background-color: #ffedd5;
-  color: #9a3412;
-}
-
-.badge-bad {
-  background-color: #fee2e2;
-  color: #991b1b;
 }
 
 /* Last Hour Summary */
@@ -1105,7 +912,4 @@ export default defineComponent({
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 
-[data-theme="dark"] .stat-card:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
 </style>

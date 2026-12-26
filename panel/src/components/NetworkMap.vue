@@ -134,6 +134,16 @@ class NetworkVisualization {
     this.height = 600 - this.margin.top - this.margin.bottom;
     
     this.processData(mtrResults);
+
+    // A straight route (one node per hop) doesn't need the full canvas: size
+    // the hop layout to the widest hop so a 2-hop path isn't a tall empty box.
+    if (this.layoutMode === 'hierarchical') {
+      const perHop = d3.rollup(this.nodes, v => v.length, d => d.hopNumber);
+      const widest = Math.max(1, ...perHop.values());
+      this.height = Math.min(this.height, Math.max(160, widest * 90));
+    }
+    container.style.height = `${this.height + this.margin.top + this.margin.bottom}px`;
+
     this.initializeSVG();
     this.createVisualization();
   }
@@ -527,7 +537,6 @@ interface Link extends d3.SimulationLinkDatum<Node> {
 .network-map-container {
   position: relative;
   width: 100%;
-  min-height: 700px;
   background: var(--nw-bg);
   border-radius: 8px;
   overflow: hidden;
