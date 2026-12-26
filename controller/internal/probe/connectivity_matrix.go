@@ -23,6 +23,13 @@ type ProbeStatusSummary struct {
 	PacketLoss  float64 `json:"packet_loss"`  // percentage
 	Jitter      float64 `json:"jitter"`       // ms (where available)
 	LastUpdated string  `json:"last_updated"` // ISO timestamp
+	// Set when the status needs a word of explanation, e.g. a traceroute
+	// that never reaches a target other tests can reach.
+	Note string `json:"note,omitempty"`
+	// excused: this status says nothing about the path (a traceroute the
+	// target ignores while other tests get through), so it must not decide
+	// the cell's overall status.
+	excused bool
 }
 
 // ConnectivityMatrixEntry represents one cell in the connectivity matrix
@@ -193,6 +200,7 @@ func GetWorkspaceConnectivityMatrix(ctx context.Context, ch *sql.DB, pg *gorm.DB
 
 	// Detect ICMP firewall blocking
 	detectICMPFirewallBlocking(entriesMap)
+	markUnansweredTraceroutes(entriesMap, deadEndTraceEntries(mtrMetrics, agentByID))
 
 	// 6. Per-cell status history (best-effort: the matrix still renders without it)
 	historyBuckets, historyBucketSec := historyLayout(lookbackMinutes)
@@ -258,10 +266,15 @@ func GetWorkspaceConnectivityMatrix(ctx context.Context, ch *sql.DB, pg *gorm.DB
 
 // mtrStats holds aggregated MTR metrics for a source-target pair
 type mtrStats struct {
-	AvgLatency  float64
-	PacketLoss  float64
-	Jitter      float64
-	Count       int
+	// Latency and jitter of the destination hop, over the traces that arrived.
+	AvgLatency float64
+	// Loss to the destination, with each trace that never arrived counted as
+	// a total loss (see effectiveTraceLoss).
+	PacketLoss float64
+	Jitter     float64
+	Count      int
+	// Traces whose final hop answered. 0 with Count > 0 is a dead end.
+	Reached     int
 	TargetAgent uint
 	LastUpdated time.Time
 }
@@ -386,11 +399,18 @@ func summarizeEntry(e *ConnectivityMatrixEntry) {
 		return
 	}
 
-	worst := e.ProbeStatus[0]
-	for _, ps := range e.ProbeStatus[1:] {
-		if statusSeverity[ps.Status] > statusSeverity[worst.Status] {
-			worst = ps
+	var worst ProbeStatusSummary
+	picked := false
+	for _, ps := range e.ProbeStatus {
+		if ps.excused {
+			continue
 		}
+		if !picked || statusSeverity[ps.Status] > statusSeverity[worst.Status] {
+			worst, picked = ps, true
+		}
+	}
+	if !picked {
+		worst = e.ProbeStatus[0]
 	}
 	e.WorstStatus = worst.Status
 	e.BestLatency = worst.AvgLatency
@@ -441,6 +461,62 @@ func detectICMPFirewallBlocking(entriesMap map[string]*ConnectivityMatrixEntry) 
 			if *pingStatus == "critical" && *mtrStatus == "critical" && *trafficStatus == "healthy" {
 				*pingStatus = "blocked"
 				*mtrStatus = "blocked"
+			}
+		}
+	}
+}
+
+// deadEndTraceEntries returns the matrix cells ("<agent>:<targetID>") whose
+// traceroutes never reached the target in the window.
+func deadEndTraceEntries(mtrMetrics map[string]mtrStats, agentByID map[uint]agentInfo) map[string]bool {
+	out := make(map[string]bool)
+	for key, s := range mtrMetrics {
+		if s.Count == 0 || s.Reached > 0 {
+			continue
+		}
+		parts := strings.SplitN(key, ":", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		target := stripPort(parts[1])
+		if target == "" {
+			continue
+		}
+		var src uint
+		fmt.Sscanf(parts[0], "%d", &src)
+		targetID, _, _ := resolveMatrixTarget(target, s.TargetAgent, agentByID)
+		out[fmt.Sprintf("%d:%s", src, targetID)] = true
+	}
+	return out
+}
+
+// markUnansweredTraceroutes handles traceroutes that dead-end. When ping or
+// simulated traffic reach the same target, the target is only ignoring
+// traceroute probes: the MTR status becomes "blocked" so it no longer makes
+// the cell critical. With nothing else to confirm it, the status stays
+// critical and says what is known.
+func markUnansweredTraceroutes(entriesMap map[string]*ConnectivityMatrixEntry, deadEnds map[string]bool) {
+	for key, entry := range entriesMap {
+		if !deadEnds[key] {
+			continue
+		}
+		confirmed := false
+		for _, ps := range entry.ProbeStatus {
+			if ps.Type != "MTR" && (ps.Status == "healthy" || ps.Status == "degraded") {
+				confirmed = true
+			}
+		}
+		for i := range entry.ProbeStatus {
+			ps := &entry.ProbeStatus[i]
+			if ps.Type != "MTR" {
+				continue
+			}
+			if confirmed {
+				ps.Status = "blocked"
+				ps.excused = true
+				ps.Note = "Traceroute does not reach the target, but other tests do: it is only ignoring traceroute probes."
+			} else if ps.Note == "" {
+				ps.Note = "Traceroute never reaches the target. It may be down, or ignoring these probes."
 			}
 		}
 	}

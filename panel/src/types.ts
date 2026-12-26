@@ -502,6 +502,8 @@ export interface ProbeStatusSummary {
     packet_loss: number;
     jitter?: number;
     last_updated: string;
+    /** Set when the status needs explaining, e.g. a traceroute the target ignores */
+    note?: string;
 }
 
 export interface ConnectivityMatrixEntry {

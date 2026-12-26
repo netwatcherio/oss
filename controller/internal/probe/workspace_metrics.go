@@ -193,8 +193,9 @@ func mtrHopNumExpr(field string) string {
 	return fmt.Sprintf(`toFloat64OrZero(trim(BOTH '"' FROM JSONExtractRaw(payload_raw, 'report', 'hops', -1, '%s')))`, field)
 }
 
-// getWorkspaceMTRMetrics aggregates the final hop of each MTR trace per
-// (agent, target). The pg handle is unused but kept for call-site
+// getWorkspaceMTRMetrics aggregates the destination hop of each MTR trace
+// per (agent, target). Traces that never arrived (dead ends) do not dilute
+// the latency and count as total loss. The pg handle is unused but kept for call-site
 // compatibility.
 func getWorkspaceMTRMetricsAggregated(ctx context.Context, ch *sql.DB, agentIDs []uint, from time.Time) (map[string]mtrStats, error) {
 	const kind = "MTR"
@@ -210,10 +211,11 @@ SELECT
     agent_id,
     tgt,
     argMax(target_agent, created_at) AS target_agent,
-    avg(%s)                          AS avg_latency,
-    avg(%s)                          AS packet_loss,
-    avg(%s)                          AS jitter,
+    avgIf(%s, reached)               AS avg_latency,
+    avgIf(%s, reached)               AS packet_loss,
+    avgIf(%s, reached)               AS jitter,
     count()                          AS cnt,
+    countIf(reached)                 AS reached_cnt,
     max(created_at)                  AS last_updated
 FROM (
     SELECT
@@ -221,6 +223,9 @@ FROM (
         target_agent,
         created_at,
         payload_raw,
+        -- A trace arrived when its final hop answered. A dead end is padded
+        -- out to 30 silent hops, so its final hop has no responder.
+        JSONExtractString(payload_raw, 'report', 'hops', -1, 'hosts', 1, 'ip') NOT IN ('', '*', '???') AS reached,
         if(target != '', target,
            if(JSONExtractString(payload_raw, 'report', 'info', 'target', 'hostname') != '',
               JSONExtractString(payload_raw, 'report', 'info', 'target', 'hostname'),
@@ -248,11 +253,11 @@ GROUP BY agent_id, tgt
 	var firstScanErr error
 
 	for rows.Next() {
-		var agentID, targetAgent, cnt uint64
+		var agentID, targetAgent, cnt, reached uint64
 		var target string
 		var lat, loss, jitter float64
 		var last time.Time
-		if err := rows.Scan(&agentID, &target, &targetAgent, &lat, &loss, &jitter, &cnt, &last); err != nil {
+		if err := rows.Scan(&agentID, &target, &targetAgent, &lat, &loss, &jitter, &cnt, &reached, &last); err != nil {
 			if scanErrs == 0 {
 				firstScanErr = err
 			}
@@ -264,9 +269,10 @@ GROUP BY agent_id, tgt
 		}
 		results[fmt.Sprintf("%d:%s", agentID, target)] = mtrStats{
 			AvgLatency:  sanitizeFloat(lat),
-			PacketLoss:  sanitizeFloat(loss),
+			PacketLoss:  effectiveTraceLoss(sanitizeFloat(loss), int(reached), int(cnt)),
 			Jitter:      sanitizeFloat(jitter),
 			Count:       int(cnt),
+			Reached:     int(reached),
 			TargetAgent: uint(targetAgent),
 			LastUpdated: last,
 		}

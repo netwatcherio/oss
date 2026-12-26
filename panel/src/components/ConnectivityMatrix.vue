@@ -781,6 +781,7 @@ usePolling(fetchMatrix, 30000)
                 <span>{{ probe.jitter?.toFixed(2) }}ms</span>
               </div>
             </div>
+            <p v-if="probe.note" class="pop-probe-note">{{ probe.note }}</p>
           </div>
         </div>
         <div class="popover-footer">
@@ -1675,6 +1676,13 @@ usePolling(fetchMatrix, 30000)
   padding: 0.75rem;
   border-radius: var(--nw-radius);
   border: 1px solid var(--nw-border);
+}
+
+.pop-probe-note {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--nw-text-muted);
 }
 
 .pop-probe-header {

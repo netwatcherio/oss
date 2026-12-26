@@ -81,6 +81,10 @@ usePolling(fetchAnalysis, 60000)
                 {{ (analysis.status?.status || 'unknown').charAt(0).toUpperCase() + (analysis.status?.status || 'unknown').slice(1) }}
               </div>
               <div class="status-message">{{ analysis.status?.message || 'Status unavailable' }}</div>
+              <div v-if="analysis.overall_health?.grade && analysis.overall_health.grade !== 'unknown'" class="status-message" data-testid="workspace-score">
+                Health {{ Math.round(analysis.overall_health.overall_health) }}/100 ({{ analysis.overall_health.grade }}).
+                <template v-if="analysis.overall_health.summary">{{ analysis.overall_health.summary }}</template>
+              </div>
             </div>
           </div>
           <div class="status-stats">
@@ -184,11 +188,12 @@ usePolling(fetchAnalysis, 60000)
         <div class="agent-chips">
           <div v-for="agent in analysis.agents" :key="agent.agent_id" class="agent-chip"
             :style="{ borderColor: gradeColor(agent.health.grade).border }"
+            :title="agent.health.summary || undefined"
           >
             <span class="agent-dot" :class="agent.is_online ? 'online' : 'offline'"></span>
             <span class="agent-chip-name">{{ agent.agent_name }}</span>
             <span class="agent-chip-score" :style="{ color: gradeColor(agent.health.grade).text }">
-              {{ Math.round(agent.health.overall_health) }}
+              {{ agent.health.grade === 'unknown' ? '—' : Math.round(agent.health.overall_health) }}
             </span>
           </div>
         </div>

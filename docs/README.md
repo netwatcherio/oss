@@ -18,6 +18,7 @@ Welcome to the NetWatcher documentation. This folder contains comprehensive tech
 | [Deployment](./deployment.md) | Production and development deployment guides |
 | [Development Guide](./development.md) | Setup, building, debugging, and contributing |
 | [Alerting](./alerting.md) | Alert rules, notifications, and webhook configuration |
+| [Health Scoring](./health-scoring.md) | How health scores are calculated, including traceroutes that never arrive |
 | [GeoIP & WHOIS](./geoip-whois.md) | IP geolocation and WHOIS lookup services |
 | [Speedtest](./speedtest.md) | Speedtest probe configuration and server selection |
 | [Network Map](./network-map.md) | Network topology visualization |

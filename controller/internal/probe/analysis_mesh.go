@@ -217,8 +217,17 @@ func buildHealthMesh(
 	for key, s := range pingMetrics {
 		accumulate(key, s.TargetAgent, "PING", s.AvgLatency, s.PacketLoss, 0, s.Count)
 	}
+	// Pairs whose traceroutes never arrived, with how many were tried.
+	deadEndTraces := make(map[meshPairKey]int)
 	for key, s := range mtrMetrics {
 		accumulate(key, s.TargetAgent, "MTR", s.AvgLatency, s.PacketLoss, s.Jitter, s.Count)
+		if s.Count > 0 && s.Reached == 0 {
+			var srcID uint64
+			if i := strings.IndexByte(key, ':'); i > 0 {
+				fmt.Sscanf(key[:i], "%d", &srcID)
+			}
+			deadEndTraces[meshPairKey{src: uint(srcID), dst: s.TargetAgent}] += s.Count
+		}
 	}
 	for key, s := range trafficMetrics {
 		accumulate(key, s.TargetAgent, "TRAFFICSIM", s.AvgRTT, s.PacketLoss, 0, s.Count)
@@ -251,13 +260,27 @@ func buildHealthMesh(
 		}
 
 		m := acc.byType[baseSource].metrics()
-		h := computeHealthVector(m, 100)
+		deadEnd := deadEndTraces[pk]
+		var h HealthVector
+		if baseSource == "MTR" {
+			// Traceroute is the only witness, so whether it arrived matters.
+			in := healthInput{Metrics: m, RouteStability: noRouteData}
+			if deadEnd > 0 {
+				in.Metrics = ProbeMetrics{}
+				in.Trace = &traceReach{Traces: deadEnd}
+			}
+			h = scoreHealth(in)
+		} else {
+			h = computeHealthVector(m, noRouteData)
+		}
 
 		// MTR influence: bounded penalty on top of the base score when
 		// MTR isn't itself the base. Keeps noisy last-hop MTR loss out
 		// of the score while still letting sustained path problems show.
 		var penalty float64
-		if baseSource != "MTR" {
+		// A traceroute that dead-ends while the base test gets through only
+		// shows the target ignoring traceroute probes: no penalty.
+		if baseSource != "MTR" && deadEnd == 0 {
 			if mtr, ok := acc.byType["MTR"]; ok {
 				penalty = mtrInfluencePenalty(mtr.metrics())
 			}

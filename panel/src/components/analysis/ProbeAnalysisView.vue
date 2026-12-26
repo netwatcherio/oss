@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 import { ref, onMounted, watch, computed } from 'vue'
+import HealthExplain from './HealthExplain.vue'
 import { ProbeDataService } from '@/services/apiService'
-import type { ProbeAnalysis, HealthVector, ProbeMetrics } from './types'
+import type { ProbeAnalysis, HealthVector, ProbeMetrics, MtrPathAnalysis } from './types'
 import { gradeColors, severityIcons } from './types'
 import type { TrafficSimResult } from '@/types'
 
@@ -35,6 +36,23 @@ async function fetchAnalysis() {
 
 function gradeColor(grade: string) {
   return gradeColors[grade] || gradeColors.unknown
+}
+
+// What a traceroute that does not arrive means, once the other tests are weighed in.
+function reachNote(path: MtrPathAnalysis | undefined | null): string {
+  if (!path || !path.dead_end_traces) return ''
+  const stop = path.last_reply_hop ? `the last reply came from hop ${path.last_reply_hop}${path.last_reply_ip ? ` (${path.last_reply_ip})` : ''}` : 'no hop on the path replied'
+  const n = `${path.dead_end_traces} of ${path.trace_count} traceroutes`
+  switch (path.reachable) {
+    case 'ignores_traceroute':
+      return `${n} ran to hop 30 without reaching the target; ${stop}. Ping or traffic tests get through, so the target is up and only ignoring traceroute probes. This does not lower the score.`
+    case 'no':
+      return `${n} ran to hop 30 without reaching the target; ${stop}. Ping or traffic tests are failing too, so the path really ends there.`
+    case 'unconfirmed':
+      return `${n} ran to hop 30 without reaching the target; ${stop}. Nothing else tests this target, so it may be down or only ignoring these probes. Add a ping probe to tell the two apart.`
+    default:
+      return `${n} stopped short of the target; ${stop}. Each one is counted as lost.`
+  }
 }
 
 function healthBarWidth(score: number) {
@@ -259,6 +277,19 @@ watch(() => props.probeId, fetchAnalysis)
 
       <!-- Overview Tab -->
       <div v-if="activeTab === 'overview'" class="tab-content">
+        <!-- Why the score is what it is -->
+        <div v-if="analysis.health.factors?.length || analysis.health.summary" class="health-vectors mb-3">
+          <h6 class="small text-muted mb-2">What went into the score</h6>
+          <div class="vector-comparison">
+            <HealthExplain :health="analysis.health" :title="hasBidirectional ? `${analysis.agent_name || 'Source'} → ${analysis.target || 'Target'}` : undefined" />
+            <HealthExplain
+              v-if="hasBidirectional && analysis.reverse"
+              :health="analysis.reverse.health"
+              :title="`${analysis.reverse.agent_name || 'Target'} → ${analysis.reverse.target || 'Source'}`"
+            />
+          </div>
+        </div>
+
         <!-- Metric Comparison Table -->
         <div v-if="mergedMetrics" class="metrics-grid" :class="{ bidirectional: hasBidirectional }">
           <div class="metric-header">Metric</div>
@@ -359,7 +390,7 @@ watch(() => props.probeId, fetchAnalysis)
         </div>
 
         <!-- Health Vector Bars -->
-        <div class="health-vectors mt-3">
+        <div v-if="!(analysis.health.factors?.length || analysis.health.summary)" class="health-vectors mt-3">
           <h6 class="small text-muted mb-2">Health Scores</h6>
           <div class="vector-comparison">
             <div class="vector-side">
@@ -411,11 +442,21 @@ watch(() => props.probeId, fetchAnalysis)
               <div class="stat-value">{{ Math.round(analysis.path_analysis.route_stability_pct) }}%</div>
               <div class="stat-label">Stability</div>
             </div>
+            <div class="path-stat" v-if="analysis.path_analysis.trace_count && analysis.path_analysis.reached_traces !== undefined">
+              <div class="stat-value" :class="{ 'text-danger': analysis.path_analysis.reachable === 'no', 'text-warning': analysis.path_analysis.reachable === 'unconfirmed' }">
+                {{ analysis.path_analysis.reached_traces }}/{{ analysis.path_analysis.trace_count }}
+              </div>
+              <div class="stat-label">Reached target</div>
+            </div>
             <div class="path-stat" v-if="analysis.path_analysis.rate_limited_hops?.length">
               <div class="stat-value text-info">{{ analysis.path_analysis.rate_limited_hops.length }}</div>
               <div class="stat-label">ICMP Limited</div>
             </div>
           </div>
+          <p v-if="reachNote(analysis.path_analysis)" class="reach-note" data-testid="reach-note">
+            <i class="bi" :class="analysis.path_analysis.reachable === 'no' ? 'bi-x-octagon-fill' : 'bi-info-circle-fill'" aria-hidden="true"></i>
+            {{ reachNote(analysis.path_analysis) }}
+          </p>
           <!-- Hop List (vertical, no side-scroll) -->
           <div v-if="analysis.path_analysis.latest_hops_detail?.length" class="hop-list mt-3">
             <h6 class="small text-muted mb-2 d-flex align-items-center gap-2">
@@ -506,11 +547,21 @@ watch(() => props.probeId, fetchAnalysis)
               <div class="stat-value">{{ Math.round(analysis.reverse.path_analysis.route_stability_pct) }}%</div>
               <div class="stat-label">Stability</div>
             </div>
+            <div class="path-stat" v-if="analysis.reverse.path_analysis.trace_count && analysis.reverse.path_analysis.reached_traces !== undefined">
+              <div class="stat-value" :class="{ 'text-danger': analysis.reverse.path_analysis.reachable === 'no', 'text-warning': analysis.reverse.path_analysis.reachable === 'unconfirmed' }">
+                {{ analysis.reverse.path_analysis.reached_traces }}/{{ analysis.reverse.path_analysis.trace_count }}
+              </div>
+              <div class="stat-label">Reached target</div>
+            </div>
             <div class="path-stat" v-if="analysis.reverse.path_analysis.rate_limited_hops?.length">
               <div class="stat-value text-info">{{ analysis.reverse.path_analysis.rate_limited_hops.length }}</div>
               <div class="stat-label">ICMP Limited</div>
             </div>
           </div>
+          <p v-if="reachNote(analysis.reverse.path_analysis)" class="reach-note" data-testid="reach-note">
+            <i class="bi" :class="analysis.reverse.path_analysis.reachable === 'no' ? 'bi-x-octagon-fill' : 'bi-info-circle-fill'" aria-hidden="true"></i>
+            {{ reachNote(analysis.reverse.path_analysis) }}
+          </p>
           <!-- Hop List (vertical, no side-scroll) -->
           <div v-if="analysis.reverse.path_analysis.latest_hops_detail?.length" class="hop-list mt-3">
             <h6 class="small text-muted mb-2 d-flex align-items-center gap-2">
@@ -1095,4 +1146,12 @@ watch(() => props.probeId, fetchAnalysis)
 [data-theme="dark"] .hop-row-header {
   background: rgba(var(--bs-dark-rgb), 0.3);
 }
+.reach-note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--nw-text-muted);
+  max-width: 75ch;
+}
+.reach-note i { margin-right: 4px; }
 </style>

@@ -288,7 +288,9 @@ LIMIT 100
 	var rateLimitedHops []int
 	var timeoutSegments []string
 	var maxHops int
-	var firstPayload *mtrPayload // For building hop details
+	var reachedTraces, reachedHopSum int
+	deadEndStops := make(map[string]int) // "hop|ip" where dead-end traces last got a reply
+	var firstPayload *mtrPayload         // For building hop details
 
 	hopMetrics := make(map[int]hopAgg)
 	rateLimitedSet := make(map[int]bool)
@@ -314,8 +316,17 @@ LIMIT 100
 		}
 
 		totalTraces++
-		if len(payload.Report.Hops) > maxHops {
-			maxHops = len(payload.Report.Hops)
+		end := traceEndOf(&payload)
+		if end.Reached {
+			reachedTraces++
+			reachedHopSum += end.Hops
+		} else {
+			deadEndKey := fmt.Sprintf("%d|%s", end.LastHop, end.LastIP)
+			deadEndStops[deadEndKey]++
+		}
+		// A dead end is padded to 30 hops; only count the hops that exist.
+		if pathLen := end.LastHop; pathLen > maxHops {
+			maxHops = pathLen
 		}
 
 		// Aggregate per-hop metrics
@@ -342,19 +353,24 @@ LIMIT 100
 		}
 		routeSignatures[sig].count++
 
-		// End hop metrics
-		lastHop := payload.Report.Hops[len(payload.Report.Hops)-1]
-		totalEndHopLatency += parseFloat(lastHop.Avg)
-		totalEndHopLoss += parseFloat(lastHop.LossPct)
-		totalEndHopJitterAvg += parseFloat(lastHop.StdDev)
+		// Destination metrics, from the traces that arrived. The final entry
+		// of a dead end is a silent hop, not the destination.
+		if end.Reached {
+			totalEndHopLatency += end.Latency
+			totalEndHopLoss += end.Loss
+			totalEndHopJitterAvg += end.Jitter
+		}
 
 		// Detect ICMP rate limiting and timeout segments (only on first trace)
 		if totalTraces == 1 {
-			endLoss := parseFloat(lastHop.LossPct)
+			endLoss := end.Loss
+			if !end.Reached {
+				endLoss = 100 // nothing arrived, so hop loss cannot be called an artifact
+			}
 			inTimeout := false
 			timeoutStart := 0
 
-			for i, hop := range payload.Report.Hops {
+			for i, hop := range payload.Report.Hops[:end.LastHop] {
 				hopLoss := parseFloat(hop.LossPct)
 				hopIP := ""
 				if len(hop.Hosts) > 0 {
@@ -380,9 +396,6 @@ LIMIT 100
 					}
 				}
 			}
-			if inTimeout {
-				timeoutSegments = append(timeoutSegments, fmt.Sprintf("Hops %d-%d", timeoutStart, len(payload.Report.Hops)))
-			}
 		}
 	}
 
@@ -399,16 +412,34 @@ LIMIT 100
 	}
 	stabilityPct := float64(maxCount) / float64(totalTraces) * 100
 
+	hopCount := maxHops
+	if reachedTraces > 0 {
+		hopCount = int(math.Round(float64(reachedHopSum) / float64(reachedTraces)))
+	}
 	analysis := &MtrPathAnalysis{
-		HopCount:           maxHops,
-		UniqueRoutes:       len(routeSignatures),
-		RouteStabilityPct:  sanitizeFloat(stabilityPct),
-		AvgEndHopLatency:   sanitizeFloat(totalEndHopLatency / float64(totalTraces)),
-		AvgEndHopLoss:      sanitizeFloat(totalEndHopLoss / float64(totalTraces)),
-		AvgEndHopJitterAvg: sanitizeFloat(totalEndHopJitterAvg / float64(totalTraces)),
+		HopCount:          hopCount,
+		UniqueRoutes:      len(routeSignatures),
+		RouteStabilityPct: sanitizeFloat(stabilityPct),
+		// Destination stats are averaged over the traces that arrived; the
+		// loss counts each trace that never arrived as a total loss.
+		AvgEndHopLatency:   sanitizeFloat(totalEndHopLatency / float64(reachedTraces)),
+		AvgEndHopLoss:      effectiveTraceLoss(sanitizeFloat(totalEndHopLoss/float64(reachedTraces)), reachedTraces, totalTraces),
+		AvgEndHopJitterAvg: sanitizeFloat(totalEndHopJitterAvg / float64(reachedTraces)),
 		TraceCount:         totalTraces,
 		RateLimitedHops:    rateLimitedHops,
 		TimeoutSegments:    timeoutSegments,
+		ReachedTraces:      reachedTraces,
+		ReachedPct:         sanitizeFloat(float64(reachedTraces) / float64(totalTraces) * 100),
+		DeadEndTraces:      totalTraces - reachedTraces,
+		Reachable:          "yes",
+	}
+	// Where the dead-end traces most often stopped.
+	bestStop := 0
+	for key, n := range deadEndStops {
+		if n > bestStop {
+			bestStop = n
+			fmt.Sscanf(key, "%d|%s", &analysis.LastReplyHop, &analysis.LastReplyIP)
+		}
 	}
 
 	// Build enriched hop details with agent names and per-hop metrics
@@ -453,7 +484,7 @@ LIMIT 100
 		})
 	}
 
-	if analysis.AvgEndHopLoss > 3 {
+	if reachedTraces > 0 && analysis.AvgEndHopLoss > 3 {
 		sev := "warning"
 		if analysis.AvgEndHopLoss > 10 {
 			sev = "critical"
@@ -462,7 +493,7 @@ LIMIT 100
 			Type:       "high_loss",
 			Severity:   sev,
 			Title:      "End-to-End Packet Loss",
-			Evidence:   fmt.Sprintf("Average end-hop loss: %.1f%%", analysis.AvgEndHopLoss),
+			Evidence:   fmt.Sprintf("Average loss to the destination: %.1f%% (%d of %d traces arrived)", analysis.AvgEndHopLoss, reachedTraces, totalTraces),
 			Confidence: 0.95,
 		})
 	}
@@ -763,7 +794,10 @@ func analyzeProbeDirection(ctx context.Context, ch *sql.DB, in directionInput, f
 	// If PING metrics are empty but MTR path analysis found data, derive
 	// metrics from MTR end-hop stats so the direction still gets a health score.
 	var fallbackSignals []AnalysisSignal
-	if metrics.SampleCount == 0 && pathAnalysis != nil && pathAnalysis.TraceCount > 0 {
+	// Ping and simulated traffic only succeed when the target itself answers,
+	// so they settle what a dead-end traceroute cannot.
+	endToEnd := metrics.SampleCount > 0
+	if metrics.SampleCount == 0 && pathAnalysis != nil && pathAnalysis.ReachedTraces > 0 {
 		metrics.AvgLatency = pathAnalysis.AvgEndHopLatency
 		metrics.P95Latency = pathAnalysis.AvgEndHopLatency * 1.3 // Approximate P95 from avg
 		metrics.PacketLoss = pathAnalysis.AvgEndHopLoss
@@ -778,17 +812,24 @@ func analyzeProbeDirection(ctx context.Context, ch *sql.DB, in directionInput, f
 		})
 	}
 
-	// Route stability from MTR (100% if no MTR data)
-	routeStability := 100.0
+	// Route stability only counts when a traceroute measured it, and only
+	// over routes that arrive: a dead end has no route to be stable.
+	hin := healthInput{Metrics: metrics, RouteStability: noRouteData, EndToEnd: endToEnd, Explain: true}
 	if pathAnalysis != nil {
-		routeStability = pathAnalysis.RouteStabilityPct
+		hin.Trace = &traceReach{Traces: pathAnalysis.TraceCount, Reached: pathAnalysis.ReachedTraces,
+			LastHop: pathAnalysis.LastReplyHop, LastIP: pathAnalysis.LastReplyIP}
+		if pathAnalysis.ReachedTraces > 0 {
+			hin.RouteStability = pathAnalysis.RouteStabilityPct
+		}
 	}
-
-	health := computeHealthVector(metrics, routeStability)
+	health := scoreHealth(hin)
 
 	var signals []AnalysisSignal
 	signals = append(signals, mtrSignals...)
 	signals = append(signals, fallbackSignals...)
+	if sig := reachabilitySignal(pathAnalysis, metrics, endToEnd); sig != nil {
+		signals = append(signals, *sig)
+	}
 
 	if metrics.AvgLatency > 150 {
 		sev := "warning"
@@ -834,6 +875,47 @@ func analyzeProbeDirection(ctx context.Context, ch *sql.DB, in directionInput, f
 		Signals:  signals,
 		Health:   health,
 		Findings: buildFindings(health, metrics, pathAnalysis, signals),
+	}
+}
+
+// reachabilitySignal weighs a traceroute that does not arrive against the
+// tests that only succeed when the target answers, records the verdict on the
+// path analysis, and returns the signal to show (nil when every trace arrived).
+func reachabilitySignal(path *MtrPathAnalysis, metrics ProbeMetrics, endToEnd bool) *AnalysisSignal {
+	if path == nil || path.TraceCount == 0 || path.DeadEndTraces == 0 {
+		return nil
+	}
+	stopped := "no hop on the path replied"
+	if path.LastReplyHop > 0 {
+		stopped = fmt.Sprintf("the last reply came from hop %d (%s)", path.LastReplyHop, path.LastReplyIP)
+	}
+	counts := fmt.Sprintf("%d of %d traceroutes ran to hop 30 without reaching the target; %s", path.DeadEndTraces, path.TraceCount, stopped)
+
+	if path.ReachedTraces > 0 {
+		// Some arrive, some do not.
+		sev := "info"
+		if path.ReachedPct < 90 {
+			sev = "warning"
+		}
+		return &AnalysisSignal{Type: "trace_dead_end", Severity: sev, Title: "Traceroute Sometimes Stops Short",
+			Evidence: counts + ". Each one that stopped is counted as lost.", Confidence: 0.8, HopNumber: path.LastReplyHop}
+	}
+	switch {
+	case endToEnd && metrics.PacketLoss < 50:
+		path.Reachable = "ignores_traceroute"
+		return &AnalysisSignal{Type: "trace_dead_end", Severity: "info", Title: "Target Ignores Traceroute",
+			Evidence:   counts + fmt.Sprintf(". Ping or traffic tests get through (%.1f%% loss), so the target is up and only ignoring traceroute probes. The score is not affected.", metrics.PacketLoss),
+			Confidence: 0.9, HopNumber: path.LastReplyHop}
+	case endToEnd:
+		path.Reachable = "no"
+		return &AnalysisSignal{Type: "trace_dead_end", Severity: "critical", Title: "Path Stops Before the Target",
+			Evidence:   counts + fmt.Sprintf(". Ping or traffic tests are failing too (%.0f%% loss), so the path really ends there.", metrics.PacketLoss),
+			Confidence: 0.9, HopNumber: path.LastReplyHop}
+	default:
+		path.Reachable = "unconfirmed"
+		return &AnalysisSignal{Type: "trace_dead_end", Severity: "warning", Title: "Traceroute Never Reaches the Target",
+			Evidence:   counts + ". No ping or traffic test runs against this target, so it may be down or only ignoring these probes. Add a ping probe to tell the two apart.",
+			Confidence: 0.6, HopNumber: path.LastReplyHop}
 	}
 }
 
@@ -979,5 +1061,10 @@ func combineDirectionHealth(fwd, rev HealthVector) HealthVector {
 		MosScore:        math.Min(fwd.MosScore, rev.MosScore),
 		OverallHealth:   overall,
 		Grade:           gradeFromScore(overall),
+		// The worse direction is what explains the combined score.
+		Confidence: math.Min(fwd.Confidence, rev.Confidence),
+		LimitedBy:  worse.LimitedBy,
+		Summary:    worse.Summary,
+		Factors:    worse.Factors,
 	}
 }

@@ -36,6 +36,8 @@ interface Props {
   healthGrade: string;
   healthStatus: 'healthy' | 'degraded' | 'outage' | 'unknown';
   healthTrend: 'improving' | 'degrading' | 'stable';
+  /** Why the score is what it is, when the controller says. */
+  healthSummary?: string;
 }
 
 const props = defineProps<Props>();
@@ -186,10 +188,10 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
         <div class="stat-value health-value">
           <span v-if="isHealthLoading" class="skeleton-text">--</span>
           <template v-else>
-            {{ healthScore }}<small class="health-grade">{{ healthGrade }}</small>
+            {{ healthScore }}<small class="health-grade" :class="{ 'health-grade--word': healthGrade.length > 1 }">{{ healthGrade }}</small>
           </template>
         </div>
-        <div class="stat-label">Health score <InfoHint :label="METRICS.healthScore.label" :text="METRICS.healthScore.explain" /></div>
+        <div class="stat-label">Health score <InfoHint :label="METRICS.healthScore.label" :text="healthSummary ? `${healthSummary} ${METRICS.healthScore.explain}` : METRICS.healthScore.explain" /></div>
         <div class="stat-breakdown" v-if="!isHealthLoading">
           <span class="health-status-text" :class="`status-${healthStatus}`">
             <i class="bi" :class="healthTrendIcon"></i>
@@ -573,6 +575,7 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
   background: rgba(0,0,0,0.05);
   margin-left: 0.25rem;
 }
+.health-grade--word { font-size: 0.6875rem; text-transform: capitalize; }
 
 .health-status-text {
   font-size: 0.75rem;

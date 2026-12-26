@@ -84,6 +84,14 @@ type HealthVector struct {
 	MosScore        float64 `json:"mos_score"`         // 1.0-4.5
 	OverallHealth   float64 `json:"overall_health"`    // 0-100
 	Grade           string  `json:"grade"`             // excellent/good/fair/poor/critical
+	// How far to trust the score, 0-1: few samples or traceroute-only data lower it.
+	Confidence float64 `json:"confidence,omitempty"`
+	// The part that capped the score (latency, packet_loss, reachability), if any.
+	LimitedBy string `json:"limited_by,omitempty"`
+	// Why the score is what it is, in a sentence.
+	Summary string `json:"summary,omitempty"`
+	// What went into the score. Per-probe analysis only.
+	Factors []HealthFactor `json:"factors,omitempty"`
 }
 
 // ProbeMetrics holds raw metrics for a single probe direction
@@ -122,16 +130,27 @@ type AnalysisFinding struct {
 
 // MtrPathAnalysis contains route-level diagnostic data from MTR traces
 type MtrPathAnalysis struct {
-	HopCount           int         `json:"hop_count"`
-	UniqueRoutes       int         `json:"unique_routes"`
-	RouteStabilityPct  float64     `json:"route_stability_pct"`
-	AvgEndHopLatency   float64     `json:"avg_end_hop_latency"`
-	AvgEndHopLoss      float64     `json:"avg_end_hop_loss"`
-	AvgEndHopJitterAvg float64     `json:"avg_end_hop_jitter"` // stddev from end hop
-	TraceCount         int         `json:"trace_count"`        // number of MTR traces analysed
-	RateLimitedHops    []int       `json:"rate_limited_hops"`
-	TimeoutSegments    []string    `json:"timeout_segments"`
-	LatestHopsDetail   []HopDetail `json:"latest_hops_detail,omitempty"` // Enriched hop info with agent names
+	HopCount           int      `json:"hop_count"`
+	UniqueRoutes       int      `json:"unique_routes"`
+	RouteStabilityPct  float64  `json:"route_stability_pct"`
+	AvgEndHopLatency   float64  `json:"avg_end_hop_latency"`
+	AvgEndHopLoss      float64  `json:"avg_end_hop_loss"`
+	AvgEndHopJitterAvg float64  `json:"avg_end_hop_jitter"` // stddev from end hop
+	TraceCount         int      `json:"trace_count"`        // number of MTR traces analysed
+	RateLimitedHops    []int    `json:"rate_limited_hops"`
+	TimeoutSegments    []string `json:"timeout_segments"`
+	// Reachability: how many traces arrived, and where the others stopped.
+	// A trace that never arrives is padded to 30 silent hops (a "dead end").
+	ReachedTraces int     `json:"reached_traces"`
+	ReachedPct    float64 `json:"reached_pct"`
+	DeadEndTraces int     `json:"dead_end_traces"`
+	LastReplyHop  int     `json:"last_reply_hop,omitempty"` // where dead-end traces last got an answer
+	LastReplyIP   string  `json:"last_reply_ip,omitempty"`
+	// Reachable: the verdict once ping and traffic tests are weighed in.
+	// "yes", "no" (nothing gets through), "ignores_traceroute" (other tests
+	// get through) or "unconfirmed" (traceroute is the only test).
+	Reachable        string      `json:"reachable,omitempty"`
+	LatestHopsDetail []HopDetail `json:"latest_hops_detail,omitempty"` // Enriched hop info with agent names
 }
 
 // ── Probe-level Analysis ──
@@ -337,22 +356,9 @@ func clampScore(s float64) float64 {
 	return math.Round(s*10) / 10
 }
 
-// computeHealthVector builds a HealthVector from raw metrics
+// computeHealthVector scores metrics measured end to end (ping, simulated
+// traffic or a rollup of them). Pass noRouteData when no traceroute was
+// analysed. See scoreHealth for the model.
 func computeHealthVector(metrics ProbeMetrics, routeStability float64) HealthVector {
-	latScore := scoreLatency(metrics.AvgLatency, metrics.P95Latency, metrics.JitterAvg)
-	lossScore := scorePacketLoss(metrics.PacketLoss)
-	mos := computeMos(metrics.AvgLatency, metrics.PacketLoss, metrics.JitterAvg)
-
-	// Weighted composite: 30% latency, 35% loss, 15% route stability, 20% MOS-derived
-	mosScore := (mos - 1.0) / 3.5 * 100 // Normalize MOS 1-4.5 to 0-100
-	overall := clampScore(latScore*0.30 + lossScore*0.35 + routeStability*0.15 + mosScore*0.20)
-
-	return HealthVector{
-		LatencyScore:    clampScore(latScore),
-		PacketLossScore: clampScore(lossScore),
-		RouteStability:  clampScore(routeStability),
-		MosScore:        mos,
-		OverallHealth:   overall,
-		Grade:           gradeFromScore(overall),
-	}
+	return scoreHealth(healthInput{Metrics: metrics, RouteStability: routeStability, EndToEnd: true})
 }

@@ -8,6 +8,23 @@ export interface HealthVector {
     mos_score: number         // 1.0-4.5
     overall_health: number    // 0-100
     grade: 'excellent' | 'good' | 'fair' | 'poor' | 'critical' | 'unknown'
+    /** How far to trust the score, 0-1: few samples or traceroute-only data lower it */
+    confidence?: number
+    /** The part that capped the score: latency, packet_loss, reachability or worst_path */
+    limited_by?: string
+    /** Why the score is what it is, in a sentence */
+    summary?: string
+    /** What went into the score (per-probe analysis only) */
+    factors?: HealthFactor[]
+}
+
+export interface HealthFactor {
+    key: string
+    label: string
+    score: number   // 0-100
+    weight: number  // share of the score, 0-1 (0 when it only limits)
+    impact: number  // points this factor took off the score
+    detail: string
 }
 
 export interface ProbeMetrics {
@@ -52,6 +69,15 @@ export interface MtrPathAnalysis {
     timeout_segments?: string[]
     trace_count?: number
     latest_hops_detail?: HopDetail[]
+    /** Traces that arrived; the rest ran to hop 30 without an answer (dead ends) */
+    reached_traces?: number
+    reached_pct?: number
+    dead_end_traces?: number
+    /** Where dead-end traces last got a reply */
+    last_reply_hop?: number
+    last_reply_ip?: string
+    /** Verdict once ping and traffic tests are weighed in */
+    reachable?: 'yes' | 'no' | 'ignores_traceroute' | 'unconfirmed'
 }
 
 export interface ProbeAnalysis {
