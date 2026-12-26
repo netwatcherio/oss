@@ -71,8 +71,8 @@ export const METRICS: Record<MetricKey, MetricInfo> = {
     },
     healthScore: {
         label: 'Health score',
-        caption: 'average success rate, 0 to 100',
-        explain: 'The average success rate across every target this agent tests. 90 or more is healthy, 70 to 89 is degraded, and it drops to 0 while the agent is offline.',
+        caption: 'all paths combined, 0 to 100',
+        explain: 'Packet loss, latency, jitter and call quality across every path this agent tests, in both directions where measured. The worst path limits it, so one dead target still shows. 75 or more is healthy, 55 to 74 is degraded, and it drops to 0 while the agent is offline.',
     },
     outOfOrder: {
         label: 'Out of order',

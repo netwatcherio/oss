@@ -60,6 +60,27 @@ type MtrMetrics struct {
 	// This addresses the issue where latency spikes can occur even when loss is low
 	WorstHopLossLatency float64 // Combined score: considers both loss and latency
 	WorstHopCombinedIndex int    // Index of hop with worst combined score
+
+	// Reached is false when the trace ran out of hops without an answer from
+	// the destination (a dead end). EndHopLoss is then 100 and EndHopLatency
+	// 0: nothing was measured at the destination.
+	Reached      bool
+	LastReplyHop int    // 1-based number of the last hop that answered, 0 if none
+	LastReplyIP  string // its address
+}
+
+// mtrHopAnswered reports whether a hop produced any reply. A hop that never
+// answers is listed with no host (or a placeholder) and 100% loss; that is a
+// router ignoring the probes, not loss that was measured.
+func mtrHopAnswered(h MtrHop) bool {
+	if len(h.Hosts) == 0 {
+		return false
+	}
+	switch h.Hosts[0].IP {
+	case "", "*", "???":
+		return false
+	}
+	return true
 }
 
 const (
@@ -88,13 +109,31 @@ func ExtractMtrMetrics(mtr *MtrPayload) *MtrMetrics {
 		HopCount: len(hops),
 	}
 
-	// Extract end hop (final destination) metrics
-	lastHop := hops[len(hops)-1]
-	metrics.EndHopLoss, _ = strconv.ParseFloat(lastHop.LossPct, 64)
-	metrics.EndHopLatency, _ = strconv.ParseFloat(lastHop.Avg, 64)
-
-	// Find worst hop loss and worst combined score (considering both loss and latency)
 	for i, hop := range hops {
+		if mtrHopAnswered(hop) {
+			metrics.LastReplyHop = i + 1
+			metrics.LastReplyIP = hop.Hosts[0].IP
+		}
+	}
+
+	// End hop (final destination) metrics. The last entry is the destination
+	// only if it answered; a dead-end trace is padded with silent hops, and
+	// its last entry is a hop nobody replied from.
+	lastHop := hops[len(hops)-1]
+	metrics.Reached = mtrHopAnswered(lastHop)
+	if metrics.Reached {
+		metrics.EndHopLoss, _ = strconv.ParseFloat(lastHop.LossPct, 64)
+		metrics.EndHopLatency = parseHopLatency(lastHop.Avg)
+	} else {
+		metrics.EndHopLoss = 100
+	}
+
+	// Worst hop on the way there, by loss and by loss and latency together.
+	// Hops that never answer are skipped: their 100% is not measured loss.
+	for i, hop := range hops {
+		if !mtrHopAnswered(hop) {
+			continue
+		}
 		loss, _ := strconv.ParseFloat(hop.LossPct, 64)
 
 		// Parse latency - handle formats like "10.5ms" or just numbers
@@ -189,12 +228,31 @@ func GetMtrMetricValue(metrics *MtrMetrics, metric Metric) *float64 {
 	case MetricEndHopLoss:
 		return &metrics.EndHopLoss
 	case MetricEndHopLatency:
+		// Nothing was measured at the destination: no value to compare,
+		// rather than a 0 ms that would satisfy any "below" rule.
+		if !metrics.Reached {
+			return nil
+		}
 		return &metrics.EndHopLatency
 	case MetricWorstHopLoss:
 		return &metrics.WorstHopLoss
 	default:
 		return nil
 	}
+}
+
+// MtrAlertMessage words a triggered traceroute alert. A trace that never
+// reached the destination says so, and where it stopped, instead of reporting
+// a bare 100%.
+func MtrAlertMessage(metrics *MtrMetrics, metric Metric, value, threshold float64) string {
+	if metric == MetricEndHopLoss && !metrics.Reached {
+		stop := "no hop on the path replied"
+		if metrics.LastReplyHop > 0 {
+			stop = fmt.Sprintf("the last reply came from hop %d (%s)", metrics.LastReplyHop, metrics.LastReplyIP)
+		}
+		return fmt.Sprintf("Traceroute did not reach the destination: %s. Counted as %.0f%% loss (threshold: %.2f). If ping to this target still works, it is only ignoring traceroute probes.", stop, value, threshold)
+	}
+	return fmt.Sprintf("MTR %s exceeded threshold: %.2f (threshold: %.2f)", metric, value, threshold)
 }
 
 // Helper to sort strings for consistent ordering (used in some contexts)

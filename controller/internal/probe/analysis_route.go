@@ -977,9 +977,15 @@ func (a *mtrPathAgg) process(pathKey mtrPathKey, rows []ProbeData, routeIncident
 			}
 		}
 		if len(latestPayload.Report.Hops) > 0 {
-			lastHop := latestPayload.Report.Hops[len(latestPayload.Report.Hops)-1]
-			pri.AvgEndHopLatency = parseLatency(lastHop.Avg)
-			pri.AvgEndHopLoss = parseLossPct(lastHop.LossPct)
+			// A dead-end trace has no destination measurement: its last entry
+			// is a silent hop, so it counts as lost with no latency.
+			if hopAnswered(latestPayload.Report.HopFinalIP()) {
+				lastHop := latestPayload.Report.Hops[len(latestPayload.Report.Hops)-1]
+				pri.AvgEndHopLatency = parseLatency(lastHop.Avg)
+				pri.AvgEndHopLoss = parseLossPct(lastHop.LossPct)
+			} else {
+				pri.AvgEndHopLoss = 100
+			}
 		}
 		hopCount := len(latestPayload.Report.Hops)
 		if hopCount > 1 {

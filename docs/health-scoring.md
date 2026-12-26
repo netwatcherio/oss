@@ -1,0 +1,119 @@
+# Health scoring
+
+How the controller turns measurements into a 0–100 health score and a grade.
+The code is in `controller/internal/probe/health_score.go` (the model) and
+`mtr_reach.go` (whether a traceroute arrived).
+
+## The score
+
+A path is scored from up to four parts:
+
+| Part | Weight | From |
+|---|---|---|
+| Packet loss | 35% | ping, simulated traffic, or the destination hop of a traceroute |
+| Latency and jitter | 30% | average, 95th percentile and jitter |
+| Call quality | 20% | MOS worked out from delay, jitter and loss together |
+| Route stability | 15% | share of traceroutes that took the usual route |
+
+Grades: 90+ excellent, 75+ good, 55+ fair, 35+ poor, below that critical.
+
+Four rules sit on top of the weighted mean:
+
+1. **Only what was measured counts.** A path with no traceroute has no route
+   stability part; the other weights are scaled up to fill the gap. It is not
+   credited with a perfect 100.
+2. **The weakest part limits the whole.** The score can be at most 20 points
+   above the lower of the loss and latency parts, so good latency cannot
+   average away heavy loss. 10% loss with perfect latency is "poor", not "fair".
+3. **No replies is the worst case.** At 99.5% loss or more the score is 0.
+   Latency was not measured, so it is not read as "0 ms, excellent".
+4. **No data is "unknown"**, never a score.
+
+Every score carries `confidence` (0–1, lower with fewer than 10 samples or
+when a traceroute is the only witness), `limited_by` (the part that capped it)
+and a one-sentence `summary`. Per-probe analysis also returns `factors`: each
+part, its score, its weight and how many points it cost.
+
+## Traceroutes that dead-end
+
+The agent traces up to 30 hops. When the target never answers, the report is
+the hops that replied followed by silence out to hop 30. The final entry of
+such a report is a hop nobody answered from (0 ms, 100% loss). It is not the
+destination and is never read as one.
+
+A trace **arrived** when its final hop answered. For each target:
+
+- Latency and jitter come only from traces that arrived.
+- Loss is the destination's loss on the traces that arrived, with each trace
+  that did not arrive counted as a total loss. One dead end in 500 traces adds
+  0.2% loss; none arriving is 100%.
+
+When no trace arrives, the verdict depends on the other tests, because ping
+and simulated traffic only succeed if the target itself answers:
+
+| Ping / simulated traffic | Verdict (`path_analysis.reachable`) | Effect |
+|---|---|---|
+| Getting through (under 50% loss) | `ignores_traceroute` | None. The target is up and only ignores traceroute probes. Info signal. |
+| Failing too | `no` | Critical. The signal names the last hop that answered. |
+| Not run against this target | `unconfirmed` | Score held at 40 (poor) with low confidence. It may be down or only ignoring the probes; the finding suggests adding a ping probe. |
+
+The same rule applies in each view:
+
+- **Connectivity matrix:** a dead-end MTR beside a healthy or degraded ping or
+  traffic status becomes `blocked`, carries a `note`, and no longer decides
+  the cell's overall status.
+- **Health mesh:** no MTR penalty when the base test gets through.
+- **Workspace analysis:** the MTR entry is left out of the agent's averages.
+
+## Agent and workspace scores
+
+An agent's score is the model applied to the average of its paths, then
+limited to 40 points above its worst path, so one dead path among many healthy
+ones still shows. `limited_by` is `worst_path` when that happens. The
+per-agent analysis (`/analysis/agents/:id`) follows the same rule over its
+per-probe scores. An offline agent scores 0. An agent that is online but has
+no results is `unknown`: it is shown as "—" and left out of the workspace
+score rather than counted as 0.
+
+The workspace score is the average of its scored agents. While any agent is
+poor, critical or offline it is held at 89 ("good"), so a large healthy fleet
+cannot read "excellent" with an agent down. Its `summary` names how many
+agents need attention and the worst one. The `health_score` alert rule
+compares against this number.
+
+The agent page's "Health score" tile shows the controller's score for that
+agent, so it matches the workspace health view. If the analysis cannot be
+loaded it falls back to the average success rate of the agent's targets.
+
+## Alerts on traceroute probes
+
+- `end_hop_loss`: a trace that never reaches the destination counts as 100%
+  loss, and the alert message says where it stopped. The alert cannot see
+  other probes, so a target that only ignores traceroute still triggers it;
+  alert on a ping probe for such targets.
+- `end_hop_latency`: skipped for a trace that did not arrive. There is no
+  latency to compare, and the padding's 0 ms is not treated as a reading.
+- `worst_hop_loss` and `worst_hop_combined`: only hops that answered count. A
+  router that never replies to traceroute is no longer a 100% worst hop.
+
+## Network map and route analysis
+
+A dead-end trace does not set the target's latency or loss on the map when
+ping or traffic tests cover the same pair, and hops that never answer are
+drawn as unknown, not critical. Route analysis records such a trace as 100%
+loss with no latency.
+
+## Tuning
+
+The constants at the top of `health_score.go`: weights, `weakestLinkHeadroom`,
+`totalLossPct`, `unconfirmedReachCap`, `fullConfidenceSamples`; and
+`agentWorstPathHeadroom` in `analysis_workspace.go`.
+
+## Not covered yet
+
+- Route stability counts any change of hop as a different route, so
+  per-packet load balancing reads as instability. Route-change alerts have
+  the same limit, and a trace that only sometimes arrives reads as a change.
+- Host load (CPU, memory) is scored on its own and does not lower an agent's
+  score while it has network results.
+- The agent page's A to F letter grade is only used in the fallback case.

@@ -23,7 +23,7 @@ func TestBuildHealthMeshPairwiseLinks(t *testing.T) {
 		"1:8.8.8.8":      {AvgLatency: 15, PacketLoss: 0, Count: 60, TargetAgent: 0}, // internet target — no link
 	}
 	mtr := map[string]mtrStats{
-		"2:203.0.113.9": {AvgLatency: 45, PacketLoss: 5, Jitter: 12, Count: 30, TargetAgent: 3},
+		"2:203.0.113.9": {AvgLatency: 45, PacketLoss: 5, Jitter: 12, Count: 30, Reached: 30, TargetAgent: 3},
 	}
 
 	mesh := buildHealthMesh(meshTestAgents(), ping, mtr, map[string]trafficStats{})
@@ -50,8 +50,8 @@ func TestBuildHealthMeshPairwiseLinks(t *testing.T) {
 // paths toward it.
 func TestBuildHealthMeshNodeRollup(t *testing.T) {
 	mtr := map[string]mtrStats{
-		"1:203.0.113.9": {AvgLatency: 40, PacketLoss: 4, Jitter: 10, Count: 30, TargetAgent: 3},
-		"2:203.0.113.9": {AvgLatency: 42, PacketLoss: 6, Jitter: 14, Count: 30, TargetAgent: 3},
+		"1:203.0.113.9": {AvgLatency: 40, PacketLoss: 4, Jitter: 10, Count: 30, Reached: 30, TargetAgent: 3},
+		"2:203.0.113.9": {AvgLatency: 42, PacketLoss: 6, Jitter: 14, Count: 30, Reached: 30, TargetAgent: 3},
 	}
 
 	mesh := buildHealthMesh(meshTestAgents(), map[string]pingStats{}, mtr, map[string]trafficStats{})
@@ -128,7 +128,7 @@ func TestBuildHealthMeshMtrPenaltyBounded(t *testing.T) {
 		"1:203.0.113.5": {AvgRTT: 5, PacketLoss: 0, Count: 50, TargetAgent: 2},
 	}
 	mtr := map[string]mtrStats{
-		"1:203.0.113.5": {AvgLatency: 200, PacketLoss: 50, Jitter: 200, Count: 100, TargetAgent: 2},
+		"1:203.0.113.5": {AvgLatency: 200, PacketLoss: 50, Jitter: 200, Count: 100, Reached: 100, TargetAgent: 2},
 	}
 
 	mesh := buildHealthMesh(meshTestAgents(), map[string]pingStats{}, mtr, traffic)
@@ -160,7 +160,7 @@ func TestBuildHealthMeshMtrPenaltyLowConfidence(t *testing.T) {
 		"1:203.0.113.5": {AvgRTT: 5, PacketLoss: 0, Count: 50, TargetAgent: 2},
 	}
 	mtr := map[string]mtrStats{
-		"1:203.0.113.5": {AvgLatency: 200, PacketLoss: 50, Jitter: 200, Count: 2, TargetAgent: 2},
+		"1:203.0.113.5": {AvgLatency: 200, PacketLoss: 50, Jitter: 200, Count: 2, Reached: 2, TargetAgent: 2},
 	}
 
 	mesh := buildHealthMesh(meshTestAgents(), map[string]pingStats{}, mtr, traffic)
@@ -182,7 +182,7 @@ func TestBuildHealthMeshPingFallback(t *testing.T) {
 		"1:203.0.113.5": {AvgLatency: 10, PacketLoss: 0, Count: 50, TargetAgent: 2},
 	}
 	mtr := map[string]mtrStats{
-		"1:203.0.113.5": {AvgLatency: 100, PacketLoss: 8, Jitter: 60, Count: 40, TargetAgent: 2},
+		"1:203.0.113.5": {AvgLatency: 100, PacketLoss: 8, Jitter: 60, Count: 40, Reached: 40, TargetAgent: 2},
 	}
 
 	mesh := buildHealthMesh(meshTestAgents(), ping, mtr, map[string]trafficStats{})
@@ -204,7 +204,7 @@ func TestBuildHealthMeshPingFallback(t *testing.T) {
 // carry no self-penalty.
 func TestBuildHealthMeshMtrSoleSignal(t *testing.T) {
 	mtr := map[string]mtrStats{
-		"1:203.0.113.9": {AvgLatency: 45, PacketLoss: 5, Jitter: 12, Count: 30, TargetAgent: 3},
+		"1:203.0.113.9": {AvgLatency: 45, PacketLoss: 5, Jitter: 12, Count: 30, Reached: 30, TargetAgent: 3},
 	}
 
 	mesh := buildHealthMesh(meshTestAgents(), map[string]pingStats{}, mtr, map[string]trafficStats{})

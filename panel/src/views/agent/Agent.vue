@@ -1,5 +1,6 @@
 <script lang="ts" setup>
-import {onMounted, reactive, computed, ref, watch} from "vue";
+import {onMounted, onUnmounted, reactive, computed, ref, watch} from "vue";
+import type { HealthVector } from "@/components/analysis/types";
 import type {
   Agent,
   CPUTimes,
@@ -270,9 +271,33 @@ function scoreToStatus(score: number): 'healthy' | 'degraded' | 'outage' | 'unkn
   return 'outage';
 }
 
+// The controller's score for this agent: the same number the workspace health
+// view and reports show. It weighs loss, latency, call quality and whether
+// traceroutes arrive, and is limited by the agent's worst path.
+const controllerHealth = ref<HealthVector | null>(null);
+let controllerHealthTimer: ReturnType<typeof setInterval> | null = null;
+async function loadControllerHealth(workspaceID: string, agentID: string) {
+  try {
+    const wa = await ProbeDataService.workspaceAnalysis(workspaceID, { lookback: 60 });
+    const mine = (wa?.agents ?? []).find((a: { agent_id: number }) => String(a.agent_id) === String(agentID));
+    controllerHealth.value = mine?.health ?? null;
+  } catch {
+    controllerHealth.value = null; // fall back to the success-rate average below
+  }
+}
+onUnmounted(() => { if (controllerHealthTimer) clearInterval(controllerHealthTimer); });
+
+const scoredByController = computed(() => {
+  const h = controllerHealth.value;
+  return !!h && !!h.grade && h.grade !== 'unknown';
+});
+
+const agentHealthSummary = computed(() => (scoredByController.value ? controllerHealth.value!.summary ?? '' : ''));
+
 const agentHealthScore = computed(() => {
   if (loadingState.agent) return null;
   if (!isOnline.value) return 0;
+  if (scoredByController.value) return Math.round(controllerHealth.value!.overall_health);
 
   const groupKeys = Object.keys(state.groupStats);
   const groupsWithData = groupKeys.filter(key => state.groupStats[key].hasData);
@@ -298,6 +323,7 @@ const agentHealthScore = computed(() => {
 const agentHealthGrade = computed(() => {
   const score = agentHealthScore.value;
   if (score === null) return '—';
+  if (scoredByController.value && isOnline.value) return controllerHealth.value!.grade;
   return scoreToGrade(score);
 });
 
@@ -306,6 +332,10 @@ const agentHealthStatus = computed((): 'healthy' | 'degraded' | 'outage' | 'unkn
   if (!isOnline.value) return 'outage';
   const score = agentHealthScore.value;
   if (score === null) return 'unknown';
+  if (scoredByController.value) {
+    // Controller grades: excellent/good are healthy, fair is degraded, poor/critical an outage.
+    return score >= 75 ? 'healthy' : score >= 55 ? 'degraded' : 'outage';
+  }
   return scoreToStatus(score);
 });
 
@@ -888,6 +918,10 @@ onMounted(async () => {
   let workspaceID = router.currentRoute.value.params["wID"] as string
   if (!agentID || !workspaceID) return
 
+  // Health score from the controller (non-blocking, refreshed each minute)
+  loadControllerHealth(workspaceID, agentID);
+  controllerHealthTimer = setInterval(() => loadControllerHealth(workspaceID, agentID), 60_000);
+
   // Load OUI vendor info for system MACs (non-blocking)
   if (state.systemInfo?.hostInfo?.mac) {
     state.systemInfo.hostInfo.mac.forEach(mac => getVendorFromMac(mac));
@@ -1102,6 +1136,7 @@ onMounted(async () => {
       :health-grade="agentHealthGrade"
       :health-status="agentHealthStatus"
       :health-trend="agentHealthTrend"
+      :health-summary="agentHealthSummary"
     />
 
 

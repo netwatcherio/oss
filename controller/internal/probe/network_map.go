@@ -663,8 +663,13 @@ func buildNetworkMap(agents []agentInfo, mtrData []mtrTrace, pingMetrics map[str
 	// Aggregate MTR final hop metrics targeting each agent
 	for _, trace := range mtrData {
 		if trace.TargetAgent > 0 && len(trace.Hops) > 0 {
-			// Use the last hop's metrics for the target agent
+			// Use the last hop's metrics for the target agent. A dead-end
+			// trace has none: its last entry is a hop nobody answered from,
+			// and ping or traffic tests already say whether the agent is up.
 			lastHop := trace.Hops[len(trace.Hops)-1]
+			if !hopAnswered(lastHop.IP) {
+				continue
+			}
 			nodeID := fmt.Sprintf("agent:%d", trace.TargetAgent)
 			if node, exists := nodeMap[nodeID]; exists {
 				if node.PathCount == 0 {
@@ -747,6 +752,13 @@ func buildNetworkMap(agents []agentInfo, mtrData []mtrTrace, pingMetrics map[str
 		if len(trace.Hops) > 0 {
 			lastHop = trace.Hops[len(trace.Hops)-1]
 		}
+		// A trace that never arrived measured nothing at the destination:
+		// it is a total loss with no latency, and it must not be averaged
+		// into what ping or traffic tests measured for the same pair.
+		traceReached := hopAnswered(lastHop.IP)
+		if !traceReached {
+			lastHop = mtrHop{PacketLoss: 100}
+		}
 
 		// Track source agent (who reported this trace). The runner's
 		// agent_id is the source for both forward and reverse MTR rows —
@@ -780,8 +792,10 @@ func buildNetworkMap(agents []agentInfo, mtrData []mtrTrace, pingMetrics map[str
 		// Merge with existing entry if present
 		if existing, ok := destEndpointDetails[destKey][sourceAgentID][targetAgentIDKey]; ok {
 			existing.HasMTR = true
-			existing.AvgLatency = (existing.AvgLatency + lastHop.AvgLatency) / 2
-			existing.PacketLoss = (existing.PacketLoss + lastHop.PacketLoss) / 2
+			if traceReached {
+				existing.AvgLatency = (existing.AvgLatency + lastHop.AvgLatency) / 2
+				existing.PacketLoss = (existing.PacketLoss + lastHop.PacketLoss) / 2
+			}
 			if len(trace.Hops) > existing.HopCount {
 				existing.HopCount = len(trace.Hops)
 			}
@@ -901,13 +915,15 @@ func buildNetworkMap(agents []agentInfo, mtrData []mtrTrace, pingMetrics map[str
 			}
 
 			// Determine status based on metrics
+			// A hop that never answers has no measurement: it is unknown,
+			// not critical, whatever loss the trace lists for it.
 			hopStatus := "healthy"
-			if hop.PacketLoss >= 50 {
+			if isUnknown {
+				hopStatus = "unknown"
+			} else if hop.PacketLoss >= 50 {
 				hopStatus = "critical"
 			} else if hop.PacketLoss >= 10 || hop.AvgLatency > 100 {
 				hopStatus = "degraded"
-			} else if isUnknown {
-				hopStatus = "unknown"
 			}
 
 			// Determine label and hostname for this hop

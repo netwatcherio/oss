@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
@@ -90,7 +89,7 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 				PacketLoss:  stats.PacketLoss,
 				SampleCount: stats.Count,
 			}
-			h := computeHealthVector(m, 100)
+			h := computeHealthVector(m, noRouteData)
 			probeEntries = append(probeEntries, ProbeHealthEntry{
 				Target:    stripPort(target),
 				ProbeType: "PING",
@@ -113,16 +112,30 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 				JitterAvg:   stats.Jitter,
 				SampleCount: stats.Count,
 			}
-			h := computeHealthVector(m, 100)
+			// A dead-end traceroute to a target that ping or simulated traffic
+			// can reach says nothing about the path: leave it out of the score.
+			if stats.Reached == 0 && otherTestsReach(key, pingMetrics, trafficMetrics) {
+				probeEntries = append(probeEntries, ProbeHealthEntry{
+					Target:    stripPort(target),
+					ProbeType: "MTR",
+					Health: HealthVector{Grade: "unknown", RouteStability: 100, MosScore: 1.0,
+						Summary: "Traceroute does not reach the target, but other tests do: it is only ignoring traceroute probes."},
+					Metrics: ProbeMetrics{SampleCount: stats.Count},
+				})
+				continue
+			}
+			h := scoreMtrRollup(m, stats)
 			probeEntries = append(probeEntries, ProbeHealthEntry{
 				Target:    stripPort(target),
 				ProbeType: "MTR",
 				Health:    h,
 				Metrics:   m,
 			})
-			agentLatencies = append(agentLatencies, stats.AvgLatency)
+			if stats.Reached > 0 {
+				agentLatencies = append(agentLatencies, stats.AvgLatency)
+				agentJitterAvg = append(agentJitterAvg, stats.Jitter)
+			}
 			agentLoss = append(agentLoss, stats.PacketLoss)
-			agentJitterAvg = append(agentJitterAvg, stats.Jitter)
 		}
 
 		// TrafficSim metrics
@@ -136,7 +149,7 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 				PacketLoss:  stats.PacketLoss,
 				SampleCount: stats.Count,
 			}
-			h := computeHealthVector(m, 100)
+			h := computeHealthVector(m, noRouteData)
 			probeEntries = append(probeEntries, ProbeHealthEntry{
 				Target:    stripPort(target),
 				ProbeType: "TRAFFICSIM",
@@ -176,7 +189,7 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 			probeEntries = append(probeEntries, ProbeHealthEntry{
 				Target:    "from " + inboundSrc(key),
 				ProbeType: "PING (inbound)",
-				Health:    computeHealthVector(m, 100),
+				Health:    computeHealthVector(m, noRouteData),
 				Metrics:   m,
 			})
 			agentLatencies = append(agentLatencies, stats.AvgLatency)
@@ -192,15 +205,20 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 				JitterAvg:   stats.Jitter,
 				SampleCount: stats.Count,
 			}
+			if stats.Reached == 0 && otherTestsReach(key, pingMetrics, trafficMetrics) {
+				continue // target only ignores traceroute probes
+			}
 			probeEntries = append(probeEntries, ProbeHealthEntry{
 				Target:    "from " + inboundSrc(key),
 				ProbeType: "MTR (inbound)",
-				Health:    computeHealthVector(m, 100),
+				Health:    scoreMtrRollup(m, stats),
 				Metrics:   m,
 			})
-			agentLatencies = append(agentLatencies, stats.AvgLatency)
+			if stats.Reached > 0 {
+				agentLatencies = append(agentLatencies, stats.AvgLatency)
+				agentJitterAvg = append(agentJitterAvg, stats.Jitter)
+			}
 			agentLoss = append(agentLoss, stats.PacketLoss)
-			agentJitterAvg = append(agentJitterAvg, stats.Jitter)
 		}
 		for key, stats := range trafficMetrics {
 			if strings.HasPrefix(key, prefix) || stats.TargetAgent != agent.ID {
@@ -214,7 +232,7 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 			probeEntries = append(probeEntries, ProbeHealthEntry{
 				Target:    "from " + inboundSrc(key),
 				ProbeType: "TRAFFICSIM (inbound)",
-				Health:    computeHealthVector(m, 100),
+				Health:    computeHealthVector(m, noRouteData),
 				Metrics:   m,
 			})
 			agentLatencies = append(agentLatencies, stats.AvgRTT)
@@ -248,11 +266,25 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 			avgJitterAvgVal := avg(agentJitterAvg)
 
 			agentMetrics := ProbeMetrics{
-				AvgLatency: avgLat,
-				PacketLoss: avgLossVal,
-				JitterAvg:  avgJitterAvgVal,
+				AvgLatency:  avgLat,
+				PacketLoss:  avgLossVal,
+				JitterAvg:   avgJitterAvgVal,
+				SampleCount: len(agentLoss),
 			}
-			agentHealth = computeHealthVector(agentMetrics, 100)
+			if len(agentLoss) > 0 {
+				agentHealth = computeHealthVector(agentMetrics, noRouteData)
+				// One path that gets nothing through must not vanish into the
+				// average of the healthy ones: the worst path limits the agent.
+				if worst := worstScoredEntry(probeEntries); worst != nil && agentHealth.OverallHealth > worst.Health.OverallHealth+agentWorstPathHeadroom {
+					agentHealth.OverallHealth = clampScore(worst.Health.OverallHealth + agentWorstPathHeadroom)
+					agentHealth.Grade = gradeFromScore(agentHealth.OverallHealth)
+					agentHealth.LimitedBy = "worst_path"
+					agentHealth.Summary = fmt.Sprintf("Held down by its worst path, %s (%s): %s", worst.Target, worst.ProbeType, worst.Health.Summary)
+				}
+			} else {
+				// Only host metrics so far: grade the host, not a path nobody measured.
+				agentHealth = probeEntries[0].Health
+			}
 		} else {
 			dataGap = true
 			agentHealth = HealthVector{
@@ -262,15 +294,21 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 			}
 		}
 
-		if !isOnline {
+		switch {
+		case !isOnline:
 			agentHealth.OverallHealth = 0
 			agentHealth.Grade = gradeFromScore(0)
-		} else if isOnline && dataGap {
-			agentHealth.OverallHealth = math.Max(0, agentHealth.OverallHealth-10)
-			agentHealth.Grade = gradeFromScore(agentHealth.OverallHealth)
+			agentHealth.LimitedBy = "offline"
+			agentHealth.Summary = "The agent is offline, so nothing is being measured from it."
+		case dataGap:
+			// Online with nothing measured yet is unknown, not critical: it
+			// stays out of the workspace score instead of counting as 0.
+			agentHealth.Summary = "Online, but no results in this period."
 		}
 
-		allHealthScores = append(allHealthScores, agentHealth.OverallHealth)
+		if agentHealth.Grade != "unknown" {
+			allHealthScores = append(allHealthScores, agentHealth.OverallHealth)
+		}
 
 		// Sort worst probes (by lowest overall health)
 		sortProbesByHealth(probeEntries)
@@ -292,10 +330,13 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 	// Compute overall workspace health
 	var overallHealth HealthVector
 	if len(allHealthScores) > 0 {
-		overall := avg(allHealthScores)
+		overallHealth = scoreWorkspace(agentSummaries)
 		overallHealth = HealthVector{
-			OverallHealth: clampScore(overall),
-			Grade:         gradeFromScore(overall),
+			OverallHealth: overallHealth.OverallHealth,
+			Grade:         overallHealth.Grade,
+			LimitedBy:     overallHealth.LimitedBy,
+			Summary:       overallHealth.Summary,
+			Confidence:    overallHealth.Confidence,
 			MosScore:      computeMos(avg(extractField(agentSummaries, "latency")), avg(extractField(agentSummaries, "loss")), avg(extractField(agentSummaries, "jitter"))),
 		}
 		// Compute sub-scores from agent averages
@@ -416,6 +457,35 @@ func buildFindings(health HealthVector, metrics ProbeMetrics, path *MtrPathAnaly
 				},
 			})
 		}
+		if path.DeadEndTraces > 0 {
+			for _, sig := range signals {
+				if sig.Type != "trace_dead_end" {
+					continue
+				}
+				f := AnalysisFinding{
+					ID:       "trace_dead_end",
+					Title:    sig.Title,
+					Severity: sig.Severity,
+					Category: "routing",
+					Summary:  sig.Evidence,
+				}
+				switch path.Reachable {
+				case "ignores_traceroute":
+					f.Category = "measurement_artifact"
+				case "no":
+					f.Steps = []string{
+						fmt.Sprintf("Check the device at or just after hop %d: it is the last one that answers", path.LastReplyHop),
+						"Check whether the target itself is up, and whether a firewall in front of it changed",
+					}
+				case "unconfirmed":
+					f.Steps = []string{
+						"Add a ping probe to this target: if ping gets through, the target is only ignoring traceroute probes",
+					}
+				}
+				findings = append(findings, f)
+				break
+			}
+		}
 		if path.UniqueRoutes > 2 {
 			findings = append(findings, AnalysisFinding{
 				ID:       "route_instability",
@@ -522,4 +592,102 @@ func extractHealthField(summaries []AgentHealthSummary, field string) []float64 
 		}
 	}
 	return out
+}
+
+// workspaceTroubledCap is the best a workspace can score while any agent is
+// poor, critical or offline: "good", never "excellent".
+const workspaceTroubledCap = 89.0
+
+// scoreWorkspace rolls agent scores up into one. It is their average, except
+// that agents with nothing measured are left out and a workspace with an
+// agent in trouble cannot read as excellent, however many healthy agents
+// outnumber it.
+func scoreWorkspace(agents []AgentHealthSummary) HealthVector {
+	var scores []float64
+	var troubled, offline, unknown int
+	var worst *AgentHealthSummary
+	for i := range agents {
+		a := &agents[i]
+		if a.Health.Grade == "unknown" || a.Health.Grade == "" {
+			unknown++
+			continue
+		}
+		scores = append(scores, a.Health.OverallHealth)
+		if !a.IsOnline {
+			offline++
+		}
+		if a.Health.OverallHealth < 55 {
+			troubled++
+		}
+		if worst == nil || a.Health.OverallHealth < worst.Health.OverallHealth {
+			worst = a
+		}
+	}
+	if len(scores) == 0 {
+		return HealthVector{Grade: "unknown", RouteStability: 100, MosScore: 1.0, Summary: "No agent has results in this period."}
+	}
+	h := HealthVector{OverallHealth: clampScore(avg(scores)), Confidence: 1}
+	if troubled > 0 && h.OverallHealth > workspaceTroubledCap {
+		h.OverallHealth = workspaceTroubledCap
+		h.LimitedBy = "worst_agent"
+	}
+	h.Grade = gradeFromScore(h.OverallHealth)
+
+	switch {
+	case troubled == 0:
+		h.Summary = fmt.Sprintf("All %d scored agents are fair or better.", len(scores))
+	case troubled == 1:
+		h.Summary = fmt.Sprintf("1 of %d agents needs attention: %s (%.0f, %s).", len(scores), worst.AgentName, worst.Health.OverallHealth, worst.Health.Grade)
+	default:
+		h.Summary = fmt.Sprintf("%d of %d agents need attention; the worst is %s (%.0f, %s).", troubled, len(scores), worst.AgentName, worst.Health.OverallHealth, worst.Health.Grade)
+	}
+	if offline > 0 {
+		h.Summary += fmt.Sprintf(" %d offline.", offline)
+	}
+	if unknown > 0 {
+		h.Summary += fmt.Sprintf(" %d with no results yet are not counted.", unknown)
+	}
+	return h
+}
+
+// agentWorstPathHeadroom is how far an agent's score may sit above its worst
+// path. Averages alone hide a single dead path among many healthy ones.
+const agentWorstPathHeadroom = 40.0
+
+// worstScoredEntry returns the lowest-scoring network path, ignoring host
+// metrics and entries that were not scored.
+func worstScoredEntry(entries []ProbeHealthEntry) *ProbeHealthEntry {
+	var worst *ProbeHealthEntry
+	for i := range entries {
+		e := &entries[i]
+		if e.ProbeType == "SYSINFO" || e.Health.Grade == "unknown" || e.Health.Grade == "" {
+			continue
+		}
+		if worst == nil || e.Health.OverallHealth < worst.Health.OverallHealth {
+			worst = e
+		}
+	}
+	return worst
+}
+
+// otherTestsReach reports whether ping or simulated traffic get through to
+// the same agent:target pair a traceroute was run against.
+func otherTestsReach(key string, ping map[string]pingStats, traffic map[string]trafficStats) bool {
+	if s, ok := ping[key]; ok && s.Count > 0 && s.PacketLoss < 50 {
+		return true
+	}
+	if s, ok := traffic[key]; ok && s.Count > 0 && s.PacketLoss < 50 {
+		return true
+	}
+	return false
+}
+
+// scoreMtrRollup scores a traceroute-only rollup, taking into account
+// whether the traces arrived at all.
+func scoreMtrRollup(m ProbeMetrics, stats mtrStats) HealthVector {
+	in := healthInput{Metrics: m, RouteStability: noRouteData, Trace: &traceReach{Traces: stats.Count, Reached: stats.Reached}}
+	if stats.Reached == 0 {
+		in.Metrics = ProbeMetrics{}
+	}
+	return scoreHealth(in)
 }

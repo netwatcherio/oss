@@ -52,14 +52,27 @@ func ComputePerAgentAnalysis(ctx context.Context, db *gorm.DB, ch *sql.DB, agent
 	ownedTargets := make(map[uint]bool)
 	var probeAnalyses []ProbeAnalysis
 	var healthScores []float64
+	var worstProbe *ProbeAnalysis
+	var worstHealth HealthVector
+	minConfidence := 1.0
 
 	collectHealth := func(pa *ProbeAnalysis) {
 		h := pa.Health
 		if pa.CombinedHealth != nil {
 			h = *pa.CombinedHealth
 		}
-		if pa.Metrics.SampleCount > 0 || pa.CombinedHealth != nil {
+		// A probe with nothing measured is unknown, not a 0 to average in.
+		if h.Grade == "unknown" || h.Grade == "" {
+			return
+		}
+		if pa.Metrics.SampleCount > 0 || pa.CombinedHealth != nil || pa.PathAnalysis != nil {
 			healthScores = append(healthScores, h.OverallHealth)
+			if h.Confidence > 0 && h.Confidence < minConfidence {
+				minConfidence = h.Confidence
+			}
+			if worstProbe == nil || h.OverallHealth < worstHealth.OverallHealth {
+				worstProbe, worstHealth = pa, h
+			}
 		}
 	}
 
@@ -116,10 +129,19 @@ func ComputePerAgentAnalysis(ctx context.Context, db *gorm.DB, ch *sql.DB, agent
 		overall := clampScore(avg(healthScores))
 		health = HealthVector{
 			OverallHealth:  overall,
-			Grade:          gradeFromScore(overall),
 			RouteStability: 100,
 			MosScore:       1.0,
+			Confidence:     minConfidence,
+			Summary:        fmt.Sprintf("Average of %d probes, both directions where measured.", len(healthScores)),
 		}
+		// Same rule as the workspace view: the worst path limits the agent,
+		// so one dead path does not vanish among the healthy ones.
+		if worstProbe != nil && overall > worstHealth.OverallHealth+agentWorstPathHeadroom {
+			health.OverallHealth = clampScore(worstHealth.OverallHealth + agentWorstPathHeadroom)
+			health.LimitedBy = "worst_path"
+			health.Summary = fmt.Sprintf("Held down by its worst path, %s (%s, %.0f/100). %s", worstProbe.Target, worstProbe.ProbeType, worstHealth.OverallHealth, worstHealth.Summary)
+		}
+		health.Grade = gradeFromScore(health.OverallHealth)
 		if vq != nil {
 			health.LatencyScore = vq.LatencyScore
 			health.PacketLossScore = vq.PacketLossScore

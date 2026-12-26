@@ -291,7 +291,7 @@ func evaluateMtrRule(ctx context.Context, db *gorm.DB, rule *AlertRule, pctx Pro
 			Triggered: true,
 			Value:     *value,
 			Metric:    string(rule.Metric),
-			Message:   fmt.Sprintf("MTR %s exceeded threshold: %.2f (threshold: %.2f)", rule.Metric, *value, rule.Threshold),
+			Message:   MtrAlertMessage(metrics, rule.Metric, *value, rule.Threshold),
 		}
 	}
 

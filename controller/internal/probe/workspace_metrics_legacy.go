@@ -264,6 +264,7 @@ LIMIT 500
 		totalLoss    float64
 		totalJitter  float64
 		count        int
+		reached      int
 		targetAgent  uint
 		lastUpdated  time.Time
 	}
@@ -305,10 +306,9 @@ LIMIT 500
 		if len(payload.Report.Hops) == 0 {
 			continue
 		}
-		lastHop := payload.Report.Hops[len(payload.Report.Hops)-1]
-		latency := parseFloat(lastHop.Avg)
-		loss := parseFloat(lastHop.LossPct)
-		jitter := parseFloat(lastHop.StdDev) // Use StdDev as jitter approximation
+		// Destination stats only count when the trace arrived (see traceEndOf).
+		end := traceEndOf(&payload)
+		latency, loss, jitter := end.Latency, end.Loss, end.Jitter // StdDev as jitter approximation
 
 		key := fmt.Sprintf("%d:%s", agentID, target)
 		if accum[key] == nil {
@@ -318,6 +318,9 @@ LIMIT 500
 		accum[key].totalLoss += loss
 		accum[key].totalJitter += jitter
 		accum[key].count++
+		if end.Reached {
+			accum[key].reached++
+		}
 		if createdAt.After(accum[key].lastUpdated) {
 			accum[key].lastUpdated = createdAt
 		}
@@ -327,10 +330,11 @@ LIMIT 500
 	for key, a := range accum {
 		if a.count > 0 {
 			results[key] = mtrStats{
-				AvgLatency:  sanitizeFloat(a.totalLatency / float64(a.count)),
-				PacketLoss:  sanitizeFloat(a.totalLoss / float64(a.count)),
-				Jitter:      sanitizeFloat(a.totalJitter / float64(a.count)),
+				AvgLatency:  sanitizeFloat(a.totalLatency / float64(a.reached)),
+				PacketLoss:  effectiveTraceLoss(sanitizeFloat(a.totalLoss/float64(a.reached)), a.reached, a.count),
+				Jitter:      sanitizeFloat(a.totalJitter / float64(a.reached)),
 				Count:       a.count,
+				Reached:     a.reached,
 				TargetAgent: a.targetAgent,
 				LastUpdated: a.lastUpdated,
 			}
