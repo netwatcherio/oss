@@ -8,7 +8,7 @@ test.describe('agent page', () => {
     await page.goto(agentPath(env.onlineAgentId));
     const verdict = page.getByTestId('verdict-banner');
     await expect(verdict).toContainText(/targets? (is|are) healthy|needs? attention|Waiting for the first results/, { timeout: 30_000 });
-    const chip = verdict.getByRole('link', { name: new RegExp(env.pingProbeTarget.replace(/\./g, '\\.')) });
+    const chip = verdict.getByRole('link', { name: env.pingProbeTarget });
     await expect(chip).toBeVisible();
     await chip.click();
     await expect(page).toHaveURL(/\/probes\/\d+/);
