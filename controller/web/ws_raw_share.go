@@ -10,6 +10,7 @@ import (
 	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 
+	"netwatcher-controller/internal/probe"
 	"netwatcher-controller/internal/share"
 )
 
@@ -138,16 +139,12 @@ func (h *RawShareHub) Subscribe(connID string, agentID, probeID uint) {
 
 // BroadcastToShare sends probe data to share-link clients subscribed to this agent
 func (h *RawShareHub) BroadcastToShare(agentID uint, data ProbeDataBroadcast) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	payload, err := json.Marshal(map[string]interface{}{
-		"event": "probe_data",
-		"data":  data,
-	})
-	if err != nil {
+	if !isPublicResultType(probe.Type(data.Type)) {
 		return
 	}
+
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 
 	recipients := make(map[string]struct{})
 
@@ -162,6 +159,21 @@ func (h *RawShareHub) BroadcastToShare(agentID uint, data ProbeDataBroadcast) {
 				recipients[connID] = struct{}{}
 			}
 		}
+	}
+
+	if len(recipients) == 0 {
+		return
+	}
+
+	// data is a copy; the signed-in panels still get the full row.
+	data.Payload = publicPayload(probe.Type(data.Type), data.Target, data.Payload)
+	data.Target = publicURL(data.Target)
+	payload, err := json.Marshal(map[string]interface{}{
+		"event": "probe_data",
+		"data":  data,
+	})
+	if err != nil {
+		return
 	}
 
 	for connID := range recipients {

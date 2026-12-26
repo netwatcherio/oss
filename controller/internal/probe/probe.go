@@ -584,6 +584,9 @@ func ListForAgent(ctx context.Context, db *gorm.DB, ch *sql.DB, agentID uint) ([
 					t.Target = ip
 				}
 			}
+			if p.Type == TypeSNMP {
+				p.Metadata = snmpAgentMetadata(p.Metadata)
+			}
 
 			out = append(out, *p)
 		}

@@ -15,7 +15,7 @@ interface Entry {
 }
 
 /**
- * DNS, HTTP and TLS results for a probe page. There is no server-side
+ * DNS, HTTP, TLS and SNMP results for a probe page. There is no server-side
  * averaging for these, so each range change loads the newest rows afresh.
  * `fetchRows` hides whether the page is signed in or a public share link.
  */
