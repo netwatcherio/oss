@@ -27,16 +27,17 @@ import {STATUS_ICON} from "@/utils/status";
 const WORKSPACE_VIEWS = ['grid', 'network', 'globe', 'matrix', 'status', 'routes', 'mesh'] as const;
 type WorkspaceView = typeof WORKSPACE_VIEWS[number];
 
-// One line per view saying what it shows and what to use it for, so the
-// seven views read as answers to different questions rather than a row of jargon.
-const VIEW_INFO: { id: WorkspaceView; label: string; icon: string; what: string }[] = [
-  { id: 'grid', label: 'Agents Grid', icon: 'bi-grid-3x3-gap', what: 'Every agent in this workspace and whether it is reporting. Open one to see what it monitors.' },
-  { id: 'network', label: 'Network Map', icon: 'bi-diagram-3', what: 'The route from each agent to its targets, hop by hop, built from traceroutes. Use it to find where a path slows down or drops packets.' },
-  { id: 'globe', label: 'Globe', icon: 'bi-globe2', what: 'Agents and targets placed by location, with the links between them coloured by health.' },
-  { id: 'matrix', label: 'Connectivity Matrix', icon: 'bi-grid', what: 'Rows are agents, columns are targets. Each cell shows the latest latency and packet loss on that path, so one bad row or column stands out.' },
-  { id: 'status', label: 'Health Summary', icon: 'bi-cpu', what: 'Problems detected across the workspace, most serious first, each with its likely cause.' },
-  { id: 'mesh', label: 'Health Mesh', icon: 'bi-bezier2', what: 'The health of every link between agents at a glance. Use it to tell one bad site from a wider problem.' },
-  { id: 'routes', label: 'Route Analysis', icon: 'bi-diagram-2', what: 'Compare the routes agents take to a target and see where they differ or degrade.' },
+// One line per view saying what it shows and what to use it for. The views
+// are ordered by the question they answer: who is here and how are they
+// doing, then which paths are unhealthy and why, then where everything is.
+const VIEW_INFO: { id: WorkspaceView; label: string; icon: string; group: number; what: string }[] = [
+  { id: 'grid', label: 'Agents', icon: 'bi-grid-3x3-gap', group: 1, what: 'Every agent in this workspace and whether it is reporting. Open one to see what it monitors.' },
+  { id: 'status', label: 'Health summary', icon: 'bi-heart-pulse', group: 1, what: 'One score for the workspace and the reason for it, then what needs attention and how each agent is doing.' },
+  { id: 'matrix', label: 'Connectivity matrix', icon: 'bi-grid', group: 2, what: 'Rows are agents, columns are targets. Each cell shows the latest latency and packet loss on that path, so one bad row or column stands out.' },
+  { id: 'routes', label: 'Route analysis', icon: 'bi-diagram-2', group: 2, what: 'The path each agent takes to each destination, hop by hop: where delay or loss comes in, what changed, and which networks the agents share.' },
+  { id: 'mesh', label: 'Health mesh', icon: 'bi-bezier2', group: 2, what: 'The health of every link between agents at a glance. Use it to tell one bad site from a wider problem.' },
+  { id: 'network', label: 'Network map', icon: 'bi-diagram-3', group: 3, what: 'Every traced route drawn as one graph, so shared routers and the hops where paths slow down or drop packets stand out.' },
+  { id: 'globe', label: 'Globe', icon: 'bi-globe2', group: 3, what: 'Agents and targets placed by location, with the links between them coloured by health.' },
 ];
 const SORT_OPTIONS = ['status', 'name', 'location', 'updated'] as const;
 type SortOption = typeof SORT_OPTIONS[number];
@@ -318,15 +319,15 @@ onUnmounted(() => {
     <!-- View Toggle -->
     <div class="view-toggle mb-2" role="group" aria-label="Workspace view" v-if="!state.loading && !state.loadError && state.agents.length > 0">
       <button
-        v-for="v in VIEW_INFO"
+        v-for="(v, i) in VIEW_INFO"
         :key="v.id"
         @click="state.currentView = v.id"
         class="btn"
         type="button"
         :aria-pressed="state.currentView === v.id"
-        :class="state.currentView === v.id ? 'btn-primary' : 'btn-outline-secondary'"
+        :class="[state.currentView === v.id ? 'btn-primary' : 'btn-outline-secondary', { 'view-group-start': i > 0 && VIEW_INFO[i - 1]!.group !== v.group }]"
       >
-        <i class="bi" :class="v.icon"></i> {{ v.label }}
+        <i class="bi" :class="v.icon" aria-hidden="true"></i> {{ v.label }}
       </button>
     </div>
     <p class="view-what mb-3" v-if="!state.loading && !state.loadError && state.agents.length > 0" data-testid="view-description">
@@ -509,6 +510,21 @@ onUnmounted(() => {
   display: flex;
   gap: 0.5rem;
   flex-wrap: wrap;
+}
+
+/* A wider gap and a rule separate the three groups of views. */
+.view-toggle .view-group-start {
+  margin-left: 1rem;
+  position: relative;
+}
+.view-toggle .view-group-start::before {
+  content: "";
+  position: absolute;
+  left: calc(-0.75rem - 1px);
+  top: 20%;
+  bottom: 20%;
+  width: 1px;
+  background: var(--nw-border-strong);
 }
 
 .view-what {
@@ -801,6 +817,14 @@ onUnmounted(() => {
   .view-toggle .btn {
     padding: 0.5rem;
     font-size: 0.875rem;
+  }
+
+  .view-toggle .view-group-start {
+    margin-left: 0;
+  }
+
+  .view-toggle .view-group-start::before {
+    display: none;
   }
   
   .filter-bar {

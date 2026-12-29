@@ -304,6 +304,19 @@ Matrix, AI Status, Health Mesh, Route Analysis. Problems:
 - Consider whether Health Mesh and the chord diagram earn their place once the matrix has
   filters; fewer, better views are easier to learn and maintain.
 
+**Done so far:**
+
+- ✅ **Views ordered by the question they answer:** Agents and Health summary, then Connectivity
+  matrix, Route analysis and Health mesh, then Network map and Globe, with a rule between the
+  three groups. View ids and URLs are unchanged.
+- ✅ **Route analysis redrawn as path lanes:** one sentence saying what was found, then every
+  route as a row of hops grouped by destination or by agent, worst first. Hops are coloured by
+  the delay or loss they add, silent routers leave a gap, networks are labelled along the path,
+  and pointing at a hop highlights it on every path that uses it. Route changes and shared
+  networks are short lists below, shown only when there is something in them.
+- ✅ **Health summary rebuilt around one score:** the score and its reason, the agents spread
+  across the grades, issues folded so one fault is one row, and agents ranked worst first.
+
 ---
 
 ## 5. Standard page states

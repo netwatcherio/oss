@@ -28,6 +28,7 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 			WorkspaceID:   workspaceID,
 			OverallHealth: HealthVector{Grade: "unknown", RouteStability: 100, MosScore: 1.0},
 			Agents:        []AgentHealthSummary{},
+			SharedFaults:  []SharedFault{},
 			GeneratedAt:   time.Now().UTC(),
 		}, nil
 	}
@@ -65,6 +66,7 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 	// Build per-agent summaries
 	var agentSummaries []AgentHealthSummary
 	var allHealthScores []float64
+	var drafts []agentDraft
 	totalProbes := 0
 
 	for _, agent := range agents {
@@ -257,30 +259,30 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 
 		totalProbes += len(probeEntries)
 
-		// Compute agent-level health
+		drafts = append(drafts, agentDraft{
+			agent: agent, online: isOnline, entries: probeEntries,
+			lat: agentLatencies, loss: agentLoss, jitter: agentJitterAvg,
+		})
+	}
+
+	// A far end that fails for most of the agents testing it is one fault,
+	// not one per agent. Flag those paths before any agent is scored.
+	sharedFaults := markSharedFaults(drafts)
+
+	for _, d := range drafts {
+		probeEntries := d.entries
+
 		var agentHealth HealthVector
 		var dataGap bool
 		if len(probeEntries) > 0 {
-			avgLat := avg(agentLatencies)
-			avgLossVal := avg(agentLoss)
-			avgJitterAvgVal := avg(agentJitterAvg)
-
-			agentMetrics := ProbeMetrics{
-				AvgLatency:  avgLat,
-				PacketLoss:  avgLossVal,
-				JitterAvg:   avgJitterAvgVal,
-				SampleCount: len(agentLoss),
-			}
-			if len(agentLoss) > 0 {
-				agentHealth = computeHealthVector(agentMetrics, noRouteData)
-				// One path that gets nothing through must not vanish into the
-				// average of the healthy ones: the worst path limits the agent.
-				if worst := worstScoredEntry(probeEntries); worst != nil && agentHealth.OverallHealth > worst.Health.OverallHealth+agentWorstPathHeadroom {
-					agentHealth.OverallHealth = clampScore(worst.Health.OverallHealth + agentWorstPathHeadroom)
-					agentHealth.Grade = gradeFromScore(agentHealth.OverallHealth)
-					agentHealth.LimitedBy = "worst_path"
-					agentHealth.Summary = fmt.Sprintf("Held down by its worst path, %s (%s): %s", worst.Target, worst.ProbeType, worst.Health.Summary)
-				}
+			if len(d.loss) > 0 {
+				components := computeHealthVector(ProbeMetrics{
+					AvgLatency:  avg(d.lat),
+					PacketLoss:  avg(d.loss),
+					JitterAvg:   avg(d.jitter),
+					SampleCount: len(d.loss),
+				}, noRouteData)
+				agentHealth = scoreAgentPaths(probeEntries, components)
 			} else {
 				// Only host metrics so far: grade the host, not a path nobody measured.
 				agentHealth = probeEntries[0].Health
@@ -295,7 +297,7 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 		}
 
 		switch {
-		case !isOnline:
+		case !d.online:
 			agentHealth.OverallHealth = 0
 			agentHealth.Grade = gradeFromScore(0)
 			agentHealth.LimitedBy = "offline"
@@ -318,9 +320,9 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 		}
 
 		agentSummaries = append(agentSummaries, AgentHealthSummary{
-			AgentID:     agent.ID,
-			AgentName:   agent.Name,
-			IsOnline:    isOnline,
+			AgentID:     d.agent.ID,
+			AgentName:   d.agent.Name,
+			IsOnline:    d.online,
 			Health:      agentHealth,
 			ProbeCount:  len(probeEntries),
 			WorstProbes: probeEntries[:worstCount],
@@ -330,7 +332,7 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 	// Compute overall workspace health
 	var overallHealth HealthVector
 	if len(allHealthScores) > 0 {
-		overallHealth = scoreWorkspace(agentSummaries)
+		overallHealth = scoreWorkspace(agentSummaries, sharedFaults)
 		overallHealth = HealthVector{
 			OverallHealth: overallHealth.OverallHealth,
 			Grade:         overallHealth.Grade,
@@ -385,6 +387,7 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 		Status:        status,
 		Incidents:     incidents,
 		Agents:        agentSummaries,
+		SharedFaults:  sharedFaults,
 		TotalProbes:   totalProbes,
 		TotalAgents:   len(agents),
 		GeneratedAt:   time.Now().UTC(),
@@ -602,20 +605,23 @@ const workspaceTroubledCap = 89.0
 // that agents with nothing measured are left out and a workspace with an
 // agent in trouble cannot read as excellent, however many healthy agents
 // outnumber it.
-func scoreWorkspace(agents []AgentHealthSummary) HealthVector {
+func scoreWorkspace(agents []AgentHealthSummary, faults []SharedFault) HealthVector {
 	var scores []float64
 	var troubled, offline, unknown int
 	var worst *AgentHealthSummary
 	for i := range agents {
 		a := &agents[i]
+		// An agent that is not reporting says nothing about the network it
+		// sits on. It is counted beside the score, not averaged into it.
+		if !a.IsOnline {
+			offline++
+			continue
+		}
 		if a.Health.Grade == "unknown" || a.Health.Grade == "" {
 			unknown++
 			continue
 		}
 		scores = append(scores, a.Health.OverallHealth)
-		if !a.IsOnline {
-			offline++
-		}
 		if a.Health.OverallHealth < 55 {
 			troubled++
 		}
@@ -624,31 +630,61 @@ func scoreWorkspace(agents []AgentHealthSummary) HealthVector {
 		}
 	}
 	if len(scores) == 0 {
-		return HealthVector{Grade: "unknown", RouteStability: 100, MosScore: 1.0, Summary: "No agent has results in this period."}
+		h := HealthVector{Grade: "unknown", RouteStability: 100, MosScore: 1.0, Summary: "No agent has results in this period."}
+		if offline > 0 && offline == len(agents) {
+			h.Summary = "No agent is reporting."
+		}
+		return h
 	}
-	h := HealthVector{OverallHealth: clampScore(avg(scores)), Confidence: 1}
-	if troubled > 0 && h.OverallHealth > workspaceTroubledCap {
+	h := HealthVector{OverallHealth: clampScore(avg(scores)), Confidence: float64(len(scores)) / float64(len(agents))}
+	if (troubled > 0 || offline > 0) && h.OverallHealth > workspaceTroubledCap {
 		h.OverallHealth = workspaceTroubledCap
 		h.LimitedBy = "worst_agent"
+		if troubled == 0 {
+			h.LimitedBy = "offline"
+		}
+	}
+	var destinations []SharedFault
+	for _, f := range faults {
+		if f.Role == "destination" {
+			destinations = append(destinations, f)
+		}
+	}
+	if len(destinations) > 0 && h.OverallHealth > workspaceSharedFaultCap {
+		h.OverallHealth = workspaceSharedFaultCap
+		h.LimitedBy = "shared_destination"
 	}
 	h.Grade = gradeFromScore(h.OverallHealth)
 
 	switch {
 	case troubled == 0:
-		h.Summary = fmt.Sprintf("All %d scored agents are fair or better.", len(scores))
+		h.Summary = fmt.Sprintf("All %d reporting agents are fair or better.", len(scores))
 	case troubled == 1:
-		h.Summary = fmt.Sprintf("1 of %d agents needs attention: %s (%.0f, %s).", len(scores), worst.AgentName, worst.Health.OverallHealth, worst.Health.Grade)
+		h.Summary = fmt.Sprintf("1 of %d reporting agents needs attention: %s (%.0f, %s).", len(scores), worst.AgentName, worst.Health.OverallHealth, worst.Health.Grade)
 	default:
-		h.Summary = fmt.Sprintf("%d of %d agents need attention; the worst is %s (%.0f, %s).", troubled, len(scores), worst.AgentName, worst.Health.OverallHealth, worst.Health.Grade)
+		h.Summary = fmt.Sprintf("%d of %d reporting agents need attention; the worst is %s (%.0f, %s).", troubled, len(scores), worst.AgentName, worst.Health.OverallHealth, worst.Health.Grade)
+	}
+	if len(destinations) > 0 {
+		f := destinations[0]
+		h.Summary += fmt.Sprintf(" %s is failing for %d of the %d agents that test it.", f.Target, f.Failing, f.Total)
+		if n := len(destinations) - 1; n == 1 {
+			h.Summary += " So is 1 other destination."
+		} else if n > 1 {
+			h.Summary += fmt.Sprintf(" So are %d other destinations.", n)
+		}
 	}
 	if offline > 0 {
-		h.Summary += fmt.Sprintf(" %d offline.", offline)
+		h.Summary += fmt.Sprintf(" %d of %d agents are not reporting and are not scored.", offline, len(agents))
 	}
 	if unknown > 0 {
 		h.Summary += fmt.Sprintf(" %d with no results yet are not counted.", unknown)
 	}
 	return h
 }
+
+// workspaceSharedFaultCap is the most a workspace can score while a
+// destination is failing for most of the agents that test it.
+const workspaceSharedFaultCap = 54.0
 
 // agentWorstPathHeadroom is how far an agent's score may sit above its worst
 // path. Averages alone hide a single dead path among many healthy ones.

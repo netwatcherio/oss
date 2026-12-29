@@ -40,6 +40,39 @@ type HopDetail struct {
 	Latency       float64 `json:"latency,omitempty"`
 	Loss          float64 `json:"loss,omitempty"`
 	IsRateLimited bool    `json:"is_rate_limited,omitempty"`
+	// Hop is the position in the trace, counted from 1, so the gaps left by
+	// routers that did not answer stay visible. 0 when unknown.
+	Hop int `json:"hop,omitempty"`
+	// ASN and ASNOrg name the network the hop belongs to, when a GeoIP
+	// database with ASN data is loaded.
+	ASN    uint   `json:"asn,omitempty"`
+	ASNOrg string `json:"asn_org,omitempty"`
+}
+
+// annotateRouteHops fills in each answered hop's position, its latency and
+// loss in the latest trace, and its network. details must come from
+// buildHopDetails on the same hops, which skips routers that did not answer.
+func annotateRouteHops(details []HopDetail, hops []MtrHop, geo GeoIPResolver) {
+	lookup := geo != nil && geo.HasASN()
+	d := 0
+	for i, hop := range hops {
+		if len(hop.Hosts) == 0 || hop.Hosts[0].IP == "" || hop.Hosts[0].IP == "*" {
+			continue
+		}
+		if d >= len(details) {
+			return
+		}
+		hd := &details[d]
+		d++
+		hd.Hop = i + 1
+		hd.Latency = sanitizeFloat(parseLatency(hop.Avg))
+		hd.Loss = sanitizeFloat(parseLossPct(hop.LossPct))
+		if lookup {
+			if asn, org, ok := geo.LookupASN(hd.IP); ok && asn != 0 {
+				hd.ASN, hd.ASNOrg = asn, org
+			}
+		}
+	}
 }
 
 // hopAgg holds aggregated metrics for a single hop index across traces
@@ -140,6 +173,11 @@ type ProbeRouteInfo struct {
 	AvgEndHopLatency    float64     `json:"avg_end_hop_latency,omitempty"`
 	AvgEndHopLoss       float64     `json:"avg_end_hop_loss,omitempty"`
 	IntermediateHops    []HopMetric `json:"intermediate_hops,omitempty"` // Hop metrics excluding the final hop
+	// HopCount is the length of the latest trace including routers that did
+	// not answer. Reached says whether its last hop answered; a trace that
+	// did not reach runs to the hop limit and ends in silence.
+	HopCount int  `json:"hop_count,omitempty"`
+	Reached  bool `json:"reached"`
 }
 
 // HopMetric holds metrics for a single intermediate hop (not the final destination)
@@ -494,6 +532,7 @@ func ComputeWorkspaceRouteAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB,
 		SeenProbeIDs:       seenProbeIDs,
 		IncidentProbeIDs:   incidentProbeIDs,
 		LoadBaselineForDir: loadBaselineForDirection,
+		Geo:                geoStore,
 	})
 
 	for pathKey, rows := range mtrByPath {
@@ -845,6 +884,8 @@ type mtrPathAggConfig struct {
 	// incident. Keyed on probeID<<32 | agentID.
 	IncidentProbeIDs   map[uint]struct{}
 	LoadBaselineForDir func(probeID, reportingAgentID uint) (routeBaseline, bool)
+	// Geo names the network of each hop. Nil skips it.
+	Geo GeoIPResolver
 }
 
 type mtrPathAgg struct {
@@ -947,6 +988,9 @@ func (a *mtrPathAgg) process(pathKey mtrPathKey, rows []ProbeData, routeIncident
 				}
 			}
 			pri.LatestHopsDetail = buildHopDetails(latestPayload, cfg.AgentIPToID, cfg.AgentByID)
+			annotateRouteHops(pri.LatestHopsDetail, mp.Report.Hops, cfg.Geo)
+			pri.HopCount = len(mp.Report.Hops)
+			pri.Reached = hopAnswered(mp.Report.HopFinalIP())
 		}
 	}
 	if latestPayload != nil {

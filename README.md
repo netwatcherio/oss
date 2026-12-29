@@ -19,7 +19,7 @@ The system uses **PostgreSQL** for metadata storage and **ClickHouse** for time-
   </tr>
   <tr>
     <td><img src="./docs/images/screenshots/workspace-network-map.png" alt="Network map: topology from agents through hops to targets"><br><sub><b>Network map</b>: agents, intermediate hops and targets from MTR data</sub></td>
-    <td><img src="./docs/images/screenshots/workspace-health.png" alt="Health summary: detected issues across the workspace"><br><sub><b>Health summary</b>: issues detected across agents and probes</sub></td>
+    <td><img src="./docs/images/screenshots/workspace-health.png" alt="Health summary: workspace score, what needs attention and every agent ranked"><br><sub><b>Health summary</b>: one score with its reason, what needs attention, agents ranked worst first</sub></td>
   </tr>
   <tr>
     <td><img src="./docs/images/screenshots/agent-dns.png" alt="DNS tab: resolver checks with status, latency and answers"><br><sub><b>DNS monitoring</b>: per-resolver status, latency and answers</sub></td>
