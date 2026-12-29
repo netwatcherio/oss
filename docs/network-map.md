@@ -16,7 +16,7 @@ The Workspace Network Map provides a visual "map of the internet" showing the ne
 ## Accessing the Network Map
 
 1. Navigate to a Workspace (`/workspaces/{id}`)
-2. Click the **"Network Map"** toggle button (next to "Agents Grid")
+2. Click the **"Network map"** view button
 3. The map will load with aggregated topology data from the last 15 minutes
 
 ## Node Types

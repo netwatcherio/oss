@@ -103,6 +103,18 @@ export interface ProbeHealthEntry {
     probe_type: string
     health: HealthVector
     metrics: ProbeMetrics
+    /** Fails because the far end is failing for most agents; left out of this agent's score */
+    shared_fault?: boolean
+}
+
+/** A far end that is failing for most of the agents testing it */
+export interface SharedFault {
+    target: string
+    probe_type: string
+    role: 'destination' | 'source'
+    failing: number
+    total: number
+    agents: string[]
 }
 
 export interface AgentHealthSummary {
@@ -124,6 +136,8 @@ export interface DetectedIncident {
     affected_targets: string[]
     evidence: string[]
     recommendations: string[]
+    matched_criteria?: string
+    lookback_minutes?: number
 }
 
 export interface StatusSummary {
@@ -138,6 +152,7 @@ export interface WorkspaceAnalysis {
     status: StatusSummary
     incidents: DetectedIncident[]
     agents: AgentHealthSummary[]
+    shared_faults?: SharedFault[]
     total_probes: number
     total_agents: number
     generated_at: string
@@ -228,6 +243,10 @@ export interface HopDetail {
     latency?: number
     loss?: number
     is_rate_limited?: boolean
+    /** Position in the trace, counted from 1, so silent routers leave a gap */
+    hop?: number
+    asn?: number
+    asn_org?: string
 }
 
 export interface HopMetric {
@@ -240,6 +259,12 @@ export interface HopMetric {
 export interface ProbeRouteInfo {
     probe_id: number
     target: string
+    target_agent_id?: number
+    target_agent_name?: string
+    /** Length of the latest trace, silent routers included */
+    hop_count?: number
+    /** Whether the last hop of the latest trace answered (sent with hop_count) */
+    reached?: boolean
     baseline_fingerprint?: string
     baseline_hop_count?: number
     baseline_route_path?: string

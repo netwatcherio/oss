@@ -41,6 +41,10 @@ const PAGES: Page[] = [
   { name: 'workspace-matrix', url: `/workspaces/${ws}?view=matrix`, settle: 2500 },
   { name: 'workspace-network', url: `/workspaces/${ws}?view=network`, settle: 4000 },
   { name: 'workspace-health', url: `/workspaces/${ws}?view=status`, settle: 4000 },
+
+  { name: 'workspace-routes', url: `/workspaces/${ws}?view=routes`, settle: 4000 },
+
+  { name: 'workspace-mesh', url: `/workspaces/${ws}?view=mesh`, settle: 4000 },
   { name: 'workspace-edit', url: `/workspaces/${ws}/edit` },
   { name: 'workspace-delete', url: `/workspaces/${ws}/delete` },
   { name: 'members', url: `/workspaces/${ws}/members` },

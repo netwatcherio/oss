@@ -880,3 +880,37 @@ func TestMTRPathAgg_AGENTBidirectional_StableForwardNoFalseIncident(t *testing.T
 		}
 	}
 }
+
+type stubGeo struct{ asn map[string]uint }
+
+func (s stubGeo) HasASN() bool { return true }
+func (s stubGeo) LookupASN(ip string) (uint, string, bool) {
+	a, ok := s.asn[ip]
+	return a, "Net " + ip, ok
+}
+
+// A router that does not answer leaves a gap: the hops after it keep their
+// real position, and each answered hop carries its own latency, loss and network.
+func TestAnnotateRouteHopsKeepsGaps(t *testing.T) {
+	mp := &MtrPayload{}
+	mp.Report.Hops = []MtrHop{
+		{Hosts: []MtrHopHost{{IP: "10.0.0.1"}}, Avg: "1.5", LossPct: "0"},
+		{},
+		{Hosts: []MtrHopHost{{IP: "203.0.113.9"}}, Avg: "22.0", LossPct: "10"},
+	}
+	details := buildHopDetails(mp, map[string]uint{}, map[uint]agentInfo{})
+	annotateRouteHops(details, mp.Report.Hops, stubGeo{asn: map[string]uint{"203.0.113.9": 64500}})
+
+	if len(details) != 2 {
+		t.Fatalf("want 2 answered hops, got %d", len(details))
+	}
+	if details[0].Hop != 1 || details[1].Hop != 3 {
+		t.Errorf("hop positions = %d, %d; want 1, 3", details[0].Hop, details[1].Hop)
+	}
+	if details[1].Latency != 22 || details[1].Loss != 10 {
+		t.Errorf("hop 3 latency/loss = %v/%v; want 22/10", details[1].Latency, details[1].Loss)
+	}
+	if details[0].ASN != 0 || details[1].ASN != 64500 {
+		t.Errorf("networks = %d, %d; want 0, 64500", details[0].ASN, details[1].ASN)
+	}
+}

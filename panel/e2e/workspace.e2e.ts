@@ -36,8 +36,8 @@ test.describe('workspace page', () => {
   test('view toggle reflects state via aria-pressed and persists in the URL', async ({ page }) => {
     await page.goto(wsPath);
     const group = page.getByRole('group', { name: 'Workspace view' });
-    const grid = group.getByRole('button', { name: /Agents Grid/ });
-    const matrix = group.getByRole('button', { name: /Connectivity Matrix/ });
+    const grid = group.getByRole('button', { name: 'Agents', exact: true });
+    const matrix = group.getByRole('button', { name: /Connectivity matrix/ });
     await expect(grid).toHaveAttribute('aria-pressed', 'true');
     await expect(matrix).toHaveAttribute('aria-pressed', 'false');
 
@@ -52,7 +52,7 @@ test.describe('workspace page', () => {
 
     await page.reload();
     await expect(page).toHaveURL(/[?&]view=matrix/);
-    await expect(page.getByRole('group', { name: 'Workspace view' }).getByRole('button', { name: /Connectivity Matrix/ }))
+    await expect(page.getByRole('group', { name: 'Workspace view' }).getByRole('button', { name: /Connectivity matrix/ }))
       .toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -60,9 +60,9 @@ test.describe('workspace page', () => {
     await page.goto(wsPath);
     const search = page.getByRole('searchbox', { name: 'Search agents' });
     await expect(search).toBeVisible();
-    await page.getByRole('group', { name: 'Workspace view' }).getByRole('button', { name: /Connectivity Matrix/ }).click();
+    await page.getByRole('group', { name: 'Workspace view' }).getByRole('button', { name: /Connectivity matrix/ }).click();
     await expect(search).toBeHidden();
-    await page.getByRole('group', { name: 'Workspace view' }).getByRole('button', { name: /Agents Grid/ }).click();
+    await page.getByRole('group', { name: 'Workspace view' }).getByRole('button', { name: 'Agents', exact: true }).click();
     await expect(search).toBeVisible();
   });
 

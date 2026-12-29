@@ -2,8 +2,8 @@
 import { ref, computed } from 'vue'
 import { usePolling } from '@/composables/usePolling'
 import { ProbeDataService } from '@/services/apiService'
-import type { WorkspaceAnalysis, DetectedIncident } from './types'
-import { gradeColors, statusColors, severityIcons } from './types'
+import type { WorkspaceAnalysis } from './types'
+import { bandOf, distribution, foldIssues, rankAgents, type Band } from './healthSummary'
 
 const props = defineProps<{
   workspaceId: number | string
@@ -12,7 +12,13 @@ const props = defineProps<{
 const analysis = ref<WorkspaceAnalysis | null>(null)
 const loading = ref(true)
 const error = ref('')
-const expandedIncidents = ref<Set<string>>(new Set())
+const openIssues = ref<Set<string>>(new Set())
+const showAllIssues = ref(false)
+const showAllAgents = ref(false)
+const bandFilter = ref<Band | null>(null)
+
+const ISSUES_SHOWN = 6
+const AGENTS_SHOWN = 10
 
 async function fetchAnalysis() {
   try {
@@ -25,604 +31,269 @@ async function fetchAnalysis() {
   }
 }
 
-function toggleIncident(id: string) {
-  if (expandedIncidents.value.has(id)) {
-    expandedIncidents.value.delete(id)
-  } else {
-    expandedIncidents.value.add(id)
-  }
-}
+const health = computed(() => analysis.value?.overall_health)
+const scored = computed(() => !!health.value?.grade && health.value.grade !== 'unknown')
+const agents = computed(() => analysis.value?.agents || [])
+const reporting = computed(() => agents.value.filter(a => a.is_online).length)
+const bands = computed(() => distribution(agents.value))
 
-function statusColor(status: string) {
-  return statusColors[status] || statusColors.unknown
-}
+const issues = computed(() => foldIssues(analysis.value?.incidents, analysis.value?.shared_faults))
+const shownIssues = computed(() => (showAllIssues.value ? issues.value : issues.value.slice(0, ISSUES_SHOWN)))
 
-function gradeColor(grade: string) {
-  return gradeColors[grade] || gradeColors.unknown
-}
+const ranked = computed(() => rankAgents(agents.value))
+const filteredAgents = computed(() =>
+  bandFilter.value ? ranked.value.filter(a => bandOf(a) === bandFilter.value) : ranked.value)
+const shownAgents = computed(() =>
+  showAllAgents.value || bandFilter.value ? filteredAgents.value : filteredAgents.value.slice(0, AGENTS_SHOWN))
 
-const onlineCount = computed(() => analysis.value?.agents?.filter(a => a.is_online).length || 0)
-const offlineCount = computed(() => analysis.value?.agents?.filter(a => !a.is_online).length || 0)
-const criticalIncidents = computed(() => analysis.value?.incidents?.filter(i => i.severity === 'critical') || [])
-const warningIncidents = computed(() => analysis.value?.incidents?.filter(i => i.severity === 'warning') || [])
-const infoIncidents = computed(() => analysis.value?.incidents?.filter(i => i.severity === 'info') || [])
+function toggleIssue(key: string) {
+  if (openIssues.value.has(key)) openIssues.value.delete(key)
+  else openIssues.value.add(key)
+}
+function toggleBand(band: Band) {
+  bandFilter.value = bandFilter.value === band ? null : band
+}
+function gradeWord(grade: string | undefined) {
+  if (!grade || grade === 'unknown') return 'No score yet'
+  return grade.charAt(0).toUpperCase() + grade.slice(1)
+}
+function scoreText(a: { is_online: boolean; health: { grade: string; overall_health: number } }) {
+  return bandOf(a as any) === 'nodata' || !a.is_online ? '—' : String(Math.round(a.health.overall_health))
+}
 
 // Refresh every 60s while the tab is visible
 usePolling(fetchAnalysis, 60000)
 </script>
 
 <template>
-  <div class="ai-status">
-    <!-- Loading -->
-    <div v-if="loading" class="text-center py-5">
-      <div class="spinner-border text-primary" role="status">
-        <span class="visually-hidden">Loading...</span>
-      </div>
-      <p class="text-muted mt-2">Analyzing infrastructure status...</p>
+  <div class="health-view">
+    <div v-if="loading" class="state-block">
+      <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading…</span></div>
+      <p>Working out how the workspace is doing…</p>
     </div>
 
-    <!-- Error -->
-    <div v-else-if="error" class="text-center py-5">
-      <i class="bi bi-exclamation-triangle fs-1 text-warning mb-3"></i>
-      <h5 class="text-muted">Analysis Unavailable</h5>
-      <p class="text-muted small">{{ error }}</p>
-      <button class="btn btn-sm btn-outline-primary" @click="fetchAnalysis">Retry</button>
+    <div v-else-if="error" class="state-block">
+      <i class="bi bi-exclamation-triangle state-icon" aria-hidden="true"></i>
+      <h5>The health summary is unavailable</h5>
+      <p>{{ error }}</p>
+      <button class="btn btn-sm btn-outline-primary" @click="fetchAnalysis">Try again</button>
     </div>
 
-    <!-- AI Status Content -->
-    <div v-else-if="analysis">
-      <!-- Status Banner -->
-      <div class="status-banner" :class="analysis.status?.status || 'unknown'">
-        <div class="status-banner-content">
-          <div class="status-main">
-            <i :class="['bi', statusColor(analysis.status?.status || 'unknown').icon, 'status-icon']"></i>
-            <div class="status-text">
-              <div class="status-title">
-                {{ (analysis.status?.status || 'unknown').charAt(0).toUpperCase() + (analysis.status?.status || 'unknown').slice(1) }}
-              </div>
-              <div class="status-message">{{ analysis.status?.message || 'Status unavailable' }}</div>
-              <div v-if="analysis.overall_health?.grade && analysis.overall_health.grade !== 'unknown'" class="status-message" data-testid="workspace-score">
-                Health {{ Math.round(analysis.overall_health.overall_health) }}/100 ({{ analysis.overall_health.grade }}).
-                <template v-if="analysis.overall_health.summary">{{ analysis.overall_health.summary }}</template>
-              </div>
-            </div>
-          </div>
-          <div class="status-stats">
-            <div class="stat-item">
-              <span class="stat-num">{{ analysis.total_agents }}</span>
-              <span class="stat-label">agents</span>
-            </div>
-            <div class="stat-item">
-              <span class="stat-num">{{ analysis.total_probes }}</span>
-              <span class="stat-label">probes</span>
-            </div>
-            <div class="stat-item" v-if="analysis.status?.active_issues">
-              <span class="stat-num text-warning">{{ analysis.status.active_issues }}</span>
-              <span class="stat-label">issue{{ analysis.status.active_issues !== 1 ? 's' : '' }}</span>
-            </div>
-          </div>
+    <div v-else-if="analysis && health">
+      <!-- The score, why it is that, and how the agents spread out behind it -->
+      <section class="verdict" :class="`verdict--${scored ? health.grade : 'unknown'}`" aria-label="Workspace health">
+        <div class="verdict-score" data-testid="workspace-score">
+          <span class="score-num">{{ scored ? Math.round(health.overall_health) : '—' }}</span>
+          <span class="score-side">
+            <span class="score-grade">{{ gradeWord(health.grade) }}</span>
+            <span class="score-of">out of 100</span>
+          </span>
         </div>
-      </div>
-
-      <!-- Detected Incidents (the core of the AI analysis) -->
-      <div v-if="analysis.incidents?.length" class="incidents-section">
-        <h6 class="section-title">
-          <i class="bi bi-lightning-charge me-1"></i>
-          Detected Issues
-          <span class="badge-count">{{ analysis.incidents.length }}</span>
-        </h6>
-
-        <!-- Critical incidents first -->
-        <div v-for="incident in [...criticalIncidents, ...warningIncidents, ...infoIncidents]" :key="incident.id"
-          class="incident-card" :class="incident.severity"
-          @click="toggleIncident(incident.id)"
-        >
-          <div class="incident-header">
-            <i :class="['bi', severityIcons[incident.severity] || 'bi-info-circle', 'incident-severity-icon']"></i>
-            <div class="incident-info">
-              <div class="incident-title">{{ incident.title }}</div>
-              <div class="incident-scope">
-                <span class="scope-badge">{{ incident.scope }}</span>
-                <span v-if="incident.affected_agents?.length" class="affected-list">
-                  {{ incident.affected_agents.join(', ') }}
-                </span>
-              </div>
-            </div>
-            <i :class="['bi', expandedIncidents.has(incident.id) ? 'bi-chevron-up' : 'bi-chevron-down', 'expand-icon']"></i>
-          </div>
-
-          <!-- AI Suggested Cause -->
-          <div class="suggested-cause">
-            <i class="bi bi-cpu me-1"></i>
-            <span>{{ incident.suggested_cause }}</span>
-          </div>
-
-          <!-- Expanded Details -->
-          <div v-if="expandedIncidents.has(incident.id)" class="incident-details" @click.stop>
-            <div v-if="incident.evidence?.length" class="detail-section">
-              <div class="detail-label">Evidence</div>
-              <div v-for="(e, i) in incident.evidence" :key="i" class="evidence-item">
-                <i class="bi bi-dot"></i>{{ e }}
-              </div>
-            </div>
-
-            <div v-if="incident.affected_targets?.length" class="detail-section">
-              <div class="detail-label">Affected Targets</div>
-              <div class="target-chips">
-                <span v-for="t in incident.affected_targets" :key="t" class="target-chip">{{ t }}</span>
-              </div>
-            </div>
-
-            <div v-if="incident.recommendations?.length" class="detail-section">
-              <div class="detail-label">Recommended Actions</div>
-              <ol class="recommendations-list">
-                <li v-for="(r, i) in incident.recommendations" :key="i">{{ r }}</li>
-              </ol>
-            </div>
-
-            <div v-if="incident.matched_criteria || incident.lookback_minutes" class="detail-section">
-              <div class="detail-label">Analysis Context</div>
-              <div v-if="incident.matched_criteria" class="context-item">
-                <i class="bi bi-crosshair"></i> {{ incident.matched_criteria }}
-              </div>
-              <div v-if="incident.lookback_minutes" class="context-item">
-                <i class="bi bi-clock"></i> {{ incident.lookback_minutes }}min lookback window
-              </div>
-            </div>
-          </div>
+        <div class="verdict-text">
+          <p class="verdict-summary">{{ health.summary || analysis.status?.message }}</p>
+          <p class="verdict-meta">
+            {{ reporting }} of {{ analysis.total_agents }} agents reporting · {{ analysis.total_probes }} checks in the last hour.
+            The score is the average of the reporting agents, each limited by its worst path.
+          </p>
         </div>
-      </div>
+      </section>
 
-      <!-- No Issues State -->
-      <div v-else class="no-issues">
-        <i class="bi bi-shield-check no-issues-icon"></i>
-        <p class="mb-0">No issues detected — all paths performing within acceptable parameters</p>
-      </div>
+      <section v-if="agents.length" class="spread" aria-labelledby="spread-title">
+        <h6 id="spread-title" class="hv-heading">Where the agents stand</h6>
+        <div class="spread-bar" role="group" aria-label="Agents by health">
+          <button v-for="b in bands" :key="b.band" type="button" class="spread-seg" :class="[`band--${b.band}`, { active: bandFilter === b.band, dim: bandFilter && bandFilter !== b.band }]"
+                  :style="{ flexGrow: b.count }" :aria-pressed="bandFilter === b.band"
+                  :title="`${b.count} ${b.label.toLowerCase()}. Click to show only these.`" @click="toggleBand(b.band)">
+            <span class="visually-hidden">{{ b.count }} {{ b.label }}</span>
+          </button>
+        </div>
+        <ul class="spread-key">
+          <li v-for="b in bands" :key="b.band">
+            <button type="button" class="key-btn" :class="{ active: bandFilter === b.band }" :aria-pressed="bandFilter === b.band" @click="toggleBand(b.band)">
+              <span class="key-dot" :class="`band--${b.band}`"></span>
+              <span class="key-count">{{ b.count }}</span> {{ b.label }}
+            </button>
+          </li>
+        </ul>
+      </section>
 
-      <!-- Agent Health Overview (compact) -->
-      <div class="agents-overview">
-        <h6 class="section-title">
-          <i class="bi bi-hdd-network me-1"></i>
-          Agent Summary
-        </h6>
-        <div class="agent-chips">
-          <div v-for="agent in analysis.agents" :key="agent.agent_id" class="agent-chip"
-            :style="{ borderColor: gradeColor(agent.health.grade).border }"
-            :title="agent.health.summary || undefined"
-          >
-            <span class="agent-dot" :class="agent.is_online ? 'online' : 'offline'"></span>
-            <span class="agent-chip-name">{{ agent.agent_name }}</span>
-            <span class="agent-chip-score" :style="{ color: gradeColor(agent.health.grade).text }">
-              {{ agent.health.grade === 'unknown' ? '—' : Math.round(agent.health.overall_health) }}
+      <!-- What to look at, folded so one fault is one row -->
+      <section class="hv-section" aria-labelledby="issues-title">
+        <h6 id="issues-title" class="hv-heading">What needs attention <span v-if="issues.length" class="hv-count">{{ issues.length }}</span></h6>
+        <p v-if="!issues.length" class="all-clear"><i class="bi bi-check-circle" aria-hidden="true"></i> Nothing stands out. Every measured path is within its normal range.</p>
+        <ul v-else class="issue-list">
+          <li v-for="row in shownIssues" :key="row.key" class="issue" :class="{ open: openIssues.has(row.key) }">
+            <button type="button" class="issue-row" :aria-expanded="openIssues.has(row.key)" @click="toggleIssue(row.key)">
+              <span class="sev" :class="`sev--${row.severity}`" :title="row.severity"></span>
+              <span class="issue-main">
+                <span class="issue-title">{{ row.title }}</span>
+                <span class="issue-cause">{{ row.cause }}</span>
+              </span>
+              <span v-if="row.outOf" class="issue-share" :title="`${row.affected} of ${row.outOf} agents that test it`">
+                <span class="share-bar"><span class="share-fill" :style="{ width: `${(row.affected / row.outOf) * 100}%` }"></span></span>
+                {{ row.affected }} of {{ row.outOf }}
+              </span>
+              <span v-else-if="row.affected > 1" class="issue-share">{{ row.affected }} agents</span>
+              <i class="bi issue-caret" :class="openIssues.has(row.key) ? 'bi-chevron-up' : 'bi-chevron-down'" aria-hidden="true"></i>
+            </button>
+            <div v-if="openIssues.has(row.key)" class="issue-detail">
+              <div v-if="row.agents.length" class="detail-block">
+                <div class="detail-label">{{ row.agents.length === 1 ? 'Agent' : 'Agents' }}</div>
+                <p class="detail-text">{{ row.agents.join(', ') }}</p>
+              </div>
+              <div v-if="row.evidence.length" class="detail-block">
+                <div class="detail-label">What was seen</div>
+                <ul class="detail-list"><li v-for="(e, i) in row.evidence" :key="i">{{ e }}</li></ul>
+              </div>
+              <div v-if="row.steps.length" class="detail-block">
+                <div class="detail-label">What to check</div>
+                <ol class="detail-list"><li v-for="(s, i) in row.steps" :key="i">{{ s }}</li></ol>
+              </div>
+            </div>
+          </li>
+        </ul>
+        <button v-if="issues.length > ISSUES_SHOWN" type="button" class="hv-more" @click="showAllIssues = !showAllIssues">
+          {{ showAllIssues ? 'Show fewer' : `Show all ${issues.length}` }}
+        </button>
+      </section>
+
+      <!-- Every agent, worst first, with the reason for its score -->
+      <section v-if="agents.length" class="hv-section" aria-labelledby="agents-title">
+        <div class="hv-heading-row">
+          <h6 id="agents-title" class="hv-heading">Agents, worst first</h6>
+          <button v-if="bandFilter" type="button" class="hv-more" @click="bandFilter = null">Showing {{ filteredAgents.length }} · show all</button>
+        </div>
+        <ul class="agent-rows">
+          <li v-for="a in shownAgents" :key="a.agent_id" class="agent-row" :class="`row--${bandOf(a)}`">
+            <router-link :to="`/workspaces/${workspaceId}/agents/${a.agent_id}`" class="agent-name">{{ a.agent_name }}</router-link>
+            <span class="agent-bar" aria-hidden="true">
+              <span v-if="a.is_online && bandOf(a) !== 'nodata'" class="agent-fill" :class="`band--${bandOf(a)}`" :style="{ width: `${Math.max(2, a.health.overall_health)}%` }"></span>
             </span>
-          </div>
-        </div>
-      </div>
+            <span class="agent-score">{{ scoreText(a) }}</span>
+            <span class="agent-why">{{ a.health.summary || (a.is_online ? '' : 'Not reporting.') }}</span>
+          </li>
+        </ul>
+        <button v-if="!bandFilter && filteredAgents.length > AGENTS_SHOWN" type="button" class="hv-more" @click="showAllAgents = !showAllAgents">
+          {{ showAllAgents ? 'Show fewer' : `Show all ${filteredAgents.length}` }}
+        </button>
+      </section>
 
-      <div class="text-muted small mt-3 text-end timestamp">
-        <i class="bi bi-clock me-1"></i>
-        {{ new Date(analysis.generated_at).toLocaleTimeString() }} · Auto-refreshes every 60s
-      </div>
+      <p class="hv-footer">Updated {{ new Date(analysis.generated_at).toLocaleTimeString() }}. Refreshes every minute.</p>
     </div>
   </div>
 </template>
 
 <style scoped>
-.ai-status {
-  padding: 0;
+.health-view { color: var(--nw-text); }
+.state-block { text-align: center; padding: 48px 16px; color: var(--nw-text-muted); }
+.state-block p { margin: 12px 0; }
+.state-block h5 { color: var(--nw-text); margin: 8px 0 4px; }
+.state-icon { font-size: 32px; color: var(--nw-status-degraded); }
+
+/* Verdict */
+.verdict {
+  display: flex; align-items: center; gap: 28px; padding: 18px 20px; margin-bottom: 20px;
+  border: 1px solid var(--nw-border); border-radius: 10px; background: var(--nw-surface);
+  --tone: var(--nw-text-muted);
 }
+.verdict--excellent, .verdict--good { --tone: var(--nw-status-healthy-fg); }
+.verdict--fair, .verdict--poor { --tone: var(--nw-status-degraded-fg); }
+.verdict--critical { --tone: var(--nw-status-critical-fg); }
+.verdict-score { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
+.score-num { font-size: 52px; line-height: 1; font-weight: 700; letter-spacing: -0.03em; color: var(--tone); font-variant-numeric: tabular-nums; }
+.score-side { display: flex; flex-direction: column; }
+.score-grade { font-size: 16px; font-weight: 600; color: var(--tone); }
+.score-of { font-size: 12px; color: var(--nw-text-muted); }
+.verdict-text { min-width: 0; }
+.verdict-summary { margin: 0 0 4px; font-size: 15px; line-height: 1.5; max-width: 75ch; }
+.verdict-meta { margin: 0; font-size: 12px; line-height: 1.5; color: var(--nw-text-muted); max-width: 90ch; }
 
-/* Status Banner - Theme Aware */
-.status-banner {
-  border: 1px solid var(--bs-border-color);
-  border-radius: 12px;
-  padding: 16px 20px;
-  background: var(--bs-body-bg);
+/* Spread of agents */
+.spread { margin-bottom: 28px; }
+.hv-heading { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
+.hv-heading-row { display: flex; align-items: baseline; gap: 16px; margin-bottom: 8px; }
+.hv-heading-row .hv-heading { margin: 0; }
+.hv-count { font-weight: 500; color: var(--nw-text-muted); margin-left: 4px; }
+.spread-bar { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; }
+.spread-seg { flex: 1 0 6px; min-width: 6px; border: 0; padding: 0; cursor: pointer; transition: opacity 0.15s ease-out; }
+.spread-seg.dim { opacity: 0.3; }
+.spread-seg:focus-visible, .key-btn:focus-visible, .issue-row:focus-visible, .hv-more:focus-visible {
+  outline: 2px solid var(--nw-accent); outline-offset: 2px;
 }
-
-.status-banner.healthy {
-  background: var(--nw-status-healthy-soft);
-  border-color: color-mix(in srgb, var(--nw-status-healthy) 30%, transparent);
+.band--good { background: var(--nw-status-healthy); }
+.band--fair { background: color-mix(in srgb, var(--nw-status-degraded) 55%, var(--nw-status-healthy)); }
+.band--poor { background: var(--nw-status-degraded); }
+.band--critical { background: var(--nw-status-critical); }
+.band--offline { background: var(--nw-text-subtle); }
+.band--nodata { background: var(--nw-border-strong); }
+.spread-key { display: flex; flex-wrap: wrap; gap: 4px 6px; list-style: none; margin: 8px 0 0; padding: 0; }
+.key-btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 999px;
+  border: 1px solid transparent; background: none; color: var(--nw-text-muted); font-size: 12px; cursor: pointer;
 }
+.key-btn:hover { color: var(--nw-text); background: var(--nw-surface-sunken); }
+.key-btn.active { border-color: var(--nw-border-strong); color: var(--nw-text); background: var(--nw-surface); }
+.key-dot { width: 9px; height: 9px; border-radius: 2px; }
+.key-count { font-weight: 600; color: var(--nw-text); font-variant-numeric: tabular-nums; }
 
-.status-banner.degraded {
-  background: var(--nw-status-degraded-soft);
-  border-color: color-mix(in srgb, var(--nw-status-degraded) 30%, transparent);
+/* Issues */
+.hv-section { margin-bottom: 28px; }
+.all-clear { margin: 0; font-size: 13px; color: var(--nw-status-healthy-fg); }
+.issue-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--nw-border); border-radius: 8px; background: var(--nw-surface); }
+.issue + .issue { border-top: 1px solid var(--nw-border); }
+.issue-row {
+  width: 100%; display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px;
+  border: 0; background: none; color: inherit; text-align: left; cursor: pointer;
 }
-
-.status-banner.critical {
-  background: var(--nw-status-critical-soft);
-  border-color: color-mix(in srgb, var(--nw-status-critical) 30%, transparent);
+.issue-row:hover { background: var(--nw-surface-sunken); }
+.sev { flex: 0 0 9px; height: 9px; margin-top: 5px; border-radius: 50%; background: var(--nw-text-subtle); }
+.sev--critical { background: var(--nw-status-critical); }
+.sev--warning { background: var(--nw-status-degraded); }
+.issue-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.issue-title { font-size: 13px; font-weight: 600; }
+.issue-cause {
+  font-size: 12px; line-height: 1.45; color: var(--nw-text-muted); max-width: 95ch;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+.issue.open .issue-cause { display: block; }
+.issue-share { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--nw-text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; margin-top: 1px; }
+.share-bar { width: 72px; height: 6px; border-radius: 3px; background: var(--nw-border); overflow: hidden; }
+.share-fill { display: block; height: 100%; background: var(--nw-status-critical); border-radius: 3px; }
+.issue-caret { font-size: 11px; color: var(--nw-text-muted); margin-top: 4px; }
+.issue-detail { padding: 2px 12px 12px 33px; display: grid; gap: 10px; }
+.detail-label { font-size: 11px; font-weight: 600; color: var(--nw-text-muted); margin-bottom: 2px; }
+.detail-text { margin: 0; font-size: 12px; line-height: 1.5; max-width: 110ch; }
+.detail-list { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.5; }
 
-.status-banner.unknown {
-  background: var(--bs-tertiary-bg);
-  border-color: var(--bs-border-color);
+.hv-more { border: 0; background: none; padding: 6px 0; font-size: 12px; font-weight: 600; color: var(--nw-accent); cursor: pointer; }
+.hv-more:hover { text-decoration: underline; }
+
+/* Agents */
+.agent-rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--nw-border); border-radius: 8px; background: var(--nw-surface); }
+.agent-row {
+  display: grid; align-items: center; column-gap: 14px;
+  grid-template-columns: minmax(140px, 240px) 120px 34px minmax(0, 1fr);
+  padding: 7px 12px; font-size: 13px;
 }
+.agent-row + .agent-row { border-top: 1px solid var(--nw-border); }
+.agent-name { font-weight: 600; color: var(--nw-text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-name:hover { color: var(--nw-accent); text-decoration: underline; }
+.agent-bar { height: 6px; border-radius: 3px; background: var(--nw-border); overflow: hidden; }
+.agent-fill { display: block; height: 100%; border-radius: 3px; }
+.agent-score { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.agent-why { font-size: 12px; color: var(--nw-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row--offline .agent-name, .row--nodata .agent-name { color: var(--nw-text-muted); font-weight: 500; }
+.row--offline .agent-score, .row--nodata .agent-score { color: var(--nw-text-muted); }
 
-.status-banner-content {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
+.hv-footer { font-size: 12px; color: var(--nw-text-muted); margin: 0; }
+
+@media (max-width: 760px) {
+  .verdict { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .agent-row { grid-template-columns: minmax(0, 1fr) 80px 34px; row-gap: 2px; }
+  .agent-why { grid-column: 1 / -1; white-space: normal; }
+  .issue-share .share-bar { display: none; }
 }
-
-.status-main {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex: 1;
-  min-width: 0;
-}
-
-.status-icon { 
-  font-size: 28px; 
-  flex-shrink: 0;
-}
-
-.status-banner.healthy .status-icon { color: var(--nw-status-healthy); }
-.status-banner.degraded .status-icon { color: var(--nw-status-degraded); }
-.status-banner.critical .status-icon { color: var(--nw-status-critical); }
-.status-banner.unknown .status-icon { color: var(--bs-secondary-color); }
-
-.status-text {
-  min-width: 0;
-}
-
-.status-title {
-  font-size: 18px;
-  font-weight: 700;
-  text-transform: capitalize;
-  color: var(--bs-body-color);
-}
-
-.status-message {
-  font-size: 13px;
-  color: var(--bs-secondary-color);
-  margin-top: 2px;
-}
-
-.status-stats { 
-  display: flex;
-  gap: 1.5rem;
-  flex-shrink: 0;
-}
-
-.stat-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-}
-
-.stat-num { 
-  font-weight: 700; 
-  font-size: 16px;
-  color: var(--bs-body-color);
-  line-height: 1;
-}
-
-.stat-label {
-  font-size: 11px;
-  color: var(--bs-secondary-color);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-/* Section Title */
-.section-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--bs-secondary-color);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin: 1.5rem 0 10px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.badge-count {
-  font-size: 10px;
-  font-weight: 700;
-  background: var(--bs-primary);
-  color: white;
-  padding: 1px 6px;
-  border-radius: 8px;
-}
-
-/* Incident Cards - Theme Aware */
-.incident-card {
-  background: var(--bs-body-bg);
-  border: 1px solid var(--bs-border-color);
-  border-radius: 10px;
-  padding: 12px 16px;
-  margin-bottom: 8px;
-  cursor: pointer;
-  transition: transform 0.15s, box-shadow 0.15s;
-}
-
-.incident-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-}
-
-.incident-card.critical { 
-  border-left: 4px solid var(--nw-status-critical); 
-}
-
-.incident-card.warning { 
-  border-left: 4px solid var(--nw-status-degraded); 
-}
-
-.incident-card.info { 
-  border-left: 4px solid var(--nw-accent); 
-}
-
-.incident-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.incident-severity-icon { 
-  font-size: 18px; 
-  margin-top: 2px; 
-  flex-shrink: 0;
-}
-
-.incident-card.critical .incident-severity-icon { color: var(--nw-status-critical); }
-.incident-card.warning .incident-severity-icon  { color: var(--nw-status-degraded); }
-.incident-card.info .incident-severity-icon     { color: var(--nw-accent); }
-
-.incident-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.incident-title {
-  font-weight: 600;
-  font-size: 14px;
-  color: var(--bs-body-color);
-}
-
-.incident-scope {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 2px;
-  flex-wrap: wrap;
-}
-
-.scope-badge {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  background: var(--bs-tertiary-bg);
-  color: var(--bs-secondary-color);
-  padding: 1px 6px;
-  border-radius: 3px;
-  border: 1px solid var(--bs-border-color);
-}
-
-.affected-list {
-  font-size: 12px;
-  color: var(--bs-secondary-color);
-}
-
-.expand-icon {
-  color: var(--bs-secondary-color);
-  margin-top: 4px;
-  flex-shrink: 0;
-}
-
-/* AI Suggested Cause */
-.suggested-cause {
-  margin-top: 8px;
-  padding: 8px 12px;
-  background: var(--nw-accent-soft);
-  border: 1px solid color-mix(in srgb, var(--nw-accent) 20%, transparent);
-  border-radius: 6px;
-  font-size: 12px;
-  color: var(--bs-body-color);
-  line-height: 1.5;
-}
-
-.suggested-cause i {
-  color: var(--nw-accent);
-  font-size: 12px;
-}
-
-/* Expanded Details */
-.incident-details {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--bs-border-color);
-}
-
-.detail-section { 
-  margin-bottom: 10px; 
-}
-
-.detail-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--bs-secondary-color);
-  text-transform: uppercase;
-  margin-bottom: 4px;
-}
-
-.evidence-item {
-  font-size: 12px;
-  color: var(--bs-secondary-color);
-  padding: 1px 0;
-}
-
-.target-chips { 
-  display: flex; 
-  gap: 6px; 
-  flex-wrap: wrap; 
-}
-
-.target-chip {
-  font-size: 11px;
-  font-family: 'JetBrains Mono', monospace;
-  background: var(--bs-tertiary-bg);
-  color: var(--bs-body-color);
-  padding: 2px 8px;
-  border-radius: 4px;
-  border: 1px solid var(--bs-border-color);
-}
-
-.recommendations-list {
-  font-size: 12px;
-  color: var(--bs-secondary-color);
-  padding-left: 18px;
-  margin-bottom: 0;
-}
-
-.recommendations-list li { 
-  padding: 2px 0; 
-}
-
-.context-item {
-  font-size: 12px;
-  color: var(--bs-secondary-color);
-  padding: 2px 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.context-item i {
-  color: var(--bs-tertiary-color);
-}
-
-/* No Issues */
-.no-issues {
-  text-align: center;
-  padding: 24px;
-  background: var(--nw-status-healthy-soft);
-  border: 1px solid color-mix(in srgb, var(--nw-status-healthy) 20%, transparent);
-  border-radius: 10px;
-  color: var(--nw-status-healthy);
-  margin-top: 1rem;
-}
-
-.no-issues-icon {
-  font-size: 32px;
-  display: block;
-  margin-bottom: 8px;
-}
-
-.no-issues p { 
-  font-size: 13px; 
-}
-
-/* Agent Chips */
-.agent-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.agent-chip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--bs-body-bg);
-  border: 1px solid;
-  border-radius: 20px;
-  padding: 4px 12px;
-  font-size: 12px;
-}
-
-.agent-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-.agent-dot.online  { 
-  background: var(--nw-status-healthy); 
-}
-
-.agent-dot.offline { 
-  background: var(--nw-text-muted); 
-}
-
-.agent-chip-name { 
-  color: var(--bs-body-color); 
-}
-
-.agent-chip-score { 
-  font-weight: 700; 
-}
-
-.timestamp {
-  padding-top: 1rem;
-  border-top: 1px solid var(--bs-border-color);
-}
-
-/* Mobile Responsive */
-@media (max-width: 768px) {
-  .status-banner {
-    padding: 12px 16px;
-  }
-  
-  .status-banner-content {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-  }
-  
-  .status-stats {
-    width: 100%;
-    justify-content: flex-start;
-    gap: 1rem;
-  }
-  
-  .stat-item {
-    flex-direction: row;
-    align-items: center;
-    gap: 4px;
-  }
-  
-  .status-icon {
-    font-size: 24px;
-  }
-  
-  .status-title {
-    font-size: 16px;
-  }
-  
-  .incident-card {
-    padding: 10px 12px;
-  }
-  
-  .incident-header {
-    gap: 8px;
-  }
-  
-  .incident-title {
-    font-size: 13px;
-  }
-  
-  .suggested-cause {
-    font-size: 11px;
-    padding: 6px 10px;
-  }
-  
-  .agent-chip {
-    padding: 3px 10px;
-    font-size: 11px;
-  }
-}
-
-/* Reduced Motion */
 @media (prefers-reduced-motion: reduce) {
-  .incident-card:hover {
-    transform: none;
-  }
+  .spread-seg { transition: none; }
 }
 </style>

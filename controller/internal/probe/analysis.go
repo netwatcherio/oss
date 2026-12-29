@@ -184,6 +184,9 @@ type ProbeHealthEntry struct {
 	ProbeType string       `json:"probe_type"`
 	Health    HealthVector `json:"health"`
 	Metrics   ProbeMetrics `json:"metrics"`
+	// SharedFault marks a path that fails because the far end is failing for
+	// most agents. It is left out of this agent's score.
+	SharedFault bool `json:"shared_fault,omitempty"`
 }
 
 // AgentHealthSummary is the health summary for a single agent
@@ -226,9 +229,12 @@ type WorkspaceAnalysis struct {
 	Status        StatusSummary        `json:"status"`
 	Incidents     []DetectedIncident   `json:"incidents"`
 	Agents        []AgentHealthSummary `json:"agents"`
-	TotalProbes   int                  `json:"total_probes"`
-	TotalAgents   int                  `json:"total_agents"`
-	GeneratedAt   time.Time            `json:"generated_at"`
+	// SharedFaults lists far ends that are failing for most of the agents
+	// testing them.
+	SharedFaults []SharedFault `json:"shared_faults"`
+	TotalProbes  int           `json:"total_probes"`
+	TotalAgents  int           `json:"total_agents"`
+	GeneratedAt  time.Time     `json:"generated_at"`
 }
 
 // ── Scoring Functions ──

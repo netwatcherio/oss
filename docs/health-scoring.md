@@ -67,19 +67,49 @@ The same rule applies in each view:
 
 ## Agent and workspace scores
 
-An agent's score is the model applied to the average of its paths, then
-limited to 40 points above its worst path, so one dead path among many healthy
-ones still shows. `limited_by` is `worst_path` when that happens. The
-per-agent analysis (`/analysis/agents/:id`) follows the same rule over its
-per-probe scores. An offline agent scores 0. An agent that is online but has
-no results is `unknown`: it is shown as "—" and left out of the workspace
+An agent's score is the average of the scores of its own paths, then limited
+to 40 points above its worst path, so one dead path among many healthy ones
+still shows. `limited_by` is `worst_path` when that happens. The scores are
+averaged, not the raw loss: an agent with four clean paths and one dead one
+has one dead path, not 20% loss everywhere. The per-agent analysis
+(`/analysis/agents/:id`) follows the same rule. An agent that is online but
+has no results is `unknown`: it is shown as "—" and left out of the workspace
 score rather than counted as 0.
 
-The workspace score is the average of its scored agents. While any agent is
-poor, critical or offline it is held at 89 ("good"), so a large healthy fleet
-cannot read "excellent" with an agent down. Its `summary` names how many
-agents need attention and the worst one. The `health_score` alert rule
-compares against this number.
+### Faults at the far end
+
+When a far end fails for most of the agents testing it, the fault is there,
+not at each agent. A path is failing when it scores under 35. If at least
+three agents test the same target with the same probe type and two thirds or
+more of them are failing, those failing paths are marked `shared_fault` and
+left out of each agent's score. The same rule runs the other way for an agent
+that fails to reach most of the agents it tests. The workspace analysis lists
+each case in `shared_faults` with the target, the probe type, and how many
+agents are affected out of how many test it. An agent whose every path is a
+shared fault has nothing of its own to score and is `unknown`.
+
+### Workspace score
+
+The workspace score is the average of the agents that are reporting and have
+a score. Agents that are not reporting are counted beside the score, not
+averaged into it as 0: a workspace with laptops that come and go would
+otherwise never leave "critical". `confidence` is the share of agents the
+score covers.
+
+Two limits keep the number honest:
+
+- While any agent is poor, critical or not reporting, the score is held at 89
+  ("good"). `limited_by` is `worst_agent` or `offline`.
+- While a destination is failing for most of the agents that test it, the
+  score is held at 54 ("poor"). `limited_by` is `shared_destination`.
+
+Its `summary` says how many reporting agents need attention, names the worst
+one and any failing destination, and says how many agents are not reporting.
+The `health_score` alert rule compares against this number.
+
+The health summary view shows this score with its summary, the agents spread
+across the grades, the detected issues folded so that one fault is one row,
+and every agent ranked worst first with the reason for its score.
 
 The agent page's "Health score" tile shows the controller's score for that
 agent, so it matches the workspace health view. If the analysis cannot be
@@ -100,8 +130,23 @@ loaded it falls back to the average success rate of the agent's targets.
 
 A dead-end trace does not set the target's latency or loss on the map when
 ping or traffic tests cover the same pair, and hops that never answer are
-drawn as unknown, not critical. Route analysis records such a trace as 100%
-loss with no latency.
+drawn as unknown, not critical.
+
+Route analysis draws each agent's latest trace to each destination as one
+lane of hops. Each hop carries its position in the trace, so a router that
+did not answer leaves a visible gap, and its network name when a GeoIP
+database with ASN data is loaded. The view reads the trace this way:
+
+- A hop is marked for the delay it adds over the slowest hop before it (40 ms
+  or more is flagged, 100 ms or more is flagged red), not for its total
+  latency. Every hop after a slow link inherits the delay without causing it.
+- Loss at a hop that later hops do not show is the router ignoring probes.
+  It is drawn hollow and does not count against the route.
+- A trace that ran to the hop limit is "no answer", with the last hop that
+  replied, not 100% loss. Many hosts ignore traceroute, so ping decides
+  whether the destination is down.
+- A route that changed is described by how steady the new path is: settled on
+  a new path, or switching between paths, which is usually load balancing.
 
 ## Tuning
 

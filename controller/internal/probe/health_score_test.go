@@ -277,26 +277,99 @@ func TestScoreWorkspace(t *testing.T) {
 	unknown := AgentHealthSummary{AgentName: "new", IsOnline: true, Health: HealthVector{Grade: "unknown"}}
 
 	t.Run("an agent with nothing measured is left out, not counted as 0", func(t *testing.T) {
-		h := scoreWorkspace([]AgentHealthSummary{agent("a", 96, true), agent("b", 94, true), unknown})
+		h := scoreWorkspace([]AgentHealthSummary{agent("a", 96, true), agent("b", 94, true), unknown}, nil)
 		if h.OverallHealth != 95 || h.Grade != "excellent" || !strings.Contains(h.Summary, "1 with no results yet") {
 			t.Fatalf("%+v", h)
 		}
 	})
-	t.Run("one offline agent among many keeps the workspace from excellent", func(t *testing.T) {
-		agents := []AgentHealthSummary{agent("edge-7", 0, false)}
-		for i := 0; i < 19; i++ {
+	t.Run("agents that are not reporting are counted beside the score, not averaged in", func(t *testing.T) {
+		agents := []AgentHealthSummary{agent("edge-7", 0, false), agent("edge-8", 0, false)}
+		for i := 0; i < 18; i++ {
 			agents = append(agents, agent("ok", 100, true))
 		}
-		h := scoreWorkspace(agents)
-		if h.OverallHealth != workspaceTroubledCap || h.Grade != "good" || h.LimitedBy != "worst_agent" {
+		h := scoreWorkspace(agents, nil)
+		if h.OverallHealth != workspaceTroubledCap || h.Grade != "good" || h.LimitedBy != "offline" {
 			t.Fatalf("%+v", h)
 		}
-		if !strings.Contains(h.Summary, "edge-7") || !strings.Contains(h.Summary, "1 offline") {
+		if !strings.Contains(h.Summary, "All 18 reporting agents") || !strings.Contains(h.Summary, "2 of 20 agents are not reporting") {
+			t.Fatalf("summary: %s", h.Summary)
+		}
+		if h.Confidence != 0.9 {
+			t.Fatalf("confidence = %v, want 0.9", h.Confidence)
+		}
+	})
+	t.Run("a destination failing for most agents limits the workspace", func(t *testing.T) {
+		agents := []AgentHealthSummary{agent("a", 96, true), agent("b", 94, true), agent("c", 92, true)}
+		faults := []SharedFault{{Target: "hub", ProbeType: "TRAFFICSIM", Role: "destination", Failing: 3, Total: 3}}
+		h := scoreWorkspace(agents, faults)
+		if h.OverallHealth != workspaceSharedFaultCap || h.Grade != "poor" || h.LimitedBy != "shared_destination" {
+			t.Fatalf("%+v", h)
+		}
+		if !strings.Contains(h.Summary, "hub is failing for 3 of the 3 agents") {
 			t.Fatalf("summary: %s", h.Summary)
 		}
 	})
 	t.Run("nothing measured anywhere is unknown", func(t *testing.T) {
-		if h := scoreWorkspace([]AgentHealthSummary{unknown}); h.Grade != "unknown" {
+		if h := scoreWorkspace([]AgentHealthSummary{unknown}, nil); h.Grade != "unknown" {
+			t.Fatalf("%+v", h)
+		}
+		if h := scoreWorkspace([]AgentHealthSummary{agent("x", 0, false)}, nil); h.Grade != "unknown" || h.Summary != "No agent is reporting." {
+			t.Fatalf("%+v", h)
+		}
+	})
+}
+
+func pathEntry(target, probeType string, score float64) ProbeHealthEntry {
+	return ProbeHealthEntry{Target: target, ProbeType: probeType,
+		Health: HealthVector{OverallHealth: score, Grade: gradeFromScore(score), Summary: "Nothing gets through."}}
+}
+
+// One dead path among healthy ones must read as one dead path, not as
+// moderate loss everywhere, and a far end failing for everyone must not be
+// blamed on each agent that tests it.
+func TestAgentPathRollup(t *testing.T) {
+	t.Run("a dead path limits the agent instead of dragging the average to the floor", func(t *testing.T) {
+		entries := []ProbeHealthEntry{pathEntry("a", "PING", 96), pathEntry("b", "PING", 94), pathEntry("c", "PING", 98), pathEntry("d", "PING", 92), pathEntry("dead", "TRAFFICSIM", 0)}
+		h := scoreAgentPaths(entries, HealthVector{PacketLossScore: 0})
+		if h.OverallHealth != agentWorstPathHeadroom || h.LimitedBy != "worst_path" || !strings.Contains(h.Summary, "dead") {
+			t.Fatalf("%+v", h)
+		}
+	})
+	t.Run("a far end failing for most agents is left out of each agent", func(t *testing.T) {
+		var drafts []agentDraft
+		for id := uint(1); id <= 4; id++ {
+			hub := 0.0
+			if id == 4 {
+				hub = 90 // one agent still gets through
+			}
+			drafts = append(drafts, agentDraft{agent: agentInfo{ID: id, Name: fmt.Sprintf("site-%d", id)}, online: true,
+				entries: []ProbeHealthEntry{pathEntry("hub", "TRAFFICSIM", hub), pathEntry("dns", "PING", 95)}})
+		}
+		faults := markSharedFaults(drafts)
+		if len(faults) != 1 || faults[0].Target != "hub" || faults[0].Failing != 3 || faults[0].Total != 4 || faults[0].Role != "destination" {
+			t.Fatalf("faults: %+v", faults)
+		}
+		h := scoreAgentPaths(drafts[0].entries, HealthVector{})
+		if h.OverallHealth != 95 || h.Grade != "excellent" || !strings.Contains(h.Summary, "1 path is left out") {
+			t.Fatalf("failing agent: %+v", h)
+		}
+		if drafts[3].entries[0].SharedFault {
+			t.Fatal("the agent that gets through must keep its path")
+		}
+	})
+	t.Run("two agents are too few to call a failure shared", func(t *testing.T) {
+		drafts := []agentDraft{
+			{agent: agentInfo{ID: 1, Name: "a"}, entries: []ProbeHealthEntry{pathEntry("hub", "PING", 0)}},
+			{agent: agentInfo{ID: 2, Name: "b"}, entries: []ProbeHealthEntry{pathEntry("hub", "PING", 0)}},
+		}
+		if faults := markSharedFaults(drafts); len(faults) != 0 {
+			t.Fatalf("faults: %+v", faults)
+		}
+	})
+	t.Run("an agent whose every path is a shared fault has nothing of its own to score", func(t *testing.T) {
+		e := pathEntry("hub", "PING", 0)
+		e.SharedFault = true
+		if h := scoreAgentPaths([]ProbeHealthEntry{e}, HealthVector{}); h.Grade != "unknown" {
 			t.Fatalf("%+v", h)
 		}
 	})
