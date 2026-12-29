@@ -648,6 +648,16 @@ export const ProbeService = {
         );
         return data.data || [];
     },
+    /**
+     * Latest network summary (provider, public address) for every agent in a
+     * workspace, keyed by agent ID. One request, where netInfo() is one per agent.
+     */
+    async netInfoSummaries(workspaceId: number | string) {
+        const { data } = await request.get<{ data: Record<string, { internet_provider?: string; public_address?: string }> }>(
+            `/workspaces/${workspaceId}/agents/netinfo`
+        );
+        return data.data || {};
+    },
     // network information getter
     async netInfo(workspaceId: number | string, agentId: number | string) {
         const { data } = await request.get<ProbeData>(`/workspaces/${workspaceId}/agents/${agentId}/netinfo`);
