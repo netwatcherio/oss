@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+    pairProbeIds,
     groupProbesByTarget,
     findMatchingProbesByProbeId,
     findProbesByInitialTarget,
@@ -365,5 +366,27 @@ describe('groupReverseProbesByOwner', () => {
         ])
         expect(out[0]!.firstSeen).toBe('2025-01-01T00:00:00Z')
         expect(out[0]!.lastSeen).toBe('2025-05-01T00:00:00Z')
+    })
+})
+
+describe('pairProbeIds', () => {
+    const toAgent = (agentId: number) => [{ agent_id: agentId } as Target]
+    const main = probe(930, { type: 'AGENT', targets: toAgent(46) })
+
+    it('adds separate ping and traceroute probes toward the same agent', () => {
+        const ids = pairProbeIds(main, [
+            main,
+            probe(928, { type: 'PING', targets: toAgent(46) }),
+            probe(926, { type: 'MTR', targets: toAgent(46) }),
+            probe(900, { type: 'PING', targets: toAgent(47) }),             // another agent
+            probe(901, { type: 'PING', targets: toAgent(46), agent_id: 11 }), // another owner
+            probe(902, { type: 'TRAFFICSIM', targets: toAgent(46) }),        // not merged
+        ], 46)
+        expect([...ids].sort()).toEqual([926, 928, 930])
+    })
+
+    it('is just the probe when nothing else matches', () => {
+        expect([...pairProbeIds(main, [main], 46)]).toEqual([930])
+        expect(pairProbeIds(null, [main], 46).size).toBe(0)
     })
 })

@@ -184,6 +184,8 @@ export function faultNote(l: AgentMeshLink): string {
   const who = faultAgentOf(l)
   if (!who) return ''
   const other = l.fault_at === 'source' ? l.target_agent_name : l.source_agent_name
+  // An outage charged to one end means that end is offline.
+  if (l.outage) return `Counted against ${who} only: it is offline, and ${other} is not at fault for that.`
   return `Counted against ${who} only: its other paths fail too, while ${other}'s other paths work.`
 }
 
@@ -226,7 +228,11 @@ export function foldFaultPairs(pairs: MeshPair[]): PairRow[] {
 }
 
 /** What is failing at an agent, in the direction it fails. */
-export function faultSentence(f: MeshFault): string {
+export function faultSentence(f: MeshFault, offline = false): string {
+  if (offline) {
+    const n = f.failing
+    return `It is offline, so the ${n === 1 ? 'one path' : `${n} paths`} it shares ${n === 1 ? 'has' : 'have'} stopped working: nothing reaches it, and it is not testing outward.`
+  }
   const inF = f.in_failing ?? 0
   const outF = f.out_failing ?? 0
   const agents = (n: number | undefined) => `${n} ${n === 1 ? 'agent' : 'agents'}`

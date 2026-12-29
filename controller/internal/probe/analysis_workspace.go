@@ -91,13 +91,14 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 				PacketLoss:  stats.PacketLoss,
 				SampleCount: stats.Count,
 			}
-			h := computeHealthVector(m, noRouteData)
-			probeEntries = append(probeEntries, ProbeHealthEntry{
+			h := applyOutage(computeHealthVector(m, noRouteData), stats.Outage)
+			probeEntries = append(probeEntries, chargeOfflineFarEnd(ProbeHealthEntry{
 				Target:    stripPort(target),
 				ProbeType: "PING",
 				Health:    h,
 				Metrics:   m,
-			})
+				Outage:    stats.Outage,
+			}, agentByID, stats.TargetAgent))
 			agentLatencies = append(agentLatencies, stats.AvgLatency)
 			agentLoss = append(agentLoss, stats.PacketLoss)
 		}
@@ -126,13 +127,15 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 				})
 				continue
 			}
-			h := scoreMtrRollup(m, stats)
-			probeEntries = append(probeEntries, ProbeHealthEntry{
+			outage := traceOutage(key, stats, pingMetrics, trafficMetrics)
+			h := applyOutage(scoreMtrRollup(m, stats), outage)
+			probeEntries = append(probeEntries, chargeOfflineFarEnd(ProbeHealthEntry{
 				Target:    stripPort(target),
 				ProbeType: "MTR",
 				Health:    h,
 				Metrics:   m,
-			})
+				Outage:    outage,
+			}, agentByID, stats.TargetAgent))
 			if stats.Reached > 0 {
 				agentLatencies = append(agentLatencies, stats.AvgLatency)
 				agentJitterAvg = append(agentJitterAvg, stats.Jitter)
@@ -151,13 +154,14 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 				PacketLoss:  stats.PacketLoss,
 				SampleCount: stats.Count,
 			}
-			h := computeHealthVector(m, noRouteData)
-			probeEntries = append(probeEntries, ProbeHealthEntry{
+			h := applyOutage(computeHealthVector(m, noRouteData), stats.Outage)
+			probeEntries = append(probeEntries, chargeOfflineFarEnd(ProbeHealthEntry{
 				Target:    stripPort(target),
 				ProbeType: "TRAFFICSIM",
 				Health:    h,
 				Metrics:   m,
-			})
+				Outage:    stats.Outage,
+			}, agentByID, stats.TargetAgent))
 			agentLatencies = append(agentLatencies, stats.AvgRTT)
 			agentLoss = append(agentLoss, stats.PacketLoss)
 		}
@@ -191,8 +195,9 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 			probeEntries = append(probeEntries, ProbeHealthEntry{
 				Target:    "from " + inboundSrc(key),
 				ProbeType: "PING (inbound)",
-				Health:    computeHealthVector(m, noRouteData),
+				Health:    applyOutage(computeHealthVector(m, noRouteData), stats.Outage),
 				Metrics:   m,
+				Outage:    stats.Outage,
 			})
 			agentLatencies = append(agentLatencies, stats.AvgLatency)
 			agentLoss = append(agentLoss, stats.PacketLoss)
@@ -210,11 +215,13 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 			if stats.Reached == 0 && otherTestsReach(key, pingMetrics, trafficMetrics) {
 				continue // target only ignores traceroute probes
 			}
+			outage := traceOutage(key, stats, pingMetrics, trafficMetrics)
 			probeEntries = append(probeEntries, ProbeHealthEntry{
 				Target:    "from " + inboundSrc(key),
 				ProbeType: "MTR (inbound)",
-				Health:    scoreMtrRollup(m, stats),
+				Health:    applyOutage(scoreMtrRollup(m, stats), outage),
 				Metrics:   m,
+				Outage:    outage,
 			})
 			if stats.Reached > 0 {
 				agentLatencies = append(agentLatencies, stats.AvgLatency)
@@ -234,8 +241,9 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 			probeEntries = append(probeEntries, ProbeHealthEntry{
 				Target:    "from " + inboundSrc(key),
 				ProbeType: "TRAFFICSIM (inbound)",
-				Health:    computeHealthVector(m, noRouteData),
+				Health:    applyOutage(computeHealthVector(m, noRouteData), stats.Outage),
 				Metrics:   m,
+				Outage:    stats.Outage,
 			})
 			agentLatencies = append(agentLatencies, stats.AvgRTT)
 			agentLoss = append(agentLoss, stats.PacketLoss)
@@ -395,6 +403,22 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 }
 
 // ── Helpers ──
+
+// chargeOfflineFarEnd takes a path that stopped being answered off its own
+// agent's score when the far end is an agent that is offline: the outage is
+// that agent's, and it is already scored as offline.
+func chargeOfflineFarEnd(e ProbeHealthEntry, agents map[uint]agentInfo, targetAgent uint) ProbeHealthEntry {
+	if e.Outage == nil || e.Outage.Kind != outageUnanswered || targetAgent == 0 {
+		return e
+	}
+	far, ok := agents[targetAgent]
+	if !ok || time.Since(far.LastSeenAt) < time.Minute {
+		return e
+	}
+	e.SharedFault = true
+	e.Health.Summary = fmt.Sprintf("No replies for the last %s: %s is offline.", minutesPhrase(e.Outage.Minutes), far.Name)
+	return e
+}
 
 func buildFindings(health HealthVector, metrics ProbeMetrics, path *MtrPathAnalysis, signals []AnalysisSignal) []AnalysisFinding {
 	var findings []AnalysisFinding
@@ -720,6 +744,25 @@ func otherTestsReach(key string, ping map[string]pingStats, traffic map[string]t
 
 // scoreMtrRollup scores a traceroute-only rollup, taking into account
 // whether the traces arrived at all.
+// traceOutage is the outage a traceroute path ends in, weighed against the
+// other tests on the same path. Traces that stop arriving while ping or
+// simulated traffic still get through only show the target, or something in
+// front of it, starting to ignore traceroute probes: that is not an outage.
+// A traceroute that stopped being reported is one regardless.
+func traceOutage(key string, stats mtrStats, ping map[string]pingStats, traffic map[string]trafficStats) *PathOutage {
+	o := stats.Outage
+	if o == nil || o.Kind != outageUnanswered {
+		return o
+	}
+	if s, ok := ping[key]; ok && s.Count > 0 && s.Outage == nil && s.PacketLoss < 50 {
+		return nil
+	}
+	if s, ok := traffic[key]; ok && s.Count > 0 && s.Outage == nil && s.PacketLoss < 50 {
+		return nil
+	}
+	return o
+}
+
 func scoreMtrRollup(m ProbeMetrics, stats mtrStats) HealthVector {
 	in := healthInput{Metrics: m, RouteStability: noRouteData, Trace: &traceReach{Traces: stats.Count, Reached: stats.Reached}}
 	if stats.Reached == 0 {

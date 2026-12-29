@@ -104,3 +104,12 @@ describe('faults', () => {
     expect(faultSentence({ ...base, in_failing: 2, in_total: 2, out_failing: 2, out_total: 3 })).toContain('in both directions')
   })
 })
+
+describe('an offline agent in the mesh', () => {
+  it('says the agent is offline instead of comparing its other paths', () => {
+    const l = link(1, 2, 0, { fault_at: 'destination', outage: { kind: 'unanswered', since: '2026-01-10T11:00:00Z', minutes: 15 } })
+    expect(faultNote(l)).toBe('Counted against a2 only: it is offline, and a1 is not at fault for that.')
+    const f = { agent_id: 2, agent_name: 'a2', failing: 4, total: 4, in_failing: 2, in_total: 2, out_failing: 2, out_total: 2 }
+    expect(faultSentence(f, true)).toBe('It is offline, so the 4 paths it shares have stopped working: nothing reaches it, and it is not testing outward.')
+  })
+})

@@ -103,8 +103,20 @@ export interface ProbeHealthEntry {
     probe_type: string
     health: HealthVector
     metrics: ProbeMetrics
-    /** Fails because the far end is failing for most agents; left out of this agent's score */
+    /** Fails because the far end is offline or failing for most agents; left out of this agent's score */
     shared_fault?: boolean
+    /** How the path's results end, when they end in an outage. */
+    outage?: PathOutage
+}
+
+/**
+ * silent: results stopped arriving (the testing agent is offline or the test
+ * was removed). unanswered: results arrive but nothing in them got a reply.
+ */
+export interface PathOutage {
+    kind: 'silent' | 'unanswered'
+    since: string
+    minutes: number
 }
 
 /** A far end that is failing for most of the agents testing it */
@@ -200,6 +212,8 @@ export interface AgentMeshLink {
     probe_metrics: MeshProbeBreakdown[]
     /** The end the failure belongs to, when the other end's remaining paths work. */
     fault_at?: 'source' | 'destination'
+    /** How the path's results end, when they end in an outage. */
+    outage?: PathOutage
 }
 
 export interface MeshFault {

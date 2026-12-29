@@ -3,7 +3,7 @@
 // Thresholds match the connectivity matrix legend (healthy <5% loss and
 // <100 ms, critical >25% loss or >200 ms) so a probe page and its matrix cell
 // never disagree.
-import type { LinkStatus } from './status';
+import { STATUS_LABEL, STATUS_SEVERITY, type LinkStatus } from './status';
 import { calculateMOS, getMosQuality, getMosQualityLabel, type MosQuality } from './mos';
 
 export type MetricKey =
@@ -136,6 +136,90 @@ export interface PathSample {
     jitterMs?: number;
     /** Call quality the agent measured, when it did; otherwise it is estimated. */
     mosScore?: number;
+    /** Agent the measurements come from, for "no results from X". */
+    source?: string;
+    /** Where the period stopped being measured or answered, if it did. */
+    outage?: PathOutage;
+}
+
+export interface PathPoint {
+    /** When the result was taken, ms since epoch. */
+    t: number;
+    lossPct: number;
+}
+
+export interface PathOutage {
+    /**
+     * silent: results stopped arriving, so the measuring agent is offline or
+     * the probe stopped. unanswered: results keep arriving but every packet
+     * in them was lost, so the far end stopped responding.
+     */
+    kind: 'silent' | 'unanswered';
+    /** When it began, ms since epoch. */
+    sinceMs: number;
+    /** How long it had lasted by the end of the period. */
+    durationMs: number;
+    /** Results missing earlier in the period, in gaps that later recovered. */
+    missingMs: number;
+}
+
+const OUTAGE_MIN_MS = 3 * 60_000;
+
+/**
+ * Looks at when results were taken, not only at their values. A path whose
+ * agent went offline halfway through has perfect figures for the half it
+ * reported, so the figures alone call it healthy.
+ *
+ * Returns the outage the period ends in, if any: results that stopped
+ * arriving, or a run of results with every packet lost. `missingMs` adds up
+ * earlier gaps that recovered. Returns null when the period is covered.
+ */
+export function findOutage(points: PathPoint[], fromMs: number, toMs: number, nowMs = Date.now()): PathOutage | null {
+    const pts = points.filter(p => Number.isFinite(p.t)).sort((a, b) => a.t - b.t);
+    if (pts.length < 2) return null;
+    const end = Math.min(toMs, nowMs);
+    const gaps: number[] = [];
+    for (let i = 1; i < pts.length; i++) gaps.push(pts[i]!.t - pts[i - 1]!.t);
+    const sorted = [...gaps].sort((a, b) => a - b);
+    const spacing = sorted[Math.floor(sorted.length / 2)] ?? 0;
+    // Three missed results in a row, and never less than three minutes: one
+    // late report is not an outage.
+    const limit = Math.max(spacing * 3, OUTAGE_MIN_MS);
+
+    let missingMs = 0;
+    for (const g of gaps) if (g > limit) missingMs += g - spacing;
+
+    const last = pts[pts.length - 1]!;
+    if (end - last.t > limit && last.t >= fromMs - limit) {
+        return { kind: 'silent', sinceMs: last.t + spacing, durationMs: end - last.t - spacing, missingMs };
+    }
+
+    // The run of fully lost results the period ends with.
+    let i = pts.length;
+    while (i > 0 && pts[i - 1]!.lossPct >= 99.9) i--;
+    if (i > 0 && i < pts.length) {
+        const sinceMs = pts[i]!.t;
+        const durationMs = end - sinceMs;
+        if (durationMs > limit) return { kind: 'unanswered', sinceMs, durationMs, missingMs };
+    }
+    return null;
+}
+
+/** "25 minutes", "2 hours", "3 days". */
+export function fmtSpan(ms: number): string {
+    const mins = Math.max(1, Math.round(ms / 60_000));
+    const unit = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    if (mins < 90) return unit(mins, 'minute');
+    const hours = Math.round(mins / 60);
+    if (hours < 48) return unit(hours, 'hour');
+    return unit(Math.round(hours / 24), 'day');
+}
+
+function fmtClock(ms: number, nowMs = Date.now()): string {
+    const d = new Date(ms);
+    const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    if (d.toDateString() === new Date(nowMs).toDateString()) return time;
+    return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${time}`;
 }
 
 export interface Verdict {
@@ -153,6 +237,33 @@ export interface Verdict {
  */
 export function summarisePath(p: PathSample): Verdict {
     const target = p.target || 'the target';
+    if (p.outage) {
+        // The figures passed in describe the time before the outage.
+        const o = p.outage;
+        const before = p.samples > 0 && p.lossPct < 100
+            ? summarisePath({ ...p, outage: undefined })
+            : null;
+        const earlier = before
+            ? ` Before that: ${before.detail.charAt(0).toLowerCase()}${before.detail.slice(1)}`
+            : '';
+        const at = fmtClock(o.sinceMs);
+        const span = fmtSpan(o.durationMs);
+        if (o.kind === 'silent') {
+            const source = p.source || 'the agent';
+            return {
+                status: 'critical',
+                headline: `No results from ${source} since ${at}`,
+                detail: `${source.charAt(0).toUpperCase()}${source.slice(1)} stopped reporting on this path ${span} before the end of this period. It may be offline, or the probe may have been turned off, so nothing is known about the path since then.${earlier}`,
+                mos: before?.mos,
+            };
+        }
+        return {
+            status: 'critical',
+            headline: `${target} stopped responding at ${at}`,
+            detail: `Every packet sent in the last ${span} of this period went unanswered. ${target.charAt(0).toUpperCase()}${target.slice(1)} may be down or unreachable.${earlier}`,
+            mos: before?.mos,
+        };
+    }
     if (!p.samples) {
         return {
             status: 'unknown',
@@ -199,6 +310,34 @@ export function summarisePath(p: PathSample): Verdict {
 }
 
 /** Turns "5 targets, 1 critical, 1 degraded" into a sentence for an agent or workspace. */
+/**
+ * The verdict for a path measured two ways. Ping and simulated traffic can
+ * disagree (ICMP is often rate-limited or dropped where real traffic is not,
+ * and the reverse), so the worse of the two leads and the other is stated
+ * beside it. Health scores count both, so the page must show both.
+ */
+export function summariseTests(ping: PathSample | null, traffic: PathSample | null): Verdict {
+    const primary = ping ?? traffic;
+    if (!primary) return summarisePath({ target: '', samples: 0, avgLatencyMs: 0, lossPct: 0 });
+    // An outage is one statement about the path, not one per test.
+    if (!ping || !traffic || primary.outage) return summarisePath(primary);
+
+    const vp = summarisePath(ping);
+    const vt = summarisePath(traffic);
+    const trafficLeads = STATUS_SEVERITY[vt.status] > STATUS_SEVERITY[vp.status];
+    const lead = trafficLeads ? vt : vp;
+    const other = trafficLeads ? ping : traffic;
+    const otherStatus = (trafficLeads ? vp : vt).status;
+    const leadName = trafficLeads ? 'simulated traffic' : 'ping';
+    const otherName = trafficLeads ? 'Ping' : 'Simulated traffic';
+    const figures = `${fmtMs(other.avgLatencyMs)} average, ${other.lossPct === 0 ? 'no' : fmtPct(other.lossPct)} loss`;
+    const note = otherStatus === lead.status
+        ? `${otherName} on the same path agrees: ${figures}.`
+        : `This is from ${leadName}. ${otherName} on the same path is ${STATUS_LABEL[otherStatus].toLowerCase()}: ${figures}.`;
+    // Call quality comes from the traffic test when there is one: it measures it.
+    return { ...lead, detail: `${lead.detail} ${note}`, mos: vt.mos ?? lead.mos };
+}
+
 export function summariseTargets(counts: { total: number; critical: number; degraded: number; unknown: number }, names: string[] = []): Verdict {
     const { total, critical, degraded, unknown } = counts;
     if (total === 0) {

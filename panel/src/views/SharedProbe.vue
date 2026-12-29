@@ -18,7 +18,7 @@ import VueDatePicker from '@vuepic/vue-datepicker';
 import '@vuepic/vue-datepicker/dist/main.css';
 import { themeService, type Theme } from '@/services/themeService';
 import type { PingResult, MtrResult, TrafficSimResult, ProbeData, Probe } from '@/types';
-import { findProbesByInitialTarget } from '@/utils/probeGrouping';
+import { findProbesByInitialTarget, pairProbeIds } from '@/utils/probeGrouping';
 import { addProbeDataUnique, memoByRows } from '@/utils/probeData';
 import ProbeVerdict from '@/components/ProbeVerdict.vue';
 import ChartRangeBar from '@/components/ChartRangeBar.vue';
@@ -1002,10 +1002,13 @@ function buildAgentPairData(): typeof state.agentPairData {
     const allTrafficSimData = state.trafficSimData.filter(d => d.probe_id === mainProbeId);
     const forwardTrafficSimData = allTrafficSimData.filter(d => d.agent_id === sourceAgentId);
     const reverseTrafficSimData = allTrafficSimData.filter(d => d.agent_id === targetAgentId);
-    const allPingData = state.pingData.filter(d => d.probe_id === mainProbeId);
+    // Separate ping and traceroute probes toward the same agent are part of
+    // this path too. See pairProbeIds.
+    const related = pairProbeIds(probe.value, state.matchingProbes, targetAgentId);
+    const allPingData = state.pingData.filter(d => related.has(d.probe_id));
     const forwardPingData = allPingData.filter(d => d.agent_id === sourceAgentId);
     const reversePingData = allPingData.filter(d => d.agent_id === targetAgentId);
-    const allMtrData = state.mtrData.filter(d => d.probe_id === mainProbeId);
+    const allMtrData = state.mtrData.filter(d => related.has(d.probe_id));
     const forwardMtrData = allMtrData.filter(d => d.agent_id === sourceAgentId);
     const reverseMtrData = allMtrData.filter(d => d.agent_id === targetAgentId);
 
