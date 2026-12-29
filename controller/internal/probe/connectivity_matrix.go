@@ -277,6 +277,9 @@ type mtrStats struct {
 	Reached     int
 	TargetAgent uint
 	LastUpdated time.Time
+	// How the period ends, when it ends in an outage: no traces arriving
+	// at all, or traces that used to reach the target and no longer do.
+	Outage *PathOutage
 }
 
 // processProbeMetrics is a generic function to process probe metrics into matrix entries

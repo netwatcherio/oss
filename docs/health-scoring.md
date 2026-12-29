@@ -65,6 +65,45 @@ The same rule applies in each view:
 - **Health mesh:** no MTR penalty when the base test gets through.
 - **Workspace analysis:** the MTR entry is left out of the agent's averages.
 
+## Paths that go quiet or stop answering
+
+A score averages a period. That hides two things, so every ping,
+simulated-traffic and traceroute path is also checked for how its results *end*
+(`path_outage.go`):
+
+| Ends in | Meaning | Effect |
+|---|---|---|
+| **Unanswered**: results still arrive, but nothing in them got a reply | The far end stopped responding | The path scores 0, whatever the average says. "No replies for the last 25 minutes." |
+| **Silent**: results stopped arriving | The agent running the test is offline, or the test was removed | The path is graded *unknown* and left out of scores. Its last figures describe a time that has passed, so they do not count as healthy. |
+
+An outage is at least three results in a row and at least three minutes, so one
+late or lost result does not trigger it. A path where nothing ever answered is
+plain total loss and is scored as before.
+
+When the far end is an agent that is offline, the outage is that agent's:
+
+- On agent cards and the health summary, a path toward an offline agent is left
+  out of the tester's score, like a fault at the far end.
+- In the health mesh, paths to and from an offline agent score 0 and are charged
+  to it alone. Its peers keep the score their other paths earn.
+
+The probe page applies the same check to the period on screen
+(`findOutage` in `panel/src/utils/metricGuide.ts`): the verdict reads "No results
+from *agent* since 11:10" or "*target* stopped responding at 11:10", and the
+figures after it describe the time before.
+
+An agent-to-agent probe's page also shows ping and traceroute results from any
+separate PING or MTR probe the same agent runs toward the same agent
+(`pairProbeIds`). Agent scores count those paths, so the page has to show them.
+When a path has both ping and simulated traffic, the verdict leads with the worse
+of the two and states the other beside it.
+
+Traceroutes get one extra rule, for the same reason dead ends do. Traces that
+used to arrive and no longer do are an outage only when no other test contradicts
+them: if ping or simulated traffic on the same path still gets through, the target
+has only started ignoring traceroute probes and the score is left alone.
+Traceroute results that stop being reported are an outage either way.
+
 ## Agent and workspace scores
 
 An agent's score is the average of the scores of its own paths, then limited

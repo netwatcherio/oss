@@ -503,6 +503,8 @@ type pingStats struct {
 	Count       int
 	TargetAgent uint   // Agent ID if target is an agent, 0 otherwise
 	ProbeAgents []uint // All unique probe agent IDs (owners) that contributed to these metrics
+	// How the period ends, when it ends in an outage. Nil otherwise.
+	Outage *PathOutage
 }
 
 type trafficStats struct {
@@ -511,6 +513,8 @@ type trafficStats struct {
 	Count       int
 	TargetAgent uint   // Track if this is targeting another agent
 	ProbeAgents []uint // All unique probe agent IDs (owners) that contributed to these metrics
+	// How the period ends, when it ends in an outage. Nil otherwise.
+	Outage *PathOutage
 }
 
 // applyProbePlan annotates a ProbeEndpointDetail with the MTR / PING /

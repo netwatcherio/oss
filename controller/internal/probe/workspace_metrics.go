@@ -23,6 +23,18 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
+// windowFromUnix builds a reportWindow from the query's unix seconds, where
+// 0 means no such row.
+func windowFromUnix(first, last, lastAnswered uint64) reportWindow {
+	at := func(v uint64) time.Time {
+		if v == 0 {
+			return time.Time{}
+		}
+		return time.Unix(int64(v), 0).UTC()
+	}
+	return reportWindow{First: at(first), Last: at(last), LastAnswered: at(lastAnswered)}
+}
+
 // agentIDInList renders agent IDs as a ClickHouse IN-list body.
 func agentIDInList(agentIDs []uint) string {
 	parts := make([]string, len(agentIDs))
@@ -55,6 +67,7 @@ const probeAgentsCSVExpr = `arrayStringConcat(arrayMap(x -> toString(x), groupUn
 
 func getWorkspacePingMetricsAggregated(ctx context.Context, ch *sql.DB, agentIDs []uint, from time.Time) (map[string]pingStats, error) {
 	const kind = "PING"
+	now := time.Now().UTC()
 	results := make(map[string]pingStats)
 	if len(agentIDs) == 0 {
 		return results, nil
@@ -69,7 +82,10 @@ SELECT
     %s                                                       AS probe_agents,
     avg(JSONExtractFloat(payload_raw, 'avg_rtt')) / 1000000  AS avg_latency,
     avg(JSONExtractFloat(payload_raw, 'packet_loss'))        AS packet_loss,
-    count()                                                  AS cnt
+    count()                                                  AS cnt,
+    toUnixTimestamp(min(created_at))                         AS first_at,
+    toUnixTimestamp(max(created_at))                         AS last_at,
+    toUnixTimestamp(maxIf(created_at, JSONExtractFloat(payload_raw, 'packet_loss') < 99.5)) AS last_answered
 FROM probe_data
 WHERE type = 'PING'
   AND agent_id IN (%s)
@@ -89,10 +105,10 @@ GROUP BY agent_id, target
 	var firstScanErr error
 
 	for rows.Next() {
-		var agentID, targetAgent, cnt uint64
+		var agentID, targetAgent, cnt, firstAt, lastAt, lastAnswered uint64
 		var target, probeAgents string
 		var lat, loss float64
-		if err := rows.Scan(&agentID, &target, &targetAgent, &probeAgents, &lat, &loss, &cnt); err != nil {
+		if err := rows.Scan(&agentID, &target, &targetAgent, &probeAgents, &lat, &loss, &cnt, &firstAt, &lastAt, &lastAnswered); err != nil {
 			if scanErrs == 0 {
 				firstScanErr = err
 			}
@@ -108,6 +124,7 @@ GROUP BY agent_id, target
 			Count:       int(cnt),
 			TargetAgent: uint(targetAgent),
 			ProbeAgents: parseUintCSV(probeAgents),
+			Outage:      detectOutage(windowFromUnix(firstAt, lastAt, lastAnswered), int(cnt), now),
 		}
 	}
 	if scanErrs > 0 {
@@ -122,6 +139,7 @@ GROUP BY agent_id, target
 
 func getWorkspaceTrafficSimMetricsAggregated(ctx context.Context, ch *sql.DB, agentIDs []uint, from time.Time) (map[string]trafficStats, error) {
 	const kind = "TRAFFICSIM"
+	now := time.Now().UTC()
 	results := make(map[string]trafficStats)
 	if len(agentIDs) == 0 {
 		return results, nil
@@ -136,7 +154,10 @@ SELECT
     %s                                                  AS probe_agents,
     avg(JSONExtractFloat(payload_raw, 'averageRTT'))    AS avg_rtt,
     avg(JSONExtractFloat(payload_raw, 'lossPercentage')) AS packet_loss,
-    count()                                             AS cnt
+    count()                                             AS cnt,
+    toUnixTimestamp(min(created_at))                    AS first_at,
+    toUnixTimestamp(max(created_at))                    AS last_at,
+    toUnixTimestamp(maxIf(created_at, JSONExtractFloat(payload_raw, 'lossPercentage') < 99.5)) AS last_answered
 FROM probe_data
 WHERE type = 'TRAFFICSIM'
   AND agent_id IN (%s)
@@ -156,10 +177,10 @@ GROUP BY agent_id, target
 	var firstScanErr error
 
 	for rows.Next() {
-		var agentID, targetAgent, cnt uint64
+		var agentID, targetAgent, cnt, firstAt, lastAt, lastAnswered uint64
 		var target, probeAgents string
 		var rtt, loss float64
-		if err := rows.Scan(&agentID, &target, &targetAgent, &probeAgents, &rtt, &loss, &cnt); err != nil {
+		if err := rows.Scan(&agentID, &target, &targetAgent, &probeAgents, &rtt, &loss, &cnt, &firstAt, &lastAt, &lastAnswered); err != nil {
 			if scanErrs == 0 {
 				firstScanErr = err
 			}
@@ -175,6 +196,7 @@ GROUP BY agent_id, target
 			Count:       int(cnt),
 			TargetAgent: uint(targetAgent),
 			ProbeAgents: parseUintCSV(probeAgents),
+			Outage:      detectOutage(windowFromUnix(firstAt, lastAt, lastAnswered), int(cnt), now),
 		}
 	}
 	if scanErrs > 0 {
@@ -199,6 +221,7 @@ func mtrHopNumExpr(field string) string {
 // compatibility.
 func getWorkspaceMTRMetricsAggregated(ctx context.Context, ch *sql.DB, agentIDs []uint, from time.Time) (map[string]mtrStats, error) {
 	const kind = "MTR"
+	now := time.Now().UTC()
 	results := make(map[string]mtrStats)
 	if len(agentIDs) == 0 {
 		return results, nil
@@ -216,7 +239,10 @@ SELECT
     avgIf(%s, reached)               AS jitter,
     count()                          AS cnt,
     countIf(reached)                 AS reached_cnt,
-    max(created_at)                  AS last_updated
+    max(created_at)                  AS last_updated,
+    toUnixTimestamp(min(created_at)) AS first_at,
+    toUnixTimestamp(max(created_at)) AS last_at,
+    toUnixTimestamp(maxIf(created_at, reached)) AS last_reached
 FROM (
     SELECT
         agent_id,
@@ -253,11 +279,11 @@ GROUP BY agent_id, tgt
 	var firstScanErr error
 
 	for rows.Next() {
-		var agentID, targetAgent, cnt, reached uint64
+		var agentID, targetAgent, cnt, reached, firstAt, lastAt, lastReached uint64
 		var target string
 		var lat, loss, jitter float64
 		var last time.Time
-		if err := rows.Scan(&agentID, &target, &targetAgent, &lat, &loss, &jitter, &cnt, &reached, &last); err != nil {
+		if err := rows.Scan(&agentID, &target, &targetAgent, &lat, &loss, &jitter, &cnt, &reached, &last, &firstAt, &lastAt, &lastReached); err != nil {
 			if scanErrs == 0 {
 				firstScanErr = err
 			}
@@ -275,6 +301,7 @@ GROUP BY agent_id, tgt
 			Reached:     int(reached),
 			TargetAgent: uint(targetAgent),
 			LastUpdated: last,
+			Outage:      detectOutage(windowFromUnix(firstAt, lastAt, lastReached), int(cnt), now),
 		}
 	}
 	if scanErrs > 0 {

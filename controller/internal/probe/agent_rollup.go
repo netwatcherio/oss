@@ -147,7 +147,7 @@ func scoreAgentPaths(entries []ProbeHealthEntry, components HealthVector) Health
 		}
 		return HealthVector{
 			Grade: "unknown", RouteStability: 100, MosScore: 1.0,
-			Summary: "Every path it tests ends somewhere that is failing for most agents, so there is nothing of its own to score.",
+			Summary: "Every path it tests ends somewhere that is offline or failing for most agents, so there is nothing of its own to score.",
 		}
 	}
 
@@ -176,7 +176,7 @@ func scoreAgentPaths(entries []ProbeHealthEntry, components HealthVector) Health
 		if shared == 1 {
 			noun = "path is"
 		}
-		h.Summary = strings.TrimSpace(h.Summary) + fmt.Sprintf(" %d %s left out because the far end is failing for most agents.", shared, noun)
+		h.Summary = strings.TrimSpace(h.Summary) + fmt.Sprintf(" %d %s left out because the far end is offline or failing for most agents.", shared, noun)
 	}
 	return h
 }

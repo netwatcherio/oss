@@ -61,6 +61,8 @@ type AgentMeshLink struct {
 	// of that end: the other end's remaining paths are fine. Such a path
 	// counts against that end only.
 	FaultAt string `json:"fault_at,omitempty"`
+	// Outage is set when the path's results end in an outage.
+	Outage *PathOutage `json:"outage,omitempty"`
 }
 
 // MeshFault is an agent whose paths fail while its peers' other paths work.
@@ -237,13 +239,35 @@ func buildHealthMesh(
 		ta.samples += samples
 	}
 
+	// How each pair's results end, per probe type.
+	outages := make(map[meshPairKey]map[string]*PathOutage)
+	noteOutage := func(key string, targetAgent uint, probeType string, o *PathOutage) {
+		if o == nil {
+			return
+		}
+		var srcID uint64
+		if i := strings.IndexByte(key, ':'); i > 0 {
+			fmt.Sscanf(key[:i], "%d", &srcID)
+		}
+		pk := meshPairKey{src: uint(srcID), dst: targetAgent}
+		if outages[pk] == nil {
+			outages[pk] = make(map[string]*PathOutage)
+		}
+		outages[pk][probeType] = o
+	}
+	online := func(id uint) bool { return time.Since(agentByID[id].LastSeenAt) < time.Minute }
+
 	for key, s := range pingMetrics {
 		accumulate(key, s.TargetAgent, "PING", s.AvgLatency, s.PacketLoss, 0, s.Count)
+		noteOutage(key, s.TargetAgent, "PING", s.Outage)
 	}
 	// Pairs whose traceroutes never arrived, with how many were tried.
 	deadEndTraces := make(map[meshPairKey]int)
 	for key, s := range mtrMetrics {
 		accumulate(key, s.TargetAgent, "MTR", s.AvgLatency, s.PacketLoss, s.Jitter, s.Count)
+		// Only read when traceroute is the pair's sole test, so there is no
+		// other test to weigh it against.
+		noteOutage(key, s.TargetAgent, "MTR", s.Outage)
 		if s.Count > 0 && s.Reached == 0 {
 			var srcID uint64
 			if i := strings.IndexByte(key, ':'); i > 0 {
@@ -254,6 +278,7 @@ func buildHealthMesh(
 	}
 	for key, s := range trafficMetrics {
 		accumulate(key, s.TargetAgent, "TRAFFICSIM", s.AvgRTT, s.PacketLoss, 0, s.Count)
+		noteOutage(key, s.TargetAgent, "TRAFFICSIM", s.Outage)
 	}
 
 	// Links: one per directed pair, worst health first so the chord
@@ -306,6 +331,35 @@ func buildHealthMesh(
 			h.Grade = gradeFromScore(h.OverallHealth)
 		}
 
+		// How the period ends outranks its average: a path that stopped
+		// answering, or whose agent stopped reporting, is not working now.
+		outage := outages[pk][baseSource]
+		faultAt := ""
+		if outage != nil {
+			switch outage.Kind {
+			case outageUnanswered:
+				h = applyOutage(h, outage)
+				if !online(pk.dst) {
+					// The far end is an agent that is itself offline.
+					faultAt = "destination"
+					h.Summary = fmt.Sprintf("No replies for the last %s: %s is offline.", minutesPhrase(outage.Minutes), agentByID[pk.dst].Name)
+				}
+			case outageSilent:
+				if !online(pk.src) {
+					// Its last figures describe a time that has passed.
+					h = HealthVector{
+						RouteStability: 100, MosScore: 1.0, OverallHealth: 0, Grade: gradeFromScore(0), LimitedBy: "outage",
+						Summary: fmt.Sprintf("No results for the last %s: %s is offline, so it is not testing this path.", minutesPhrase(outage.Minutes), agentByID[pk.src].Name),
+					}
+					faultAt = "source"
+				} else {
+					// The agent is up but this test went quiet, most likely
+					// because it was removed. Keep the score, and say so.
+					h.Summary = strings.TrimSpace(h.Summary + fmt.Sprintf(" No results for the last %s, so this describes the path before then.", minutesPhrase(outage.Minutes)))
+				}
+			}
+		}
+
 		types := make([]string, 0, len(acc.byType))
 		breakdown := make([]MeshProbeBreakdown, 0, len(acc.byType))
 		totalSamples := 0
@@ -331,6 +385,8 @@ func buildHealthMesh(
 			BaseSource:      baseSource,
 			MtrPenalty:      penalty,
 			ProbeMetrics:    breakdown,
+			FaultAt:         faultAt,
+			Outage:          outage,
 		})
 	}
 
@@ -422,7 +478,8 @@ func attributeMeshFaults(links []AgentMeshLink) []MeshFault {
 	// First the broad failures, where direction says which end it is.
 	for i := range links {
 		l := &links[i]
-		if !failing(l) {
+		// An end known to be offline is already charged with the path.
+		if !failing(l) || l.FaultAt != "" {
 			continue
 		}
 		src, dst := get(l.SourceAgentID), get(l.TargetAgentID)

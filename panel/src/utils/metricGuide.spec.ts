@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
     describeProbes, describeRange, fmtMs, fmtPct, rateLatency, rateLoss, rateJitter, rateMos,
-    summarisePath, summariseTargets,
+    summarisePath, summariseTargets, summariseTests, findOutage, fmtSpan,
 } from './metricGuide';
 
 describe('ratings match the connectivity matrix thresholds', () => {
@@ -122,5 +122,106 @@ describe('summarisePath with measured call quality', () => {
         expect(v.mos?.score).toBe(3.2);
         expect(v.detail).toContain('Call quality is');
         expect(v.detail).not.toContain('Estimated');
+    });
+});
+
+describe('findOutage', () => {
+    const T0 = Date.UTC(2026, 0, 10, 12, 0, 0);
+    const min = 60_000;
+    // One result a minute from T0 for `n` minutes, with the given loss.
+    const run = (n: number, lossPct = 0, startMin = 0) =>
+        Array.from({ length: n }, (_, i) => ({ t: T0 + (startMin + i) * min, lossPct }));
+    const to = T0 + 90 * min;
+
+    it('finds nothing wrong with a fully covered period', () => {
+        expect(findOutage(run(90), T0, to, to + min)).toBeNull();
+    });
+
+    it('notices results that stopped arriving', () => {
+        // The agent reported cleanly for 40 minutes, then went offline.
+        const o = findOutage(run(40), T0, to, to + min)!;
+        expect(o.kind).toBe('silent');
+        expect(o.sinceMs).toBe(T0 + 40 * min);
+        expect(o.durationMs).toBe(50 * min);
+    });
+
+    it('notices a far end that stopped answering', () => {
+        const o = findOutage([...run(60), ...run(30, 100, 60)], T0, to, to)!;
+        expect(o.kind).toBe('unanswered');
+        expect(o.sinceMs).toBe(T0 + 60 * min);
+        expect(o.durationMs).toBe(30 * min);
+    });
+
+    it('does not call one late or lost result an outage', () => {
+        expect(findOutage(run(88), T0, to, to)).toBeNull();
+        expect(findOutage([...run(89), ...run(1, 100, 89)], T0, to, to)).toBeNull();
+    });
+
+    it('measures a live period up to now, not to its future end', () => {
+        expect(findOutage(run(60), T0, T0 + 600 * min, T0 + 61 * min)).toBeNull();
+    });
+
+    it('leaves a period with no answers at all to the plain verdict', () => {
+        expect(findOutage(run(90, 100), T0, to, to)).toBeNull();
+    });
+
+    it('adds up earlier gaps that recovered', () => {
+        const o = findOutage([...run(20), ...run(20, 0, 40), ...run(20, 100, 60)], T0, T0 + 80 * min, T0 + 80 * min)!;
+        expect(o.kind).toBe('unanswered');
+        expect(o.missingMs).toBe(20 * min);
+    });
+});
+
+describe('summarisePath with an outage', () => {
+    const base = { target: 'Branch office', source: 'Data centre', samples: 40, avgLatencyMs: 17.5, lossPct: 0 };
+    const sinceMs = new Date(2026, 0, 10, 11, 5).getTime();
+
+    it('does not call a path healthy when its agent stopped reporting', () => {
+        const v = summarisePath({ ...base, outage: { kind: 'silent', sinceMs, durationMs: 47 * 60_000, missingMs: 0 } });
+        expect(v.status).toBe('critical');
+        expect(v.headline).toMatch(/^No results from Data centre since /);
+        expect(v.detail).toContain('stopped reporting on this path 47 minutes before the end of this period');
+        expect(v.detail).toContain('Before that: replies took 17.5 ms on average');
+    });
+
+    it('says when the far end stopped answering', () => {
+        const v = summarisePath({ ...base, outage: { kind: 'unanswered', sinceMs, durationMs: 20 * 60_000, missingMs: 0 } });
+        expect(v.status).toBe('critical');
+        expect(v.headline).toMatch(/^Branch office stopped responding at /);
+        expect(v.detail).toContain('Every packet sent in the last 20 minutes of this period went unanswered');
+    });
+
+    it('formats spans', () => {
+        expect(fmtSpan(60_000)).toBe('1 minute');
+        expect(fmtSpan(5 * 3600_000)).toBe('5 hours');
+    });
+});
+
+describe('summariseTests', () => {
+    const good = { target: 'Branch office', samples: 60, avgLatencyMs: 14.5, lossPct: 0 };
+
+    it('leads with ping when ping is the worse test', () => {
+        const v = summariseTests({ ...good, lossPct: 30 }, { ...good, mosScore: 4.4 });
+        expect(v.status).toBe('critical');
+        expect(v.detail).toContain('This is from ping. Simulated traffic on the same path is healthy: 14.5 ms average, no loss.');
+        // Call quality is the measured one, from the traffic test.
+        expect(v.mos?.score).toBe(4.4);
+    });
+
+    it('leads with simulated traffic when that is worse', () => {
+        const v = summariseTests(good, { ...good, lossPct: 8 });
+        expect(v.status).toBe('degraded');
+        expect(v.detail).toContain('This is from simulated traffic. Ping on the same path is healthy');
+    });
+
+    it('says so when both agree', () => {
+        const v = summariseTests(good, good);
+        expect(v.status).toBe('healthy');
+        expect(v.detail).toContain('Simulated traffic on the same path agrees: 14.5 ms average, no loss.');
+    });
+
+    it('is the plain verdict with one test', () => {
+        expect(summariseTests(null, good)).toEqual(summarisePath(good));
+        expect(summariseTests(good, null)).toEqual(summarisePath(good));
     });
 });

@@ -647,3 +647,21 @@ function canonicalTargetKey(probe: Probe): string | null {
     const normalized = s.toLowerCase().replace(/\.+$/, "");
     return `host:${normalized}`;
 }
+/**
+ * Probe ids whose ping and traceroute results belong on an agent-to-agent
+ * probe's page: the probe itself, plus any separate PING or MTR probe the
+ * same agent runs toward the same agent. Health scores already count those,
+ * so leaving them off the page hides what the score is made of.
+ */
+export function pairProbeIds(main: Probe | null | undefined, candidates: Probe[], targetAgentId: number | undefined): Set<number> {
+    const ids = new Set<number>();
+    if (!main) return ids;
+    ids.add(main.id);
+    if (targetAgentId == null) return ids;
+    for (const p of candidates) {
+        if (p.id === main.id || p.agent_id !== main.agent_id) continue;
+        if (p.type !== 'PING' && p.type !== 'MTR') continue;
+        if ((p.targets ?? []).some(t => t.agent_id === targetAgentId)) ids.add(p.id);
+    }
+    return ids;
+}

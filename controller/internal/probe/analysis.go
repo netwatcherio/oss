@@ -187,6 +187,9 @@ type ProbeHealthEntry struct {
 	// SharedFault marks a path that fails because the far end is failing for
 	// most agents. It is left out of this agent's score.
 	SharedFault bool `json:"shared_fault,omitempty"`
+	// Outage is set when the path's results end in an outage: the far end
+	// stopped answering, or the results stopped arriving.
+	Outage *PathOutage `json:"outage,omitempty"`
 }
 
 // AgentHealthSummary is the health summary for a single agent

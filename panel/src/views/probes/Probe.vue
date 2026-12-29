@@ -24,7 +24,7 @@ import { isServiceType, targetTitle } from "@/utils/serviceResults";
 
 // NEW: API services wired to your new endpoints
 import {AgentService, ProbeDataService, ProbeService, WorkspaceService} from "@/services/apiService";
-import {findMatchingProbesByProbeId, findProbesByInitialTarget} from "@/utils/probeGrouping";
+import {findMatchingProbesByProbeId, findProbesByInitialTarget, pairProbeIds} from "@/utils/probeGrouping";
 import {addProbeDataUnique, addProbeDataUniqueMany, memoByRows} from "@/utils/probeData";
 import ProbeVerdict from "@/components/ProbeVerdict.vue";
 import ChartRangeBar from "@/components/ChartRangeBar.vue";
@@ -1016,10 +1016,14 @@ function rebuildAgentPairData(): void {
   const allTrafficSimData = state.trafficSimData.filter(d => d.probe_id === mainProbeId);
   const forwardTrafficSimData = allTrafficSimData.filter(d => d.agent_id === sourceAgentId);
   const reverseTrafficSimData = allTrafficSimData.filter(d => d.agent_id === targetAgentId);
-  const allPingData = state.pingData.filter(d => d.probe_id === mainProbeId);
+  // Ping and traceroute may also come from separate probes this agent runs
+  // toward the same agent. They are part of this path, and the health scores
+  // count them, so they are shown here too.
+  const related = pairProbeIds(state.probe, state.probes, targetAgentId);
+  const allPingData = state.pingData.filter(d => related.has(d.probe_id));
   const forwardPingData = allPingData.filter(d => d.agent_id === sourceAgentId);
   const reversePingData = allPingData.filter(d => d.agent_id === targetAgentId);
-  const allMtrData = state.mtrData.filter(d => d.probe_id === mainProbeId);
+  const allMtrData = state.mtrData.filter(d => related.has(d.probe_id));
   const forwardMtrData = allMtrData.filter(d => d.agent_id === sourceAgentId);
   const reverseMtrData = allMtrData.filter(d => d.agent_id === targetAgentId);
   const forwardRperfData = state.rperfData.filter(d => d.probe_id === mainProbeId);
@@ -1636,6 +1640,10 @@ const handleLiveProbeData = (data: ProbeDataEvent) => {
         }
       }
       if (pair) addToPair(pair);
+    } else if (pairProbeIds(state.probe, state.probes, state.agentPairData[0]?.targetAgentId).has(data.probe_id)) {
+      // A separate ping or traceroute probe toward the same agent.
+      const forwardPair = state.agentPairData[0];
+      if (forwardPair && data.agent_id === forwardPair.sourceAgentId) addToPair(forwardPair);
     } else if (recipProbeId && data.probe_id === recipProbeId) {
       // Legacy dual-probe format: reverse data lives under the reciprocal probe's ID
       const reversePair = state.agentPairData.find(p => p.probeId === recipProbeId);

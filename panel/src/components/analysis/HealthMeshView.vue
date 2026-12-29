@@ -65,6 +65,7 @@ const counts = computed(() => countMesh(mesh.value, pairs.value))
 const rows = computed(() => agentRows(mesh.value))
 const shownRows = computed(() => (showAllAgents.value ? rows.value : rows.value.slice(0, AGENTS_SHOWN)))
 const faults = computed(() => mesh.value?.faults ?? [])
+const isOffline = (id: number) => mesh.value?.nodes.find(n => n.agent_id === id)?.is_online === false
 
 const filtered = computed(() => filterPairs(pairs.value, { mode: mode.value, agentId: agentFilter.value, q: query.value }))
 const narrowed = computed(() => mode.value !== 'all' || agentFilter.value != null || query.value.trim() !== '')
@@ -175,7 +176,7 @@ usePolling(fetchMesh, 60000)
                 <span class="sev sev--critical"></span>
                 <span class="fault-main">
                   <span class="fault-title">{{ f.agent_name }}</span>
-                  <span class="fault-why">{{ faultSentence(f) }} These paths count against {{ f.agent_name }} alone.</span>
+                  <span class="fault-why">{{ faultSentence(f, isOffline(f.agent_id)) }} These paths count against {{ f.agent_name }} alone.</span>
                 </span>
                 <span class="fault-share">
                   <span class="share-bar"><span class="share-fill" :style="{ width: `${(f.failing / f.total) * 100}%` }"></span></span>
