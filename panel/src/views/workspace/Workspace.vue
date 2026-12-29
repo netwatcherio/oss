@@ -57,7 +57,7 @@ let agentPollInterval: ReturnType<typeof setInterval> | null = null;
 const state = reactive({
   workspace: {} as Workspace & { my_role?: Role },
   agents: [] as Agent[],
-  netInfoByAgent: {} as Record<number, NetInfoPayload>,
+  netInfoByAgent: {} as Record<number, { internet_provider?: string; public_address?: string }>,
   healthByAgent: null as Record<number, AgentTargetHealth> | null,
   ready: false,
   loading: true,
@@ -86,23 +86,32 @@ function clearFilters() {
 // Permissions based on user's role in this workspace
 const permissions = computed(() => usePermissions(state.workspace.my_role));
 
-// Fetch all net-infos for currently loaded agents and populate state
-async function fetchAllNetInfo(workspaceId: string) {
+// The provider line on the grid cards. It is an extra, so it never holds up
+// the page: it loads after the agents are on screen, and only for the grid.
+let netInfoLoadedFor = ''
+async function loadNetInfo(workspaceId: string) {
+  if (state.currentView !== 'grid' || netInfoLoadedFor === workspaceId || state.loadingNetInfo) return
   state.loadingNetInfo = true
   try {
-    return await Promise.all(
-        state.agents.map(async (agent) => {
+    try {
+      // One request for the whole workspace.
+      const all = await ProbeService.netInfoSummaries(workspaceId)
+      for (const [id, info] of Object.entries(all)) state.netInfoByAgent[Number(id)] = info
+    } catch (e) {
+      // A controller without the batch route: ask per agent, a few at a time
+      // so a large workspace does not open a request per agent at once.
+      const queue = [...state.agents]
+      const worker = async () => {
+        for (let agent = queue.shift(); agent; agent = queue.shift()) {
           try {
-            // Assumes ProbeService.netInfo returns an array of ProbeData for that agent
             const res = await ProbeService.netInfo(workspaceId, agent.id)
-            // Store
-            state.netInfoByAgent[agent.id] = res.payload as NetInfoPayload
-          } catch (e) {
-            // On per-agent error, just initialize empty so callers can rely on key presence
-            state.netInfoByAgent[agent.id] = {} as NetInfoPayload
-          }
-        })
-    )
+            state.netInfoByAgent[agent.id] = { internet_provider: (res.payload as NetInfoPayload)?.internet_provider }
+          } catch { /* no report for this agent */ }
+        }
+      }
+      await Promise.all(Array.from({ length: 6 }, worker))
+    }
+    netInfoLoadedFor = workspaceId
   } finally {
     state.loadingNetInfo = false
   }
@@ -186,7 +195,12 @@ async function refreshTargetHealth() {
 }
 
 // Coming back to the grid from another view: don't wait for the next tick.
-watch(() => state.currentView, v => { if (v === 'grid') refreshTargetHealth(); });
+watch(() => state.currentView, v => {
+  if (v !== 'grid') return;
+  refreshTargetHealth();
+  const id = router.currentRoute.value.params["wID"] as string;
+  if (id && state.agents.length) void loadNetInfo(id);
+});
 
 async function refreshAgents() {
   const id = router.currentRoute.value.params["wID"] as string;
@@ -213,15 +227,14 @@ async function loadWorkspace() {
     state.loading = true
     state.loadError = null
 
-    const ws = await WorkspaceService.get(id)
+    // Independent requests, so they go out together.
+    const [ws, res] = await Promise.all([WorkspaceService.get(id), AgentService.list(id)])
     state.workspace = ws as Workspace
-
-    const res = await AgentService.list(id)
     state.agents = res.data
     state.ready = state.agents.length > 0
 
-    // fetch all net infos for loaded agents
-    await fetchAllNetInfo(id)
+    // Not awaited: the page is usable without it.
+    void loadNetInfo(id)
   } catch (e) {
     console.error('Failed to load workspace:', e)
     const status = (e as any)?.response?.status

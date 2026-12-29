@@ -131,6 +131,18 @@ func panelAgents(api fiber.Router, db *gorm.DB, ch *sql.DB, deletionStore *delet
 		return c.JSON(fiber.Map{"data": globals})
 	})
 
+	// GET /workspaces/{id}/agents/netinfo — the latest network summary
+	// (provider, public address) for every agent in the workspace, in one
+	// query. Registered before the /:agentID group for the same reason as
+	// /global above.
+	as.Get("/netinfo", func(c *fiber.Ctx) error {
+		out, err := probe.WorkspaceNetInfoSummaries(c.UserContext(), ch, db, uintParam(c, "id"))
+		if err != nil {
+			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		}
+		return c.JSON(fiber.Map{"data": out})
+	})
+
 	// /workspaces/{id}/agents/{agentID}
 	aid := as.Group("/:agentID")
 
