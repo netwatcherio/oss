@@ -16,7 +16,10 @@
     </div>
 
     <!-- Chart Container -->
-    <div id="latencyGraph" ref="latencyGraph"></div>
+    <div class="chart-wrap">
+      <div id="latencyGraph" ref="latencyGraph"></div>
+      <div v-if="pendingLabel" class="range-pending" role="status">{{ pendingLabel }}</div>
+    </div>
 
     <!-- Controls Row -->
     <div class="controls-row">
@@ -57,6 +60,8 @@ import { themeService } from '@/services/themeService';
 import { chartChrome, cssVar, seriesColors } from '@/utils/tokens';
 import { calculateMOS, getMosQualityLabel } from '@/utils/mos';
 import MetricTile from '@/components/ui/MetricTile.vue';
+import { useChartRangeGestures } from '@/composables/useChartRangeGestures';
+import { RANGE_CHART_TOOLS, axisLimits, sameRange, type TimeRange } from '@/utils/timeRange';
 import { METRICS, fmtMs, fmtPct, rateJitter, rateLatency, rateLoss, rateMos } from '@/utils/metricGuide';
 import type { LinkStatus } from '@/utils/status';
 
@@ -484,7 +489,7 @@ export default defineComponent({
             show: true,
             offsetX: -5,
             offsetY: -5,
-            tools: { download: true, selection: true, zoom: true, zoomin: true, zoomout: true, pan: true, reset: true },
+            tools: { ...RANGE_CHART_TOOLS },
             autoSelected: 'zoom'
           },
           dropShadow: { enabled: false },
@@ -494,7 +499,8 @@ export default defineComponent({
               if (xaxis && xaxis.min && xaxis.max) {
                 const newFrom = new Date(xaxis.min);
                 const newTo = new Date(xaxis.max);
-                console.debug('[PingGraph] Zoomed to:', newFrom.toISOString(), '->', newTo.toISOString());
+                // A redraw reports the range it was given; only a real change goes up.
+                if (sameRange([newFrom, newTo], props.currentTimeRange as TimeRange | null)) return;
                 emit('time-range-change', [newFrom, newTo]);
               }
             },
@@ -517,6 +523,7 @@ export default defineComponent({
         markers: { size: [0, 0, 0, 0], strokeWidth: 0, hover: { sizeOffset: 3 } },
         xaxis: {
           type: 'datetime',
+          ...axisLimits(props.currentTimeRange as TimeRange | null, decimated.length ? ts(decimated[decimated.length - 1]) : undefined),
           labels: { style: { colors: colors.labelColor, fontSize: '12px' }, datetimeUTC: false },
           axisBorder: { color: colors.axisBorder },
           axisTicks: { color: colors.axisBorder }
@@ -528,7 +535,7 @@ export default defineComponent({
             min: 0,
             max: yMax,
             tickAmount: 8,
-            labels: { style: { colors: colors.labelColor, fontSize: '12px' }, formatter: (v: number) => v.toFixed(0) }
+            labels: { style: { colors: colors.labelColor, fontSize: '12px' }, formatter: (v: number) => (v == null ? '' : v.toFixed(0)) }
           },
           {
             seriesName: SERIES.avg,
@@ -551,7 +558,7 @@ export default defineComponent({
             min: 0,
             max: 100,
             tickAmount: 5,
-            labels: { style: { colors: colors.labelColor, fontSize: '12px' }, formatter: (v: number) => `${v.toFixed(0)}%` }
+            labels: { style: { colors: colors.labelColor, fontSize: '12px' }, formatter: (v: number) => (v == null ? '' : `${v.toFixed(0)}%`) }
           }
         ],
         tooltip: {
@@ -562,7 +569,7 @@ export default defineComponent({
           x: { format: 'dd MMM HH:mm:ss' },
           y: {
             formatter: (y: number, { seriesIndex }: { seriesIndex: number }) =>
-                typeof y !== 'undefined' ? (seriesIndex <= 2 ? `${y.toFixed(1)} ms` : `${y.toFixed(1)}%`) : y
+                y != null ? (seriesIndex <= 2 ? `${y.toFixed(1)} ms` : `${y.toFixed(1)}%`) : y
           },
           custom: function({ series, seriesIndex, dataPointIndex, w }: any) {
             const timestamp = w.config.series[0].data[dataPointIndex]?.x;
@@ -664,9 +671,18 @@ export default defineComponent({
     // place. Watching identity + length avoids deep-traversing every row on
     // each change, and redraws are coalesced to one per frame.
     watch(() => [props.pingResults, props.pingResults?.length], scheduleDraw);
+    // The page's range moved (another chart, the range bar, the picker): follow it.
+    watch(() => [props.currentTimeRange?.[0]?.getTime(), props.currentTimeRange?.[1]?.getTime()], scheduleDraw);
+
+    const { pendingLabel } = useChartRangeGestures(
+      latencyGraph,
+      () => props.currentTimeRange as TimeRange | null,
+      range => emit('time-range-change', range),
+    );
 
     return {
       latencyGraph,
+      pendingLabel,
       statistics,
       tiles,
       lastHourStats,
@@ -683,6 +699,12 @@ export default defineComponent({
 </script>
 
 <style scoped>
+.chart-wrap { position: relative; }
+.range-pending {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; pointer-events: none;
+  padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  background: var(--nw-text); color: var(--nw-surface); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
 .latency-graph-container {
   background: var(--nw-surface);
   border-radius: 12px;
