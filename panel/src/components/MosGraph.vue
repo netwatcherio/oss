@@ -8,7 +8,10 @@
       />
     </div>
     <!-- Chart Container -->
-    <div id="mosGraph" ref="mosGraph"></div>
+    <div class="chart-wrap">
+      <div id="mosGraph" ref="mosGraph"></div>
+      <div v-if="pendingLabel" class="range-pending" role="status">{{ pendingLabel }}</div>
+    </div>
 
     <!-- No data message -->
     <div v-if="!hasData" class="no-data-message">
@@ -27,6 +30,8 @@ import { themeService } from '@/services/themeService';
 import { chartChrome, seriesColors } from '@/utils/tokens';
 import { calculateMOS, getMosQuality, getMosQualityLabel, type MosQuality } from '@/utils/mos';
 import MetricTile from '@/components/ui/MetricTile.vue';
+import { useChartRangeGestures } from '@/composables/useChartRangeGestures';
+import { RANGE_CHART_TOOLS, axisLimits, sameRange, type TimeRange } from '@/utils/timeRange';
 import { METRICS, MOS_CLEAR, fmtPct, rateMos } from '@/utils/metricGuide';
 import type { LinkStatus } from '@/utils/status';
 
@@ -248,7 +253,7 @@ export default defineComponent({
             show: true,
             offsetX: -5,
             offsetY: -5,
-            tools: { download: true, selection: true, zoom: true, zoomin: true, zoomout: true, pan: true, reset: true },
+            tools: { ...RANGE_CHART_TOOLS },
             autoSelected: 'zoom'
           },
           dropShadow: { enabled: false },
@@ -257,7 +262,7 @@ export default defineComponent({
               if (xaxis && xaxis.min && xaxis.max) {
                 const newFrom = new Date(xaxis.min);
                 const newTo = new Date(xaxis.max);
-                console.debug('[MosGraph] Zoomed to:', newFrom.toISOString(), '->', newTo.toISOString());
+                if (sameRange([newFrom, newTo], props.currentTimeRange as TimeRange | null)) return;
                 emit('time-range-change', [newFrom, newTo]);
               }
             },
@@ -294,6 +299,7 @@ export default defineComponent({
         },
         xaxis: {
           type: 'datetime',
+          ...axisLimits(props.currentTimeRange as TimeRange | null, seriesData.length ? seriesData[seriesData.length - 1].x : undefined),
           labels: { style: { colors: colors.labelColor, fontSize: '12px' }, datetimeUTC: false },
           axisBorder: { color: colors.axisBorder },
           axisTicks: { color: colors.axisBorder }
@@ -368,9 +374,18 @@ export default defineComponent({
     });
 
     watch([() => props.trafficSimResults], () => drawGraph(), { deep: true });
+    // The page's range moved (another chart, the range bar, the picker): follow it.
+    watch(() => [props.currentTimeRange?.[0]?.getTime(), props.currentTimeRange?.[1]?.getTime()], () => drawGraph());
+
+    const { pendingLabel } = useChartRangeGestures(
+      mosGraph,
+      () => props.currentTimeRange as TimeRange | null,
+      range => emit('time-range-change', range),
+    );
 
     return {
       mosGraph,
+      pendingLabel,
       statistics,
       tiles,
       hasData
@@ -380,6 +395,12 @@ export default defineComponent({
 </script>
 
 <style scoped>
+.chart-wrap { position: relative; }
+.range-pending {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; pointer-events: none;
+  padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  background: var(--nw-text); color: var(--nw-surface); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
 .mos-graph-container {
   background: var(--nw-surface);
   border-radius: 12px;

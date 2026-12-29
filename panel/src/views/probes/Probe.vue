@@ -27,6 +27,8 @@ import {AgentService, ProbeDataService, ProbeService, WorkspaceService} from "@/
 import {findMatchingProbesByProbeId, findProbesByInitialTarget} from "@/utils/probeGrouping";
 import {addProbeDataUnique, addProbeDataUniqueMany, memoByRows} from "@/utils/probeData";
 import ProbeVerdict from "@/components/ProbeVerdict.vue";
+import ChartRangeBar from "@/components/ChartRangeBar.vue";
+import { bucketSecFor, clampRange, planLoad, sameRange, type LoadedWindow, type TimeRange } from "@/utils/timeRange";
 import {PROBE_TYPES, VOICE_QUALITY_WHAT, describeProbes} from "@/utils/metricGuide";
 
 // WebSocket for real-time updates
@@ -809,32 +811,20 @@ async function reloadData() {
 // window. 0 means "no aggregation" (raw rows). Shared by loadProbeData (full
 // load) and the loadMissing*Data helpers (incremental per-gap loads).
 function computeAggregationBucketSec(from: Date, to: Date): number {
-  const rangeSec = Math.max(0, (to.getTime() - from.getTime()) / 1000);
-  if (rangeSec <= 60) return 0;
-  const targetPoints = 500;
-  const idealBucket = Math.ceil(rangeSec / targetPoints);
-  if (idealBucket <= 10) return 10;
-  if (idealBucket <= 30) return 30;
-  if (idealBucket <= 60) return 60;
-  if (idealBucket <= 120) return 120;
-  if (idealBucket <= 300) return 300;
-  if (idealBucket <= 600) return 600;
-  if (idealBucket <= 1800) return 1800;
-  if (idealBucket <= 3600) return 3600;
-  if (idealBucket <= 7200) return 7200;     // 2-hour buckets (~7d range)
-  if (idealBucket <= 14400) return 14400;   // 4-hour buckets (~14d range)
-  if (idealBucket <= 21600) return 21600;   // 6-hour buckets (~21d range)
-  return Math.ceil(idealBucket / 21600) * 21600;
+  return bucketSecFor(from, to);
 }
 
-// Pick an aggregation bucket for a gap, capping it to the gap size so a
-// 30-minute gap doesn't get a 1-hour bucket. Returns 0 if the gap is small
-// enough that raw rows fit comfortably.
-function computeGapAggregationSec(gapFrom: Date, gapTo: Date): number {
-  const rangeSec = Math.max(1, (gapTo.getTime() - gapFrom.getTime()) / 1000);
-  const full = computeAggregationBucketSec(gapFrom, gapTo);
-  if (full > 0 && rangeSec < full * 4) return 0;
-  return full;
+// What the ping and traffic series on screen were loaded as: the window and
+// the bucket size. A new range is compared against this to decide between
+// leaving the data alone, filling its edges, or fetching it again at the
+// bucket size the new range needs.
+let loadedWindow: LoadedWindow | null = null;
+let seriesLoadSeq = 0;
+
+// Buckets for a gap-fill: the same size as the data already on screen, so
+// the line keeps one level of detail from end to end.
+function computeGapAggregationSec(_gapFrom: Date, _gapTo: Date): number {
+  return loadedWindow?.bucketSec ?? state.aggregationBucketSec;
 }
 
 function dataRangeMs(arr: { created_at?: string }[]): [number, number] | null {
@@ -1100,6 +1090,9 @@ const pageSubtitle = computed(() => {
   return describeProbes(types as string[], state.agent?.name, state.probe?.interval_sec);
 });
 
+// Ping or traffic charts are on the page, so the range controls apply.
+const hasChartSeries = computed(() => state.probes.some(p => ['PING', 'TRAFFICSIM', 'AGENT'].includes(p.type as string)));
+
 const hasNoData = computed(() =>
   !service.hasEntries.value && !state.pingData.length && !state.mtrData.length && !state.trafficSimData.length
 );
@@ -1254,6 +1247,69 @@ async function loadProbeData(): Promise<void> {
 
   // run them all in parallel, but don't throw if one fails
   await Promise.allSettled([...tasks, loadServiceData()]);
+  loadedWindow = { fromMs: fromDate.getTime(), toMs: toDate.getTime(), bucketSec: aggregateSec };
+}
+
+// Fetch the ping and traffic series again for a whole range at one bucket
+// size, then swap them in. The series on screen stay until the new ones
+// arrive, so zooming never blanks the charts.
+async function reloadSeriesForRange(from: Date, to: Date, bucketSec: number): Promise<void> {
+  if (!workspaceID || !state.probes?.length) return;
+  const seq = ++seriesLoadSeq;
+  state.loadingPing = true;
+  state.loadingTrafficSim = true;
+  const useAgg = bucketSec > 0;
+  const ping: ProbeData[] = [];
+  const traffic: ProbeData[] = [];
+  let failed = false;
+  try {
+    const tasks: Promise<void>[] = [];
+    for (const p of state.probes) {
+      const probeType = p.type as string;
+      const fetchInto = async (subType: 'PING' | 'TRAFFICSIM', into: ProbeData[]) => {
+        try {
+          const rows = await ProbeDataService.byProbe(workspaceID, p.id, {
+            from: toRFC3339(from),
+            to: toRFC3339(to),
+            limit: useAgg ? undefined : 300,
+            asc: false,
+            aggregate: useAgg ? bucketSec : undefined,
+            type: subType,
+          });
+          into.push(...rows);
+        } catch (err) {
+          console.warn(`[Probe ${p.id}] ${subType} reload failed:`, err);
+          failed = true;
+        }
+      };
+      if (probeType === 'AGENT' || probeType === 'PING') tasks.push(fetchInto('PING', ping));
+      if (probeType === 'AGENT' || probeType === 'TRAFFICSIM') tasks.push(fetchInto('TRAFFICSIM', traffic));
+    }
+    await Promise.allSettled(tasks);
+    // A newer range was asked for while this one loaded: drop this result.
+    if (seq !== seriesLoadSeq) return;
+    if (failed) {
+      // Keep what is on screen rather than swapping in a partial set.
+      notifyDataLoadFailure();
+      return;
+    }
+    const kept = state.probeData.filter(d => (d as any).type !== 'PING' && (d as any).type !== 'TRAFFICSIM');
+    state.probeData = kept;
+    addProbeDataUniqueMany(state.probeData, ping);
+    addProbeDataUniqueMany(state.probeData, traffic);
+    state.pingData = [];
+    state.trafficSimData = [];
+    addProbeDataUniqueMany(state.pingData, ping);
+    addProbeDataUniqueMany(state.trafficSimData, traffic);
+    state.aggregationBucketSec = bucketSec;
+    loadedWindow = { fromMs: from.getTime(), toMs: to.getTime(), bucketSec };
+    rebuildAgentPairData();
+  } finally {
+    if (seq === seriesLoadSeq) {
+      state.loadingPing = false;
+      state.loadingTrafficSim = false;
+    }
+  }
 }
 
 
@@ -1280,6 +1336,7 @@ async function reloadPingData() {
 
     state.pingData = newPingData;
     state.aggregationBucketSec = aggregateSec;
+    if (loadedWindow && loadedWindow.bucketSec !== aggregateSec) loadedWindow = null;
     // Mirror the new data into agentPairData so views bound to pair.pingData
     // pick up the manual refresh too.
     rebuildAgentPairData();
@@ -1351,6 +1408,20 @@ const isRefreshing = computed(() =>
   service.state.loading
 );
 
+// Ranges the user has been at, so a zoom can be undone one step at a time.
+const rangeHistory = ref<TimeRange[]>([]);
+let steppingBack = false;
+function stepBackRange() {
+  const prev = rangeHistory.value.pop();
+  if (!prev) return;
+  steppingBack = true;
+  try {
+    onTimeRangeUpdate(prev);
+  } finally {
+    steppingBack = false;
+  }
+}
+
 // Handler for explicit time range updates from date picker or graph zoom
 const onTimeRangeUpdate = (newRange: [Date, Date] | null) => {
   if (!newRange || newRange.length !== 2 || !newRange[0] || !newRange[1]) {
@@ -1362,11 +1433,18 @@ const onTimeRangeUpdate = (newRange: [Date, Date] | null) => {
   // Handle 'all' range signal (from TrafficSimGraph)
   const isResetAll = newRange[0].getTime() === 0 && newRange[1].getTime() === 0;
 
+  const previous: TimeRange = [new Date(state.timeRange[0]), new Date(state.timeRange[1])];
   if (isResetAll) {
     // Reset to default: last 3 hours (or let parent decide full range)
     state.timeRange = [new Date(Date.now() - 3 * 60 * 60 * 1000), new Date()];
   } else {
-    state.timeRange = [new Date(newRange[0]), new Date(newRange[1])];
+    // Keeps a zoom from going narrower than a minute or past the present.
+    state.timeRange = clampRange(new Date(newRange[0]).getTime(), new Date(newRange[1]).getTime());
+  }
+  if (sameRange(previous, state.timeRange)) return;
+  if (!steppingBack) {
+    rangeHistory.value.push(previous);
+    if (rangeHistory.value.length > 30) rangeHistory.value.shift();
   }
 
   // Sync to URL so time range is shareable/bookmarkable
@@ -1428,10 +1506,6 @@ watch(
       const [fromMs, toMs] = newVal as [number, number];
       const from = new Date(fromMs);
       const to = new Date(toMs);
-      // Update aggregation bucket for the new range so the LatencyGraph's
-      // gap detection matches the new sampling density — otherwise lines
-      // break after a zoom-out from "Last Hour" to "Last 7 Days".
-      state.aggregationBucketSec = computeAggregationBucketSec(from, to);
       const hasAnyData =
         state.trafficSimData.length > 0 ||
         state.pingData.length > 0 ||
@@ -1444,21 +1518,38 @@ watch(
         console.debug('[Probe] No data yet — full reloadData()');
         reloadData();
       } else {
-        console.debug(`[Probe] Incremental fetch for [${from.toISOString()}..${to.toISOString()}]`);
         if (service.hasEntries.value) loadServiceData();
-        Promise.allSettled([
-          loadMissingTrafficSimData(from, to),
-          loadMissingPingData(from, to),
-          loadMissingMtrData(from, to),
-        ]).finally(() => {
-          // Final rebuild guarantees pair.*Data reflects the union of all
-          // three loaders' contributions (each loader calls rebuildAgentPairData
-          // on its own completion; this is the safety-net pass).
-          rebuildAgentPairData();
-        });
+        const plan = planLoad(loadedWindow, from, to);
+        console.debug(`[Probe] Range [${from.toISOString()}..${to.toISOString()}]: ${plan}`);
+        if (plan === 'replace') {
+          // The range needs a different bucket size (finer when zooming in,
+          // coarser when zooming out). The bucket the charts use for gap
+          // detection switches when the new series land, not before.
+          Promise.allSettled([
+            reloadSeriesForRange(from, to, computeAggregationBucketSec(from, to)),
+            loadMissingMtrData(from, to),
+          ]).finally(rebuildAgentPairData);
+        } else if (plan === 'fill') {
+          Promise.allSettled([
+            loadMissingTrafficSimData(from, to),
+            loadMissingPingData(from, to),
+            loadMissingMtrData(from, to),
+          ]).finally(() => {
+            if (loadedWindow) {
+              loadedWindow = {
+                fromMs: Math.min(loadedWindow.fromMs, from.getTime()),
+                toMs: Math.max(loadedWindow.toMs, to.getTime()),
+                bucketSec: loadedWindow.bucketSec,
+              };
+            }
+            rebuildAgentPairData();
+          });
+        } else {
+          loadMissingMtrData(from, to).finally(rebuildAgentPairData);
+        }
       }
       timeRangeDebounceTimer = null;
-    }, 500);
+    }, 200);
   }
 );
 
@@ -1696,6 +1787,16 @@ const { connected: wsConnected } = useProbeSubscription(
     
     <!-- Direction Selector for AGENT probes with bidirectional data (new single-probe
          format) and/or a reciprocal probe (legacy dual-probe format) -->
+    <ChartRangeBar
+      v-if="state.ready && hasChartSeries"
+      :range="state.timeRange"
+      :bucket-sec="state.aggregationBucketSec"
+      :loading="isRefreshing"
+      :can-go-back="rangeHistory.length > 0"
+      @change="onTimeRangeUpdate"
+      @back="stepBackRange"
+    />
+
     <div v-if="state.ready && state.isAgentProbe && state.agentPairData.length > 1" class="direction-selector-wrapper mb-3">
       <div class="direction-selector">
         <div class="direction-label">

@@ -360,7 +360,15 @@ with a mix of `toLocaleString`, `toLocaleDateString` and `toLocaleTimeString` (4
   30d), custom absolute range, and a **Live** toggle that follows "now".
 - Apply the range to *all* graphs on the page, not just one. Synchronise crosshair and hover
   across stacked charts (ping latency, loss, MOS) so a spike can be traced vertically.
-- Drag-to-zoom on any chart sets the page range; a "reset zoom" chip undoes it.
+- **Done:** drag across any chart to zoom; that sets the page range for every chart. A plain
+  scroll over a chart scrolls the page. Ctrl/⌘ + scroll zooms around the pointer and Shift + scroll
+  moves the range. The range bar under the title steps back through earlier ranges, moves earlier
+  or later, zooms in or out, and says what one point stands for ("Each point is a 5-minute
+  average").
+- **Done:** a new range is loaded at the bucket size it needs (`utils/timeRange.ts`, about 500
+  points per range). Zooming in fetches finer buckets and zooming out coarser ones; the series on
+  screen stay until the new ones arrive. When the bucket size is unchanged only the edges are
+  fetched, at that same size.
 - Show the time zone next to the picker and offer local/UTC in Profile settings. Centralise
   formatting in `src/time.ts` (which already exists and has tests).
 - Show relative times ("3 min ago") for freshness indicators, with an absolute timestamp in the

@@ -8,7 +8,10 @@
       />
     </div>
     <!-- Chart Container -->
-    <div id="trafficGraph" ref="trafficGraph"></div>
+    <div class="chart-wrap">
+      <div id="trafficGraph" ref="trafficGraph"></div>
+      <div v-if="pendingLabel" class="range-pending" role="status">{{ pendingLabel }}</div>
+    </div>
   </div>
 </template>
 
@@ -20,6 +23,8 @@ import { themeService } from '@/services/themeService';
 import { chartChrome, cssVar, seriesColors as tokenSeriesColors } from '@/utils/tokens';
 import { calculateMOS, getMosQuality, getMosQualityLabel } from '@/utils/mos';
 import MetricTile from '@/components/ui/MetricTile.vue';
+import { useChartRangeGestures } from '@/composables/useChartRangeGestures';
+import { RANGE_CHART_TOOLS, axisLimits, sameRange, type TimeRange } from '@/utils/timeRange';
 import { METRICS, fmtMs, fmtPct, rateJitter, rateLatency, rateLoss } from '@/utils/metricGuide';
 import type { LinkStatus } from '@/utils/status';
 
@@ -267,15 +272,6 @@ export default {
       }
     });
 
-    // Flag set by the chart's own zoom/reset handler to tell the watch
-    // "the change came from me, don't redraw". The parent will get the
-    // new range, update state.timeRange, and the template will pass a
-    // new trafficResults array reference (transformToTrafficSimResult
-    // uses .map()). Without this guard the watch would fire, drawGraph
-    // would call updateOptions, and updateOptions resets the zoom —
-    // feedback loop.
-    let suppressRedraw = false;
-
     // Content-based watch: redraw when the *actual* data changes (length
     // or last reportTime), not on every reference change. The parent
     // produces a new array reference on every render, so a reference-
@@ -288,22 +284,28 @@ export default {
         return arr.length + (last?.reportTime ?? last?.created_at ?? 0);
       },
       () => {
-        if (suppressRedraw) {
-          suppressRedraw = false;
-          return;
-        }
         drawGraph();
       }
+    );
+    // The page's range moved (another chart, the range bar, the picker): follow it.
+    watch(() => [props.currentTimeRange?.[0]?.getTime(), props.currentTimeRange?.[1]?.getTime()], () => drawGraph());
+
+    const { pendingLabel } = useChartRangeGestures(
+      trafficGraph,
+      () => props.currentTimeRange as TimeRange | null,
+      range => emit('time-range-change', range),
     );
 
     // Expose the flag setter to createChartOptions so the events block
     // can mark "I caused this range change, don't redraw."
     function notifyZoomFromChart() {
-      suppressRedraw = true;
+      // Kept for the chart-options signature. The x-axis is pinned to the
+      // page's range, so a redraw after a zoom lands on the same window.
     }
 
     return {
       trafficGraph,
+      pendingLabel,
       statistics,
       tiles,
       lastHourStats,
@@ -703,21 +705,15 @@ function createChartOptions(
         type: 'x',
         enabled: true,
         autoScaleYaxis: true,
-        allowMouseWheelZoom: true
+        // A plain scroll over the chart scrolls the page. Zooming by wheel
+        // needs a modifier key and is handled by useChartRangeGestures.
+        allowMouseWheelZoom: false
       },
       toolbar: {
         show: true,
         offsetX: -5,
         offsetY: -5,
-        tools: {
-          download: true,
-          selection: true,
-          zoom: true,
-          zoomin: true,
-          zoomout: true,
-          pan: true,
-          reset: true
-        },
+        tools: { ...RANGE_CHART_TOOLS },
         autoSelected: 'zoom'
       },
       // Disable drop shadows for better performance
@@ -729,7 +725,8 @@ function createChartOptions(
           if (xaxis && xaxis.min && xaxis.max) {
             const newFrom = new Date(xaxis.min);
             const newTo = new Date(xaxis.max);
-            console.debug('[TrafficSimGraph] Zoomed to:', newFrom.toISOString(), '->', newTo.toISOString());
+            // A redraw reports the range it was given; only a real change goes up.
+            if (sameRange([newFrom, newTo], props?.currentTimeRange ?? null)) return;
             // Mark the next trafficResults re-render as "caused by us" so
             // the watch skips drawGraph — otherwise updateOptions resets
             // the zoom right back to the data range (feedback loop).
@@ -776,6 +773,7 @@ function createChartOptions(
     },
     xaxis: {
       type: 'datetime',
+      ...axisLimits(props?.currentTimeRange, sortedData.length ? new Date(sortedData[sortedData.length - 1].reportTime).getTime() : undefined),
       labels: {
         style: {
           colors: colors.labelColor,
@@ -1070,6 +1068,12 @@ function createChartOptions(
 </script>
 
 <style scoped>
+.chart-wrap { position: relative; }
+.range-pending {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; pointer-events: none;
+  padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  background: var(--nw-text); color: var(--nw-surface); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
 .traffic-graph-container {
   background: var(--nw-surface);
   border-radius: 8px;
