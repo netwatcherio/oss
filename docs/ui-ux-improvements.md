@@ -316,6 +316,11 @@ Matrix, AI Status, Health Mesh, Route Analysis. Problems:
   networks are short lists below, shown only when there is something in them.
 - ✅ **Health summary rebuilt around one score:** the score and its reason, the agents spread
   across the grades, issues folded so one fault is one row, and agents ranked worst first.
+- ✅ **Health mesh says which end is at fault:** the ring is kept, with one band per path, hover
+  and click on agents, and a tooltip showing both directions. Beside it each agent lists the
+  paths it tests and the paths that test it, and below every pair shows both directions in one
+  row. A failing path counts against the end the evidence points to, and a faulty agent's pairs
+  fold into one row.
 
 ---
 

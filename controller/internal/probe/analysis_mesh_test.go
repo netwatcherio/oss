@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -229,5 +230,130 @@ func TestBuildHealthMeshEmptyWorkspace(t *testing.T) {
 	}
 	if mesh.OverallHealth.Grade != "unknown" {
 		t.Errorf("empty mesh grade = %q, want unknown", mesh.OverallHealth.Grade)
+	}
+}
+
+func meshFleet(n int) []agentInfo {
+	out := make([]agentInfo, n)
+	for i := range out {
+		out[i] = agentInfo{ID: uint(i + 1), Name: fmt.Sprintf("a%d", i+1)}
+	}
+	return out
+}
+
+// Agent 1 is a hub that nothing can reach. The fault is the hub's: the
+// agents testing it keep the score their other paths earn.
+func TestMeshFaultBelongsToTheFailingEnd(t *testing.T) {
+	traffic := map[string]trafficStats{}
+	for src := 2; src <= 5; src++ {
+		traffic[fmt.Sprintf("%d:hub", src)] = trafficStats{AvgRTT: 0, PacketLoss: 100, Count: 50, TargetAgent: 1}
+		traffic[fmt.Sprintf("%d:peer", src)] = trafficStats{AvgRTT: 12, PacketLoss: 0, Count: 50, TargetAgent: 6}
+	}
+	mesh := buildHealthMesh(meshFleet(6), map[string]pingStats{}, map[string]mtrStats{}, traffic)
+
+	for _, l := range mesh.Links {
+		want := ""
+		if l.TargetAgentID == 1 {
+			want = "destination"
+		}
+		if l.FaultAt != want {
+			t.Errorf("%s to %s: fault_at = %q, want %q", l.SourceAgentName, l.TargetAgentName, l.FaultAt, want)
+		}
+	}
+	if len(mesh.Faults) != 1 || mesh.Faults[0].AgentID != 1 || mesh.Faults[0].Failing != 4 || mesh.Faults[0].Total != 4 {
+		t.Fatalf("faults = %+v, want agent 1 with 4 of 4", mesh.Faults)
+	}
+	for _, n := range mesh.Nodes {
+		switch {
+		case n.AgentID == 1:
+			if n.Health.Grade != "critical" {
+				t.Errorf("hub grade = %s, want critical", n.Health.Grade)
+			}
+		case n.Health.OverallHealth < 90:
+			t.Errorf("%s = %.0f, want its healthy path's score", n.AgentName, n.Health.OverallHealth)
+		}
+	}
+	if mesh.OverallHealth.LimitedBy != "agent_fault" || mesh.OverallHealth.OverallHealth > workspaceSharedFaultCap {
+		t.Errorf("overall = %.0f limited by %q, want held at %v by agent_fault", mesh.OverallHealth.OverallHealth, mesh.OverallHealth.LimitedBy, workspaceSharedFaultCap)
+	}
+}
+
+// A spoke with one path, and that path dead in both directions, is the odd
+// one out: the hub's other paths work, so the hub is not marked down for it.
+func TestMeshFaultOddOneOut(t *testing.T) {
+	traffic := map[string]trafficStats{
+		"2:hub": {AvgRTT: 10, PacketLoss: 0, Count: 50, TargetAgent: 1},
+		"3:hub": {AvgRTT: 11, PacketLoss: 0, Count: 50, TargetAgent: 1},
+		"4:hub": {AvgRTT: 0, PacketLoss: 100, Count: 50, TargetAgent: 1},
+		"1:s4":  {AvgRTT: 0, PacketLoss: 100, Count: 50, TargetAgent: 4},
+	}
+	mesh := buildHealthMesh(meshFleet(4), map[string]pingStats{}, map[string]mtrStats{}, traffic)
+	for _, l := range mesh.Links {
+		if l.SourceAgentID == 4 && l.FaultAt != "source" {
+			t.Errorf("4 to hub: fault_at = %q, want source", l.FaultAt)
+		}
+		if l.TargetAgentID == 4 && l.FaultAt != "destination" {
+			t.Errorf("hub to 4: fault_at = %q, want destination", l.FaultAt)
+		}
+	}
+	for _, n := range mesh.Nodes {
+		if n.AgentID == 1 && (n.Health.OverallHealth < 90 || n.Health.LimitedBy != "") {
+			t.Errorf("hub = %.0f limited by %q, want unaffected", n.Health.OverallHealth, n.Health.LimitedBy)
+		}
+		if n.AgentID == 1 && (n.OutCount != 1 || n.InCount != 3) {
+			t.Errorf("hub out/in = %d/%d, want 1/3", n.OutCount, n.InCount)
+		}
+	}
+}
+
+// With only two agents either end could be at fault, so both carry it.
+func TestMeshFaultNotGuessedBetweenTwo(t *testing.T) {
+	traffic := map[string]trafficStats{"1:b": {AvgRTT: 0, PacketLoss: 100, Count: 50, TargetAgent: 2}}
+	mesh := buildHealthMesh(meshFleet(2), map[string]pingStats{}, map[string]mtrStats{}, traffic)
+	if mesh.Links[0].FaultAt != "" || len(mesh.Faults) != 0 {
+		t.Errorf("fault_at = %q, faults = %v; want none", mesh.Links[0].FaultAt, mesh.Faults)
+	}
+	for _, n := range mesh.Nodes {
+		if n.Health.Grade != "critical" {
+			t.Errorf("%s grade = %s, want critical", n.AgentName, n.Health.Grade)
+		}
+	}
+}
+
+// One dead path among healthy ones holds the agent down instead of vanishing.
+func TestMeshNodeLimitedByWorstPath(t *testing.T) {
+	traffic := map[string]trafficStats{
+		"1:b": {AvgRTT: 10, PacketLoss: 0, Count: 50, TargetAgent: 2},
+		"1:c": {AvgRTT: 10, PacketLoss: 0, Count: 50, TargetAgent: 3},
+		"1:d": {AvgRTT: 10, PacketLoss: 0, Count: 50, TargetAgent: 4},
+		"1:e": {AvgRTT: 0, PacketLoss: 100, Count: 50, TargetAgent: 5},
+		"2:e": {AvgRTT: 10, PacketLoss: 0, Count: 50, TargetAgent: 5},
+		"3:e": {AvgRTT: 10, PacketLoss: 0, Count: 50, TargetAgent: 5},
+	}
+	mesh := buildHealthMesh(meshFleet(5), map[string]pingStats{}, map[string]mtrStats{}, traffic)
+	for _, n := range mesh.Nodes {
+		if n.AgentID == 1 && (n.Health.LimitedBy != "worst_path" || n.Health.OverallHealth != agentWorstPathHeadroom) {
+			t.Errorf("agent 1 = %.0f limited by %q, want %v by worst_path", n.Health.OverallHealth, n.Health.LimitedBy, agentWorstPathHeadroom)
+		}
+	}
+}
+
+// A spoke with a bad last mile: dead toward the hub, lossy on the way back.
+// The hub's other paths work, so the dead path is the spoke's alone.
+func TestMeshFaultSpokeWithTroubledReturn(t *testing.T) {
+	traffic := map[string]trafficStats{
+		"2:hub": {AvgRTT: 10, PacketLoss: 0, Count: 50, TargetAgent: 1},
+		"3:hub": {AvgRTT: 11, PacketLoss: 0, Count: 50, TargetAgent: 1},
+		"4:hub": {AvgRTT: 0, PacketLoss: 100, Count: 50, TargetAgent: 1},
+		"1:s4":  {AvgRTT: 30, PacketLoss: 12, Count: 50, TargetAgent: 4},
+	}
+	mesh := buildHealthMesh(meshFleet(4), map[string]pingStats{}, map[string]mtrStats{}, traffic)
+	if len(mesh.Faults) != 1 || mesh.Faults[0].AgentID != 4 || mesh.Faults[0].OutFailing != 1 || mesh.Faults[0].OutTotal != 1 {
+		t.Fatalf("faults = %+v, want agent 4 failing its one outbound path", mesh.Faults)
+	}
+	for _, n := range mesh.Nodes {
+		if n.AgentID == 1 && n.Health.LimitedBy == "worst_path" && n.Health.OverallHealth <= agentWorstPathHeadroom {
+			t.Errorf("hub = %.0f, held down by a path that is the spoke's fault", n.Health.OverallHealth)
+		}
 	}
 }

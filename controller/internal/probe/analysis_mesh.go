@@ -34,6 +34,9 @@ type AgentMeshNode struct {
 	IsOnline  bool         `json:"is_online"`
 	Health    HealthVector `json:"health"`
 	LinkCount int          `json:"link_count"`
+	// Paths this agent tests, and paths other agents test toward it.
+	OutCount int `json:"out_count"`
+	InCount  int `json:"in_count"`
 }
 
 // MeshProbeBreakdown is one probe type's contribution to a mesh link.
@@ -54,6 +57,25 @@ type AgentMeshLink struct {
 	BaseSource      string               `json:"base_source"`   // probe type the health score is based on
 	MtrPenalty      float64              `json:"mtr_penalty"`   // points subtracted due to MTR path quality (0-15)
 	ProbeMetrics    []MeshProbeBreakdown `json:"probe_metrics"` // per-probe-type metric breakdown
+	// FaultAt is "source" or "destination" when the path is failing because
+	// of that end: the other end's remaining paths are fine. Such a path
+	// counts against that end only.
+	FaultAt string `json:"fault_at,omitempty"`
+}
+
+// MeshFault is an agent whose paths fail while its peers' other paths work.
+type MeshFault struct {
+	AgentID   uint   `json:"agent_id"`
+	AgentName string `json:"agent_name"`
+	// Failing is how many of the paths touching the agent are failing
+	// because of it, out of Total paths that touch it.
+	Failing int `json:"failing"`
+	Total   int `json:"total"`
+	// The same, split by direction: paths that test the agent, and paths it tests.
+	InFailing  int `json:"in_failing"`
+	InTotal    int `json:"in_total"`
+	OutFailing int `json:"out_failing"`
+	OutTotal   int `json:"out_total"`
 }
 
 // WorkspaceHealthMesh is the full chord-diagram payload.
@@ -61,6 +83,7 @@ type WorkspaceHealthMesh struct {
 	WorkspaceID   uint            `json:"workspace_id"`
 	Nodes         []AgentMeshNode `json:"nodes"`
 	Links         []AgentMeshLink `json:"links"`
+	Faults        []MeshFault     `json:"faults"`
 	OverallHealth HealthVector    `json:"overall_health"`
 	GeneratedAt   time.Time       `json:"generated_at"`
 }
@@ -236,13 +259,6 @@ func buildHealthMesh(
 	// Links: one per directed pair, worst health first so the chord
 	// renderer can paint problem ribbons on top.
 	links := make([]AgentMeshLink, 0, len(pairs))
-	// Node rollup: sample-weighted health across every link touching
-	// the agent, in either direction — the path toward an agent is as
-	// much its health as the paths it originates.
-	nodeScoreSum := make(map[uint]float64)
-	nodeWeight := make(map[uint]float64)
-	nodeLinks := make(map[uint]int)
-
 	for pk, acc := range pairs {
 		// Base source priority: TRAFFICSIM is the highest-fidelity signal
 		// (real UDP flow with loss/jitter), PING is the fallback base,
@@ -316,13 +332,6 @@ func buildHealthMesh(
 			MtrPenalty:      penalty,
 			ProbeMetrics:    breakdown,
 		})
-
-		w := float64(totalSamples)
-		for _, id := range []uint{pk.src, pk.dst} {
-			nodeScoreSum[id] += h.OverallHealth * w
-			nodeWeight[id] += w
-			nodeLinks[id]++
-		}
 	}
 
 	sort.Slice(links, func(i, j int) bool {
@@ -335,48 +344,291 @@ func buildHealthMesh(
 		return links[i].TargetAgentID < links[j].TargetAgentID
 	})
 
+	faults := attributeMeshFaults(links)
+
 	nodes := make([]AgentMeshNode, 0, len(agents))
-	var overallSum, overallWeight float64
+	var scores []float64
+	troubledNodes := 0
 	for _, a := range agents {
 		n := AgentMeshNode{
 			AgentID:   a.ID,
 			AgentName: a.Name,
 			Location:  a.Location,
 			IsOnline:  time.Since(a.LastSeenAt) < time.Minute,
-			LinkCount: nodeLinks[a.ID],
 		}
-		if w := nodeWeight[a.ID]; w > 0 {
-			score := clampScore(nodeScoreSum[a.ID] / w)
-			n.Health = HealthVector{
-				OverallHealth:  score,
-				Grade:          gradeFromScore(score),
-				RouteStability: 100,
-				MosScore:       1.0,
+		for i := range links {
+			if links[i].SourceAgentID == a.ID {
+				n.OutCount++
 			}
-			overallSum += score
-			overallWeight++
-		} else {
-			n.Health = HealthVector{Grade: "unknown", RouteStability: 100, MosScore: 1.0}
+			if links[i].TargetAgentID == a.ID {
+				n.InCount++
+			}
+		}
+		n.LinkCount = n.OutCount + n.InCount
+		n.Health = scoreMeshNode(a.ID, links)
+		if n.Health.Grade != "unknown" {
+			scores = append(scores, n.Health.OverallHealth)
+			if n.Health.OverallHealth < 55 {
+				troubledNodes++
+			}
 		}
 		nodes = append(nodes, n)
 	}
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].AgentID < nodes[j].AgentID })
 
-	overall := HealthVector{Grade: "unknown", RouteStability: 100, MosScore: 1.0}
-	if overallWeight > 0 {
-		score := clampScore(overallSum / overallWeight)
-		overall = HealthVector{
-			OverallHealth:  score,
-			Grade:          gradeFromScore(score),
-			RouteStability: 100,
-			MosScore:       1.0,
-		}
-	}
-
 	return &WorkspaceHealthMesh{
 		Nodes:         nodes,
 		Links:         links,
-		OverallHealth: overall,
+		Faults:        faults,
+		OverallHealth: scoreMesh(scores, troubledNodes, links, faults),
 		GeneratedAt:   time.Now().UTC(),
 	}
+}
+
+// attributeMeshFaults decides which end a failing path belongs to, so that one
+// broken agent does not pull down every peer that can see it. links must be
+// final: FaultAt is set in place.
+//
+// A path is failing under failingPathScore. It belongs to one end when:
+//   - at least three agents test toward that agent and two thirds of them
+//     fail (destination), or that agent tests at least three and fails to
+//     reach two thirds (source); or
+//   - most of that agent's other paths are in trouble too, while most of the
+//     other end's remaining paths work.
+//
+// Anything else is left unattributed and counts against both ends.
+func attributeMeshFaults(links []AgentMeshLink) []MeshFault {
+	failing := func(l *AgentMeshLink) bool { return l.Health.OverallHealth < failingPathScore }
+
+	type tally struct{ in, inFail, out, outFail int }
+	t := map[uint]*tally{}
+	get := func(id uint) *tally {
+		if t[id] == nil {
+			t[id] = &tally{}
+		}
+		return t[id]
+	}
+	for i := range links {
+		l := &links[i]
+		get(l.SourceAgentID).out++
+		get(l.TargetAgentID).in++
+		if failing(l) {
+			get(l.SourceAgentID).outFail++
+			get(l.TargetAgentID).inFail++
+		}
+	}
+	most := func(fail, total int) bool { return total >= sharedFaultMinAgents && fail*3 >= total*2 }
+
+	// First the broad failures, where direction says which end it is.
+	for i := range links {
+		l := &links[i]
+		if !failing(l) {
+			continue
+		}
+		src, dst := get(l.SourceAgentID), get(l.TargetAgentID)
+		dstBad := most(dst.inFail, dst.in)
+		srcBad := most(src.outFail, src.out)
+		switch {
+		case dstBad && !srcBad:
+			l.FaultAt = "destination"
+		case srcBad && !dstBad:
+			l.FaultAt = "source"
+		}
+	}
+
+	// Then the odd one out: an agent whose other paths are mostly in trouble,
+	// facing a peer whose other paths mostly work. Paths already charged to
+	// their far end say nothing about the near one and are not counted.
+	type rest struct{ n, bad int }
+	// role limits the count to paths the agent sources ("out") or receives
+	// ("in"); "" counts both.
+	others := func(id uint, skip int, role string) rest {
+		var r rest
+		for i := range links {
+			l := &links[i]
+			isSrc, isDst := l.SourceAgentID == id, l.TargetAgentID == id
+			if i == skip || (!isSrc && !isDst) || (role == "out" && !isSrc) || (role == "in" && !isDst) {
+				continue
+			}
+			if (isSrc && l.FaultAt == "destination") || (isDst && l.FaultAt == "source") {
+				continue
+			}
+			r.n++
+			if l.Health.OverallHealth < 55 {
+				r.bad++
+			}
+		}
+		return r
+	}
+	// The sound end is judged on paths in the same direction as this one
+	// when it has enough of them: an agent can send well and receive badly.
+	soundSide := func(id uint, skip int, role string) rest {
+		if r := others(id, skip, role); r.n >= 2 {
+			return r
+		}
+		return others(id, skip, "")
+	}
+	struggling := func(r rest) bool { return r.n == 0 || r.bad*3 >= r.n*2 }
+	sound := func(r rest) bool { return r.n >= 2 && r.bad*3 <= r.n }
+	decided := make([]string, len(links))
+	for i := range links {
+		l := &links[i]
+		if !failing(l) || l.FaultAt != "" {
+			continue
+		}
+		src, dst := get(l.SourceAgentID), get(l.TargetAgentID)
+		if most(dst.inFail, dst.in) || most(src.outFail, src.out) {
+			continue // both ends fail broadly: no one end to blame
+		}
+		switch {
+		case struggling(others(l.TargetAgentID, i, "")) && sound(soundSide(l.SourceAgentID, i, "out")):
+			decided[i] = "destination"
+		case struggling(others(l.SourceAgentID, i, "")) && sound(soundSide(l.TargetAgentID, i, "in")):
+			decided[i] = "source"
+		}
+	}
+	for i, d := range decided {
+		if d != "" {
+			links[i].FaultAt = d
+		}
+	}
+
+	names := map[uint]string{}
+	inFail, outFail := map[uint]int{}, map[uint]int{}
+	for i := range links {
+		l := &links[i]
+		names[l.SourceAgentID], names[l.TargetAgentID] = l.SourceAgentName, l.TargetAgentName
+		switch l.FaultAt {
+		case "destination":
+			inFail[l.TargetAgentID]++
+		case "source":
+			outFail[l.SourceAgentID]++
+		}
+	}
+	faults := make([]MeshFault, 0, len(inFail)+len(outFail))
+	for id, x := range t {
+		if inFail[id]+outFail[id] == 0 {
+			continue
+		}
+		faults = append(faults, MeshFault{
+			AgentID: id, AgentName: names[id],
+			Failing: inFail[id] + outFail[id], Total: x.in + x.out,
+			InFailing: inFail[id], InTotal: x.in, OutFailing: outFail[id], OutTotal: x.out,
+		})
+	}
+	sort.Slice(faults, func(i, j int) bool {
+		if faults[i].Failing != faults[j].Failing {
+			return faults[i].Failing > faults[j].Failing
+		}
+		return faults[i].AgentID < faults[j].AgentID
+	})
+	return faults
+}
+
+// scoreMeshNode scores an agent from the paths that touch it, in either
+// direction: the average of their scores, limited by the worst, as the
+// workspace analysis does. A path that fails because of the other end is
+// left out.
+func scoreMeshNode(id uint, links []AgentMeshLink) HealthVector {
+	var scores []float64
+	var worst *AgentMeshLink
+	skipped, troubled, touching := 0, 0, 0
+	for i := range links {
+		l := &links[i]
+		isSrc, isDst := l.SourceAgentID == id, l.TargetAgentID == id
+		if !isSrc && !isDst {
+			continue
+		}
+		touching++
+		if (isSrc && l.FaultAt == "destination") || (isDst && l.FaultAt == "source") {
+			skipped++
+			continue
+		}
+		scores = append(scores, l.Health.OverallHealth)
+		if l.Health.OverallHealth < 55 {
+			troubled++
+		}
+		if worst == nil || l.Health.OverallHealth < worst.Health.OverallHealth {
+			worst = l
+		}
+	}
+	h := HealthVector{Grade: "unknown", RouteStability: 100, MosScore: 1.0}
+	if len(scores) == 0 {
+		if touching > 0 {
+			h.Summary = "Every path it shares is failing because of the other end, so there is nothing of its own to score."
+		}
+		return h
+	}
+	h.OverallHealth = clampScore(avg(scores))
+	worstName := fmt.Sprintf("%s to %s", worst.SourceAgentName, worst.TargetAgentName)
+	switch {
+	case troubled == 0 && len(scores) == 1:
+		h.Summary = "Its one path is fair or better."
+	case troubled == 0:
+		h.Summary = fmt.Sprintf("All %d of its paths are fair or better.", len(scores))
+	default:
+		h.Summary = fmt.Sprintf("%d of %d paths need attention; the worst is %s (%.0f/100).", troubled, len(scores), worstName, worst.Health.OverallHealth)
+	}
+	if h.OverallHealth > worst.Health.OverallHealth+agentWorstPathHeadroom {
+		h.OverallHealth = clampScore(worst.Health.OverallHealth + agentWorstPathHeadroom)
+		h.LimitedBy = "worst_path"
+		h.Summary = fmt.Sprintf("Held down by its worst path, %s (%.0f/100).", worstName, worst.Health.OverallHealth)
+	}
+	h.Grade = gradeFromScore(h.OverallHealth)
+	if skipped > 0 {
+		noun := "paths are"
+		if skipped == 1 {
+			noun = "path is"
+		}
+		h.Summary += fmt.Sprintf(" %d %s left out because the other end is at fault.", skipped, noun)
+	}
+	return h
+}
+
+// scoreMesh is the mesh-wide score: the average of the scored agents, held
+// down while any agent needs attention and further while one is at fault for
+// most of its paths.
+func scoreMesh(scores []float64, troubledNodes int, links []AgentMeshLink, faults []MeshFault) HealthVector {
+	h := HealthVector{Grade: "unknown", RouteStability: 100, MosScore: 1.0, Summary: "No agent in this workspace tests another agent yet."}
+	if len(scores) == 0 {
+		if len(links) > 0 {
+			h.Summary = "No path between agents has enough data to score."
+		}
+		return h
+	}
+	troubledLinks := 0
+	for i := range links {
+		if links[i].Health.OverallHealth < 55 {
+			troubledLinks++
+		}
+	}
+	h.OverallHealth = clampScore(avg(scores))
+	switch {
+	case troubledLinks == 0:
+		h.Summary = fmt.Sprintf("All %d paths between agents are fair or better.", len(links))
+	case troubledLinks == 1:
+		h.Summary = fmt.Sprintf("1 of %d paths between agents needs attention.", len(links))
+	default:
+		h.Summary = fmt.Sprintf("%d of %d paths between agents need attention.", troubledLinks, len(links))
+	}
+	if troubledNodes > 0 && h.OverallHealth > workspaceTroubledCap {
+		h.OverallHealth = workspaceTroubledCap
+		h.LimitedBy = "worst_agent"
+	}
+	if len(faults) > 0 {
+		f := faults[0]
+		h.Summary += fmt.Sprintf(" %s is at fault for %d of the %d paths it shares.", f.AgentName, f.Failing, f.Total)
+		switch {
+		case len(faults) == 2:
+			h.Summary += fmt.Sprintf(" So is %s.", faults[1].AgentName)
+		case len(faults) > 2:
+			h.Summary += fmt.Sprintf(" So are %d other agents.", len(faults)-1)
+		}
+		if h.OverallHealth > workspaceSharedFaultCap {
+			h.OverallHealth = workspaceSharedFaultCap
+			h.LimitedBy = "agent_fault"
+		}
+	}
+	h.Grade = gradeFromScore(h.OverallHealth)
+	return h
 }

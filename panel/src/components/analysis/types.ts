@@ -158,7 +158,7 @@ export interface WorkspaceAnalysis {
     generated_at: string
 }
 
-// ── Agent Health Mesh (chord diagram) ──
+// ── Agent health mesh ──
 // Mirrors controller/internal/probe/analysis_mesh.go
 
 export interface AgentMeshNode {
@@ -168,6 +168,8 @@ export interface AgentMeshNode {
     is_online: boolean
     health: HealthVector
     link_count: number
+    out_count?: number
+    in_count?: number
 }
 
 export interface MeshProbeBreakdown {
@@ -196,12 +198,26 @@ export interface AgentMeshLink {
     base_source: string   // probe type the health score is based on
     mtr_penalty: number   // points subtracted due to MTR path quality (0-15)
     probe_metrics: MeshProbeBreakdown[]
+    /** The end the failure belongs to, when the other end's remaining paths work. */
+    fault_at?: 'source' | 'destination'
+}
+
+export interface MeshFault {
+    agent_id: number
+    agent_name: string
+    failing: number
+    total: number
+    in_failing?: number
+    in_total?: number
+    out_failing?: number
+    out_total?: number
 }
 
 export interface WorkspaceHealthMesh {
     workspace_id: number
     nodes: AgentMeshNode[]
     links: AgentMeshLink[]
+    faults?: MeshFault[]
     overall_health: HealthVector
     generated_at: string
 }

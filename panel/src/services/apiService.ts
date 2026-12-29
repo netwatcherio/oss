@@ -540,7 +540,7 @@ export const ProbeDataService = {
     },
 
     /**
-     * Pairwise agent↔agent health mesh (chord diagram data).
+     * Pairwise agent↔agent health mesh.
      * GET /workspaces/{id}/analysis/mesh
      */
     async healthMesh(workspaceId: number | string, params?: { lookback?: number }) {
