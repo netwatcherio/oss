@@ -35,7 +35,7 @@ const VIEW_INFO: { id: WorkspaceView; label: string; icon: string; group: number
   { id: 'status', label: 'Health summary', icon: 'bi-heart-pulse', group: 1, what: 'One score for the workspace and the reason for it, then what needs attention and how each agent is doing.' },
   { id: 'matrix', label: 'Connectivity matrix', icon: 'bi-grid', group: 2, what: 'Rows are agents, columns are targets. Each cell shows the latest latency and packet loss on that path, so one bad row or column stands out.' },
   { id: 'routes', label: 'Route analysis', icon: 'bi-diagram-2', group: 2, what: 'The path each agent takes to each destination, hop by hop: where delay or loss comes in, what changed, and which networks the agents share.' },
-  { id: 'mesh', label: 'Health mesh', icon: 'bi-bezier2', group: 2, what: 'The health of every link between agents at a glance. Use it to tell one bad site from a wider problem.' },
+  { id: 'mesh', label: 'Health mesh', icon: 'bi-bezier2', group: 2, what: 'How the agents reach each other, both ways. Use it to tell which end of a failing path is at fault, and to spot paths that work in one direction only.' },
   { id: 'network', label: 'Network map', icon: 'bi-diagram-3', group: 3, what: 'Every traced route drawn as one graph, so shared routers and the hops where paths slow down or drop packets stand out.' },
   { id: 'globe', label: 'Globe', icon: 'bi-globe2', group: 3, what: 'Agents and targets placed by location, with the links between them coloured by health.' },
 ];
@@ -379,7 +379,7 @@ onUnmounted(() => {
       <WorkspaceHealthView :workspace-id="state.workspace.id" />
     </div>
 
-    <!-- Agent Health Mesh View (chord diagram + path table) -->
+    <!-- Agent health mesh: agents and the paths between them -->
     <div v-if="state.currentView === 'mesh' && !state.loading && state.workspace.id" class="mb-4">
       <HealthMeshView :workspace-id="state.workspace.id" />
     </div>

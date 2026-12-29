@@ -111,6 +111,34 @@ The health summary view shows this score with its summary, the agents spread
 across the grades, the detected issues folded so that one fault is one row,
 and every agent ranked worst first with the reason for its score.
 
+### Health mesh
+
+The health mesh scores only the paths agents test toward each other. Each
+directed path is scored from its traffic test, or its ping when there is no
+traffic test, and traceroute can take off up to 15 points. An agent's mesh
+score is the average of the paths that touch it, in either direction, limited
+to 40 points above the worst.
+
+A failing path (under 35) counts against one end only when the evidence
+points there, and is marked `fault_at`:
+
+- At least three agents test toward an agent and two thirds of them fail:
+  the fault is at that destination. The same holds for an agent that fails to
+  reach two thirds of at least three agents it tests: the fault is at the
+  source.
+- Otherwise, when most of one end's other paths are in trouble while most of
+  the other end's paths in the same direction work, the fault is at the end
+  in trouble. A site with a dead last mile does not mark down its hub.
+
+With only two agents, or when both ends fail broadly, the path counts against
+both. The mesh lists each agent at fault in `faults`, split by direction. The
+mesh score is the average of its agents, held at 89 while any agent is poor
+or worse and at 54 while an agent is at fault (`limited_by: agent_fault`).
+
+The view shows the score and its reason, the agents at fault, a ring with one
+band per path, each agent with the paths it tests and the paths that test it,
+and every pair of agents with both directions side by side.
+
 The agent page's "Health score" tile shows the controller's score for that
 agent, so it matches the workspace health view. If the analysis cannot be
 loaded it falls back to the average success rate of the agent's targets.
