@@ -8,7 +8,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
+	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -33,50 +35,99 @@ type NotificationPayload struct {
 	Severity    string    `json:"severity"`
 	Message     string    `json:"message"`
 	TriggeredAt time.Time `json:"triggered_at"`
+	// Event is "triggered" when the alert opens and "resolved" when it
+	// clears on its own. Receivers that predate it saw only triggered ones.
+	Event      string     `json:"event"`
+	Status     string     `json:"status"`
+	RuleName   string     `json:"rule_name,omitempty"`
+	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
+	// DurationSeconds is how long the alert was open, on resolved events.
+	DurationSeconds int64 `json:"duration_seconds,omitempty"`
+}
+
+const (
+	EventTriggered = "triggered"
+	EventResolved  = "resolved"
+)
+
+// panelBaseURL is where the panel is served, for links in messages that are
+// read outside it. Set by the email package at start-up; empty leaves links
+// relative, which only works inside the panel.
+var panelBaseURL = func() string { return "" }
+
+// SetPanelBaseURL tells the alert package how to find the panel's address.
+func SetPanelBaseURL(f func() string) {
+	if f != nil {
+		panelBaseURL = f
+	}
 }
 
 // buildPanelURL constructs a deep link to the relevant agent/probe page
 func buildPanelURL(a *Alert) string {
+	base := strings.TrimRight(panelBaseURL(), "/")
 	if a.ProbeID != nil && a.AgentID != nil {
-		return fmt.Sprintf("/workspaces/%d/agents/%d?probe=%d", a.WorkspaceID, *a.AgentID, *a.ProbeID)
+		return fmt.Sprintf("%s/workspaces/%d/agents/%d/probes/%d", base, a.WorkspaceID, *a.AgentID, *a.ProbeID)
 	}
 	if a.AgentID != nil {
-		return fmt.Sprintf("/workspaces/%d/agents/%d", a.WorkspaceID, *a.AgentID)
+		return fmt.Sprintf("%s/workspaces/%d/agents/%d", base, a.WorkspaceID, *a.AgentID)
 	}
-	return fmt.Sprintf("/workspaces/%d", a.WorkspaceID)
+	return fmt.Sprintf("%s/workspaces/%d", base, a.WorkspaceID)
+}
+
+func buildPayload(rule *AlertRule, a *Alert, event string) NotificationPayload {
+	p := NotificationPayload{
+		AlertID:     a.ID,
+		WorkspaceID: a.WorkspaceID,
+		ProbeID:     a.ProbeID,
+		AgentID:     a.AgentID,
+		ProbeType:   a.ProbeType,
+		ProbeName:   a.ProbeName,
+		ProbeTarget: a.ProbeTarget,
+		AgentName:   a.AgentName,
+		PanelURL:    buildPanelURL(a),
+		Metric:      string(a.Metric),
+		Value:       a.Value,
+		Threshold:   a.Threshold,
+		Severity:    string(a.Severity),
+		Message:     a.Message,
+		TriggeredAt: a.TriggeredAt,
+		Event:       event,
+		Status:      string(a.Status),
+		RuleName:    rule.Name,
+	}
+	if event == EventResolved {
+		p.Status = string(StatusResolved)
+		at := time.Now()
+		if a.ResolvedAt != nil {
+			at = *a.ResolvedAt
+		}
+		p.ResolvedAt = &at
+		p.DurationSeconds = int64(at.Sub(a.TriggeredAt).Seconds())
+	}
+	return p
 }
 
 // DispatchNotifications sends notifications through all configured channels
 func DispatchNotifications(ctx context.Context, db *gorm.DB, rule *AlertRule, alertInstance *Alert) {
-	payload := NotificationPayload{
-		AlertID:     alertInstance.ID,
-		WorkspaceID: alertInstance.WorkspaceID,
-		ProbeID:     alertInstance.ProbeID,
-		AgentID:     alertInstance.AgentID,
-		ProbeType:   alertInstance.ProbeType,
-		ProbeName:   alertInstance.ProbeName,
-		ProbeTarget: alertInstance.ProbeTarget,
-		AgentName:   alertInstance.AgentName,
-		PanelURL:    buildPanelURL(alertInstance),
-		Metric:      string(alertInstance.Metric),
-		Value:       alertInstance.Value,
-		Threshold:   alertInstance.Threshold,
-		Severity:    string(alertInstance.Severity),
-		Message:     alertInstance.Message,
-		TriggeredAt: alertInstance.TriggeredAt,
-	}
+	dispatch(ctx, db, rule, alertInstance, EventTriggered)
+}
 
+// DispatchResolved tells the rule's channels that an alert cleared on its
+// own. Rules can turn this off; the panel always shows the resolution.
+func DispatchResolved(ctx context.Context, db *gorm.DB, rule *AlertRule, alertInstance *Alert) {
+	if !rule.NotifyResolved {
+		return
+	}
+	dispatch(ctx, db, rule, alertInstance, EventResolved)
+}
+
+func dispatch(ctx context.Context, db *gorm.DB, rule *AlertRule, alertInstance *Alert, event string) {
 	// Panel notifications are automatic (stored in DB, fetched by frontend)
-	// No additional action needed for notify_panel
-
-	// Webhook notification
 	if rule.NotifyWebhook && rule.WebhookURL != "" {
-		go sendWebhookNotification(rule.WebhookURL, rule.WebhookSecret, payload)
+		go sendWebhookNotification(rule.WebhookURL, rule.WebhookSecret, buildPayload(rule, alertInstance, event))
 	}
-
-	// Email notification
 	if rule.NotifyEmail {
-		go sendEmailNotification(ctx, db, rule, alertInstance)
+		go sendEmailNotification(ctx, db, rule, alertInstance, event)
 	}
 }
 
@@ -122,7 +173,7 @@ func sendWebhookNotification(webhookURL, secret string, payload NotificationPayl
 }
 
 // sendEmailNotification queues an email for workspace members
-func sendEmailNotification(ctx context.Context, db *gorm.DB, rule *AlertRule, alertInstance *Alert) {
+func sendEmailNotification(ctx context.Context, db *gorm.DB, rule *AlertRule, alertInstance *Alert, event string) {
 	members, err := getWorkspaceMembersWithEmailAlerts(ctx, db, rule.WorkspaceID)
 	if err != nil {
 		log.Errorf("alert.sendEmailNotification: failed to get workspace members: %v", err)
@@ -130,7 +181,7 @@ func sendEmailNotification(ctx context.Context, db *gorm.DB, rule *AlertRule, al
 	}
 
 	for _, member := range members {
-		alertEmail := buildAlertEmailContent(rule, alertInstance)
+		alertEmail := buildAlertEmailContent(rule, alertInstance, event)
 		emailEntry := &emailQueueEntry{
 			ToEmail:     member.Email,
 			ToName:      member.Name,
@@ -147,8 +198,8 @@ func sendEmailNotification(ctx context.Context, db *gorm.DB, rule *AlertRule, al
 		}
 	}
 
-	log.Infof("alert.sendEmailNotification: queued %d emails for alert %d (workspace %d)",
-		len(members), alertInstance.ID, alertInstance.WorkspaceID)
+	log.Infof("alert.sendEmailNotification: queued %d %s emails for alert %d (workspace %d)",
+		len(members), event, alertInstance.ID, alertInstance.WorkspaceID)
 }
 
 type emailType string
@@ -244,51 +295,64 @@ type alertEmailContent struct {
 	BodyHTML string
 }
 
-func buildAlertEmailContent(rule *AlertRule, alertInstance *Alert) alertEmailContent {
-	severityLabel := "Warning"
-	if alertInstance.Severity == SeverityCritical {
-		severityLabel = "Critical"
+// alertSubjectOf names what an alert is about, for a subject line.
+func alertSubjectOf(a *Alert) string {
+	switch {
+	case a.AgentName != "" && a.ProbeTarget != "" && a.ProbeID != nil:
+		return a.AgentName + " → " + a.ProbeTarget
+	case a.AgentName != "":
+		return a.AgentName
+	case a.ProbeTarget != "":
+		return a.ProbeTarget
 	}
-
-	metricLabel := string(alertInstance.Metric)
-	panelURL := buildPanelURL(alertInstance)
-
-	subject := fmt.Sprintf("[%s] NetWatcher Alert: %s on %s", severityLabel, metricLabel, alertInstance.ProbeName)
-	body := fmt.Sprintf(`NetWatcher Alert
-
-Severity: %s
-Metric: %s
-Value: %.2f (threshold: %.2f)
-Probe: %s (%s)
-Target: %s
-Message: %s
-
-Time: %s
-
-View details: %s
-
----
-NetWatcher.io - Open Source Network Monitoring`,
-		severityLabel, metricLabel, alertInstance.Value, alertInstance.Threshold,
-		alertInstance.ProbeName, alertInstance.ProbeType, alertInstance.ProbeTarget,
-		alertInstance.Message, alertInstance.TriggeredAt.Format(time.RFC822), panelURL)
-
-	bodyHTML := buildAlertEmailHTML(severityLabel, metricLabel, alertInstance, panelURL)
-
-	return alertEmailContent{
-		Subject:  subject,
-		Body:     body,
-		BodyHTML: bodyHTML,
-	}
+	return "workspace"
 }
 
-func buildAlertEmailHTML(severityLabel, metricLabel string, alertInstance *Alert, panelURL string) string {
-	bgColor := "#f59e0b" // warning amber
-	if alertInstance.Severity == SeverityCritical {
-		bgColor = "#ef4444" // critical red
+func buildAlertEmailContent(rule *AlertRule, a *Alert, event string) alertEmailContent {
+	severityLabel := "Warning"
+	color := "#f59e0b"
+	if a.Severity == SeverityCritical {
+		severityLabel = "Critical"
+		color = "#ef4444"
+	}
+	heading := severityLabel + ": " + rule.Name
+	subject := fmt.Sprintf("[%s] %s: %s", severityLabel, rule.Name, alertSubjectOf(a))
+	rows := [][2]string{{"What", a.Message}}
+	if a.AgentName != "" {
+		rows = append(rows, [2]string{"Agent", a.AgentName})
+	}
+	if a.ProbeTarget != "" {
+		rows = append(rows, [2]string{"Target", a.ProbeTarget})
+	}
+	rows = append(rows, [2]string{"Started", a.TriggeredAt.UTC().Format("Jan 2, 15:04 UTC")})
+
+	if event == EventResolved {
+		at := time.Now()
+		if a.ResolvedAt != nil {
+			at = *a.ResolvedAt
+		}
+		color = "#16a34a"
+		heading = "Resolved: " + rule.Name
+		subject = fmt.Sprintf("[Resolved] %s: %s", rule.Name, alertSubjectOf(a))
+		rows = append(rows,
+			[2]string{"Cleared", at.UTC().Format("Jan 2, 15:04 UTC")},
+			[2]string{"Lasted", spanText(at.Sub(a.TriggeredAt))})
+	}
+	if len(subject) > 180 {
+		subject = subject[:177] + "..."
 	}
 
-	return fmt.Sprintf(`<!DOCTYPE html>
+	panelURL := buildPanelURL(a)
+	var text, table strings.Builder
+	text.WriteString(heading + "\n\n")
+	for _, r := range rows {
+		fmt.Fprintf(&text, "%s: %s\n", r[0], r[1])
+		fmt.Fprintf(&table, `<tr><td style="padding:8px 12px 8px 0;font-weight:600;color:#f0f4f8;vertical-align:top;white-space:nowrap;">%s</td><td style="padding:8px 0;">%s</td></tr>`,
+			html.EscapeString(r[0]), html.EscapeString(r[1]))
+	}
+	fmt.Fprintf(&text, "\nView details: %s\n\n---\nNetWatcher.io - Open Source Network Monitoring", panelURL)
+
+	bodyHTML := fmt.Sprintf(`<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -298,30 +362,20 @@ func buildAlertEmailHTML(severityLabel, metricLabel string, alertInstance *Alert
 <body style="margin:0;padding:20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background-color:#0a0e17;">
 <div style="max-width:600px;margin:0 auto;background:#151b28;border-radius:12px;overflow:hidden;border:1px solid #1e2a3a;">
 <div style="background:%s;padding:16px 24px;">
-<h1 style="margin:0;color:#fff;font-size:18px;font-weight:600;">%s Alert</h1>
+<h1 style="margin:0;color:#fff;font-size:18px;font-weight:600;">%s</h1>
 </div>
 <div style="padding:24px;color:#8b9cb3;">
-<table style="width:100%%;border-collapse:collapse;">
-<tr><td style="padding:8px 0;font-weight:600;color:#f0f4f8;">Metric</td><td style="padding:8px 0;">%s</td></tr>
-<tr><td style="padding:8px 0;font-weight:600;color:#f0f4f8;">Value</td><td style="padding:8px 0;">%.2f (threshold: %.2f)</td></tr>
-<tr><td style="padding:8px 0;font-weight:600;color:#f0f4f8;">Probe</td><td style="padding:8px 0;">%s (%s)</td></tr>
-<tr><td style="padding:8px 0;font-weight:600;color:#f0f4f8;">Target</td><td style="padding:8px 0;">%s</td></tr>
-<tr><td style="padding:8px 0;font-weight:600;color:#f0f4f8;">Message</td><td style="padding:8px 0;">%s</td></tr>
-<tr><td style="padding:8px 0;font-weight:600;color:#f0f4f8;">Time</td><td style="padding:8px 0;">%s</td></tr>
-</table>
+<table style="width:100%%;border-collapse:collapse;">%s</table>
 <div style="margin-top:24px;text-align:center;">
-<a href="%s" style="display:inline-block;padding:12px 32px;background:#3b82f6;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;">View Details</a>
+<a href="%s" style="display:inline-block;padding:12px 32px;background:#3b82f6;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;">View details</a>
 </div>
 </div>
 <div style="padding:16px 24px;background:#1e2a3a;text-align:center;color:#5a6a7e;font-size:12px;">
-&copy; 2026 NetWatcher.io
+NetWatcher.io
 </div>
 </div>
 </body>
-</html>`,
-		bgColor, severityLabel, metricLabel,
-		alertInstance.Value, alertInstance.Threshold,
-		alertInstance.ProbeName, alertInstance.ProbeType,
-		alertInstance.ProbeTarget, alertInstance.Message,
-		alertInstance.TriggeredAt.Format(time.RFC822), panelURL)
+</html>`, color, html.EscapeString(heading), table.String(), html.EscapeString(panelURL))
+
+	return alertEmailContent{Subject: subject, Body: text.String(), BodyHTML: bodyHTML}
 }

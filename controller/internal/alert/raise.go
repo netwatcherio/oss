@@ -64,12 +64,11 @@ func SyncFindings(ctx context.Context, db *gorm.DB, rule *AlertRule, findings []
 		log.Infof("Alert triggered: rule=%d subject=%s metric=%s: %s", rule.ID, f.Subject, rule.Metric, f.Message)
 	}
 
-	for _, a := range open {
+	for i, a := range open {
 		if found[a.SubjectKey] || keep[a.SubjectKey] {
 			continue
 		}
-		if err := ResolveAlert(ctx, db, a.ID); err != nil {
-			log.Warnf("alert.SyncFindings: resolving alert %d: %v", a.ID, err)
+		if !resolveAndNotify(ctx, db, rule, &open[i]) {
 			continue
 		}
 		resolved++
@@ -91,4 +90,21 @@ func subjectInCooldown(ctx context.Context, db *gorm.DB, rule *AlertRule, subjec
 		Where("alert_rule_id = ? AND subject_key = ? AND triggered_at > ?", rule.ID, subject, cutoff).
 		Count(&n)
 	return n > 0
+}
+
+// resolveAndNotify closes an alert because its condition cleared, and tells
+// the rule's channels. It reports whether the alert was closed by this call:
+// a second caller racing on the same alert closes nothing and sends nothing.
+func resolveAndNotify(ctx context.Context, db *gorm.DB, rule *AlertRule, a *Alert) bool {
+	if err := ResolveAlert(ctx, db, a.ID); err != nil {
+		if err != ErrNotFound {
+			log.Warnf("alert: resolving alert %d: %v", a.ID, err)
+		}
+		return false
+	}
+	now := time.Now()
+	a.Status = StatusResolved
+	a.ResolvedAt = &now
+	DispatchResolved(context.WithoutCancel(ctx), db, rule, a)
+	return true
 }

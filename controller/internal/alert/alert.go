@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -136,7 +138,14 @@ type AlertRule struct {
 	NotifyEmail   bool   `gorm:"default:false" json:"notify_email"`        // Email workspace members
 	NotifyWebhook bool   `gorm:"default:false" json:"notify_webhook"`      // Send to webhook URL
 	WebhookURL    string `gorm:"size:512" json:"webhook_url,omitempty"`     // Webhook endpoint
-	WebhookSecret string `gorm:"size:128" json:"webhook_secret,omitempty"` // Optional HMAC secret
+	// The signing secret is write-only: it is never sent back to the panel,
+	// where every workspace member could read it. HasWebhookSecret says
+	// whether one is set.
+	WebhookSecret    string `gorm:"size:128" json:"-"`
+	HasWebhookSecret bool   `gorm:"-" json:"has_webhook_secret"`
+	// NotifyResolved also sends the email and webhook when the alert clears
+	// on its own, so whoever was told about a problem is told it ended.
+	NotifyResolved bool `gorm:"default:true" json:"notify_resolved"`
 
 	// Cooldown prevents alert storms by suppressing duplicate alerts for a quiet period
 	// Value is in minutes; 0 means no cooldown (alert every time threshold is breached)
@@ -149,6 +158,12 @@ type AlertRule struct {
 }
 
 func (AlertRule) TableName() string { return "alert_rules" }
+
+// AfterFind fills the write-only secret's presence flag.
+func (r *AlertRule) AfterFind(*gorm.DB) error {
+	r.HasWebhookSecret = r.WebhookSecret != ""
+	return nil
+}
 
 // Alert stores triggered alert instances
 type Alert struct {
@@ -254,10 +269,11 @@ type CreateRuleInput struct {
 	NotifyPanel   *bool  `json:"notify_panel,omitempty"`
 	NotifyEmail   *bool  `json:"notify_email,omitempty"`
 	NotifyWebhook *bool  `json:"notify_webhook,omitempty"`
-	WebhookURL    string `json:"webhook_url,omitempty"`
-	WebhookSecret string `json:"webhook_secret,omitempty"`
-	// Cooldown
-	CooldownMinutes int `json:"cooldown_minutes,omitempty"`
+	WebhookURL     string `json:"webhook_url,omitempty"`
+	WebhookSecret  string `json:"webhook_secret,omitempty"`
+	NotifyResolved *bool  `json:"notify_resolved,omitempty"`
+	// Cooldown in minutes. Omitted means the default; 0 means none.
+	CooldownMinutes *int `json:"cooldown_minutes,omitempty"`
 	// Maintenance window
 	MaintenanceWindowID *uint `json:"maintenance_window_id,omitempty"`
 }
@@ -287,8 +303,12 @@ type UpdateRuleInput struct {
 	NotifyPanel   *bool   `json:"notify_panel,omitempty"`
 	NotifyEmail   *bool   `json:"notify_email,omitempty"`
 	NotifyWebhook *bool   `json:"notify_webhook,omitempty"`
-	WebhookURL    *string `json:"webhook_url,omitempty"`
-	WebhookSecret *string `json:"webhook_secret,omitempty"`
+	WebhookURL     *string `json:"webhook_url,omitempty"`
+	WebhookSecret  *string `json:"webhook_secret,omitempty"`
+	NotifyResolved *bool   `json:"notify_resolved,omitempty"`
+	// Scope. A value of 0 clears the scope (workspace-wide); omitted leaves it.
+	ProbeID *uint `json:"probe_id,omitempty"`
+	AgentID *uint `json:"agent_id,omitempty"`
 	// Cooldown
 	CooldownMinutes *int `json:"cooldown_minutes,omitempty"`
 	// Maintenance window
@@ -327,10 +347,14 @@ func CreateRule(ctx context.Context, db *gorm.DB, in CreateRuleInput) (*AlertRul
 		logicalOp = LogicalAnd
 	}
 
+	if err := validateWebhookURL(in.WebhookURL); err != nil {
+		return nil, err
+	}
+
 	rule := &AlertRule{
 		WorkspaceID: in.WorkspaceID,
-		ProbeID:     in.ProbeID,
-		AgentID:     in.AgentID,
+		ProbeID:     scopeID(in.ProbeID),
+		AgentID:     scopeID(in.AgentID),
 		Name:        in.Name,
 		Description: in.Description,
 		Metric:      in.Metric,
@@ -366,17 +390,87 @@ func CreateRule(ctx context.Context, db *gorm.DB, in CreateRuleInput) (*AlertRul
 		rule.Percentile = in.Percentile
 	}
 
-	if in.CooldownMinutes > 0 {
-		rule.CooldownMinutes = in.CooldownMinutes
-	} else {
-		rule.CooldownMinutes = 5 // Default 5-minute cooldown
+	rule.CooldownMinutes = 5 // Default 5-minute cooldown
+	if in.CooldownMinutes != nil && *in.CooldownMinutes >= 0 {
+		rule.CooldownMinutes = *in.CooldownMinutes
 	}
 	rule.MaintenanceWindowID = in.MaintenanceWindowID
 
-	if err := db.WithContext(ctx).Create(rule).Error; err != nil {
+	// The notification channels were accepted here and never stored, so no
+	// rule could be made to send an email or a webhook.
+	rule.NotifyPanel = boolOr(in.NotifyPanel, true)
+	rule.NotifyEmail = boolOr(in.NotifyEmail, false)
+	rule.NotifyWebhook = boolOr(in.NotifyWebhook, false)
+	rule.NotifyResolved = boolOr(in.NotifyResolved, true)
+	rule.WebhookURL = strings.TrimSpace(in.WebhookURL)
+	rule.WebhookSecret = in.WebhookSecret
+
+	// gorm leaves a false boolean or a zero out of an insert when the column
+	// has a default, which would turn "off" and "no cooldown" back into the
+	// defaults. Write those columns explicitly after the insert.
+	explicit := map[string]any{
+		"enabled":          rule.Enabled,
+		"notify_panel":     rule.NotifyPanel,
+		"notify_email":     rule.NotifyEmail,
+		"notify_webhook":   rule.NotifyWebhook,
+		"notify_resolved":  rule.NotifyResolved,
+		"cooldown_minutes": rule.CooldownMinutes,
+	}
+	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(rule).Error; err != nil {
+			return err
+		}
+		return tx.Model(&AlertRule{}).Where("id = ?", rule.ID).Updates(explicit).Error
+	})
+	if err != nil {
 		return nil, err
 	}
+	for k, v := range explicit {
+		switch k {
+		case "enabled":
+			rule.Enabled = v.(bool)
+		case "notify_panel":
+			rule.NotifyPanel = v.(bool)
+		case "notify_email":
+			rule.NotifyEmail = v.(bool)
+		case "notify_webhook":
+			rule.NotifyWebhook = v.(bool)
+		case "notify_resolved":
+			rule.NotifyResolved = v.(bool)
+		case "cooldown_minutes":
+			rule.CooldownMinutes = v.(int)
+		}
+	}
+	rule.HasWebhookSecret = rule.WebhookSecret != ""
 	return rule, nil
+}
+
+func boolOr(v *bool, def bool) bool {
+	if v == nil {
+		return def
+	}
+	return *v
+}
+
+// scopeID turns the panel's "0 means none" into no scope.
+func scopeID(id *uint) *uint {
+	if id == nil || *id == 0 {
+		return nil
+	}
+	return id
+}
+
+// validateWebhookURL accepts an empty URL or an absolute http(s) one.
+func validateWebhookURL(raw string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%w: webhook URL must start with http:// or https://", ErrBadInput)
+	}
+	return nil
 }
 
 // GetRuleByID retrieves a rule by its ID
@@ -456,8 +550,38 @@ func UpdateRule(ctx context.Context, db *gorm.DB, in UpdateRuleInput) (*AlertRul
 	if in.Percentile != nil {
 		updates["percentile"] = *in.Percentile
 	}
-	if in.CooldownMinutes != nil {
+	if in.CooldownMinutes != nil && *in.CooldownMinutes >= 0 {
 		updates["cooldown_minutes"] = *in.CooldownMinutes
+	}
+	// Notification channels. These were accepted and silently dropped.
+	if in.NotifyPanel != nil {
+		updates["notify_panel"] = *in.NotifyPanel
+	}
+	if in.NotifyEmail != nil {
+		updates["notify_email"] = *in.NotifyEmail
+	}
+	if in.NotifyWebhook != nil {
+		updates["notify_webhook"] = *in.NotifyWebhook
+	}
+	if in.NotifyResolved != nil {
+		updates["notify_resolved"] = *in.NotifyResolved
+	}
+	if in.WebhookURL != nil {
+		if err := validateWebhookURL(*in.WebhookURL); err != nil {
+			return nil, err
+		}
+		updates["webhook_url"] = strings.TrimSpace(*in.WebhookURL)
+	}
+	// An empty secret means "leave it": the panel never receives the stored
+	// one, so it cannot send it back.
+	if in.WebhookSecret != nil && *in.WebhookSecret != "" {
+		updates["webhook_secret"] = *in.WebhookSecret
+	}
+	if in.ProbeID != nil {
+		updates["probe_id"] = scopeID(in.ProbeID)
+	}
+	if in.AgentID != nil {
+		updates["agent_id"] = scopeID(in.AgentID)
 	}
 	if in.MaintenanceWindowID != nil {
 		updates["maintenance_window_id"] = *in.MaintenanceWindowID
@@ -589,7 +713,9 @@ func CountActiveAlerts(ctx context.Context, db *gorm.DB, userWorkspaceIDs []uint
 // AcknowledgeAlert marks an alert as acknowledged
 func AcknowledgeAlert(ctx context.Context, db *gorm.DB, id uint, userID uint) error {
 	now := time.Now()
-	res := db.WithContext(ctx).Model(&Alert{}).Where("id = ?", id).Updates(map[string]any{
+	// Only an active alert can be acknowledged. Acknowledging a resolved one
+	// would reopen it.
+	res := db.WithContext(ctx).Model(&Alert{}).Where("id = ? AND status = ?", id, StatusActive).Updates(map[string]any{
 		"status":          StatusAcknowledged,
 		"acknowledged_at": now,
 		"acknowledged_by": userID,
@@ -607,7 +733,7 @@ func AcknowledgeAlert(ctx context.Context, db *gorm.DB, id uint, userID uint) er
 // ResolveAlert marks an alert as resolved
 func ResolveAlert(ctx context.Context, db *gorm.DB, id uint) error {
 	now := time.Now()
-	res := db.WithContext(ctx).Model(&Alert{}).Where("id = ?", id).Updates(map[string]any{
+	res := db.WithContext(ctx).Model(&Alert{}).Where("id = ? AND status IN ?", id, openStatuses).Updates(map[string]any{
 		"status":      StatusResolved,
 		"resolved_at": now,
 		"updated_at":  now,

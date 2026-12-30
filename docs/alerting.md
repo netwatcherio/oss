@@ -141,8 +141,12 @@ Rules are configured per-workspace via **Workspace Settings → Alert Rules**.
 | `operator` | `>`, `>=`, `<`, `<=`, `=` |
 | `threshold` | Numeric threshold value |
 | `severity` | `info`, `warning`, `critical` |
-| `probe_id` | Optional: scope to specific probe |
-| `agent_id` | Optional: scope to specific agent |
+| `probe_id` | Optional: check one probe only. Send `0` on update to clear |
+| `agent_id` | Optional: check one agent only. For probe metrics this covers the probes the agent runs and the return direction of probes other agents run toward it. Send `0` on update to clear |
+| `cooldown_minutes` | Shortest time between alerts for the same path or agent (default 5, `0` for none) |
+| `notify_email`, `notify_webhook` | Channels to notify besides the panel |
+| `notify_resolved` | Also notify those channels when the alert clears on its own (default on) |
+| `webhook_url`, `webhook_secret` | Where webhooks go, and the optional signing secret. The secret is write-only: the API returns `has_webhook_secret` instead of the value, and an empty value on update keeps the stored one |
 | `use_baseline` | Use dynamic baseline thresholds instead of static |
 | `baseline_multiplier` | Standard deviation multiplier for baseline (default: 2.0) |
 
@@ -169,6 +173,19 @@ Alert rules can use AND/OR logic for complex conditions:
 | **Email** | Email workspace members via configured SMTP |
 | **Webhook** | HTTP POST to configured URL with HMAC signature |
 
+Email and webhook are sent when an alert opens and, unless the rule turns
+`notify_resolved` off, again when it clears on its own. The second message
+says when the problem ended and how long it lasted. An alert resolved by hand
+in the panel sends nothing.
+
+### One Alert per Direction
+
+A two-way probe between agents is checked in each direction, and each
+direction has its own alert: loss on the return path opens an alert marked
+"(return path)" and clears when the return path recovers, whatever the
+forward direction is doing. A workspace-wide rule likewise opens one alert per
+probe and direction, and the cooldown is counted separately for each.
+
 ---
 
 ### Agent Offline Detection
@@ -184,7 +201,7 @@ The agent offline alert is automatically triggered when:
 
 ## Webhook Notifications
 
-When an alert triggers, the system sends an HTTP POST request to the configured webhook URL.
+When an alert opens or clears, the system sends an HTTP POST request to the configured webhook URL. The `event` field says which.
 
 ### Headers
 
@@ -206,15 +223,27 @@ X-NetWatcher-Signature: sha256=<hmac_signature>
   "probe_name": "Core Router Ping",
   "probe_target": "10.0.0.1",
   "agent_name": "Edge-Node-01",
-  "panel_url": "/workspaces/1/agents/10?probe=45",
+  "panel_url": "https://panel.example.com/workspaces/1/agents/10/probes/45",
   "metric": "packet_loss",
   "value": 5.2,
   "threshold": 1.0,
   "severity": "critical",
   "message": "Packet loss: 5.2% (limit 1.0%)",
-  "triggered_at": "2026-01-12T20:30:00Z"
+  "triggered_at": "2026-01-12T20:30:00Z",
+  "event": "triggered",
+  "status": "active",
+  "rule_name": "Core loss"
 }
 ```
+
+A cleared alert sends the same body with `"event": "resolved"`,
+`"status": "resolved"`, and two more fields: `resolved_at` and
+`duration_seconds` (how long the alert was open). Receivers written before
+`event` existed only ever saw triggered alerts; check the field before
+treating a request as a new problem.
+
+`panel_url` is absolute when the controller knows the panel's address
+(`PANEL_ENDPOINT`), and a path otherwise.
 
 ### HMAC Verification
 

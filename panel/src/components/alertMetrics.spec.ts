@@ -41,3 +41,46 @@ describe('describeCondition', () => {
     expect(describeCondition('something_new', 'gte', 3)).toBe('something_new ≥ 3')
   })
 })
+
+import { describeCooldown, describeScope, metricScope } from './alertMetrics'
+
+describe('rule scope', () => {
+  const agents: Record<number, string> = { 7: 'Office' }
+  const probes: Record<number, string> = { 12: 'PING to 192.0.2.1' }
+  const agentName = (id: number) => agents[id]
+  const probeName = (id: number) => probes[id]
+
+  it('knows how far each metric can be narrowed', () => {
+    expect(metricScope('packet_loss')).toBe('path')
+    expect(metricScope('path_silent')).toBe('path')
+    expect(metricScope('offline')).toBe('agent')
+    expect(metricScope('cpu_usage')).toBe('agent')
+    expect(metricScope('health_score')).toBe('workspace')
+    // Every metric in the catalogue has a scope.
+    for (const m of ALERT_METRICS) expect(['path', 'agent', 'workspace']).toContain(metricScope(m.value))
+  })
+
+  it('names what a rule covers', () => {
+    expect(describeScope({ metric: 'packet_loss' }, agentName, probeName)).toBe('All probes')
+    expect(describeScope({ metric: 'offline' }, agentName, probeName)).toBe('All agents')
+    expect(describeScope({ metric: 'health_score' }, agentName, probeName)).toBe('Whole workspace')
+    expect(describeScope({ metric: 'packet_loss', agent_id: 7 }, agentName, probeName)).toBe('Office')
+    expect(describeScope({ metric: 'packet_loss', agent_id: 7, probe_id: 12 }, agentName, probeName)).toBe('PING to 192.0.2.1 on Office')
+  })
+
+  it('falls back to numbers for names it does not have', () => {
+    expect(describeScope({ metric: 'packet_loss', probe_id: 99 }, agentName, probeName)).toBe('probe #99')
+    expect(describeScope({ metric: 'offline', agent_id: 3 }, agentName, probeName)).toBe('agent #3')
+  })
+
+  it('ignores a scope the metric cannot use', () => {
+    expect(describeScope({ metric: 'health_score', agent_id: 7 }, agentName, probeName)).toBe('Whole workspace')
+    expect(describeScope({ metric: 'offline', agent_id: 7, probe_id: 12 }, agentName, probeName)).toBe('Office')
+  })
+
+  it('describes the time between alerts', () => {
+    expect(describeCooldown(0)).toBe('Re-alerts immediately')
+    expect(describeCooldown(5)).toBe('Re-alerts after 5 min')
+    expect(describeCooldown(120)).toBe('Re-alerts after 2 h')
+  })
+})

@@ -3,6 +3,7 @@ package web
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -80,22 +81,46 @@ func panelAlerts(api fiber.Router, db *gorm.DB, ch *sql.DB) {
 		return c.JSON(fiber.Map{"count": count})
 	})
 
+	// alertForUser loads an alert only if the caller belongs to its
+	// workspace. Without this any signed-in user could read, acknowledge or
+	// resolve any workspace's alerts by guessing IDs.
+	alertForUser := func(c *fiber.Ctx) (*alert.Alert, int) {
+		userID := getUserID(c)
+		if userID == 0 {
+			return nil, http.StatusUnauthorized
+		}
+		a, err := alert.GetAlertByID(c.UserContext(), db, uintParam(c, "id"))
+		if err != nil {
+			return nil, http.StatusNotFound
+		}
+		ids, err := getUserWorkspaceIDs(c.UserContext(), db, userID)
+		if err != nil {
+			return nil, http.StatusInternalServerError
+		}
+		for _, id := range ids {
+			if id == a.WorkspaceID {
+				return a, 0
+			}
+		}
+		return nil, http.StatusNotFound
+	}
+
 	// GET /alerts/:id - Get single alert
 	alerts.Get("/:id", func(c *fiber.Ctx) error {
-		id := uintParam(c, "id")
-		a, err := alert.GetAlertByID(c.UserContext(), db, id)
-		if err != nil {
-			return c.SendStatus(http.StatusNotFound)
+		a, status := alertForUser(c)
+		if a == nil {
+			return c.SendStatus(status)
 		}
 		return c.JSON(a)
 	})
 
 	// PATCH /alerts/:id/acknowledge - Acknowledge alert
 	alerts.Patch("/:id/acknowledge", func(c *fiber.Ctx) error {
-		id := uintParam(c, "id")
-		userID := getUserID(c)
-
-		if err := alert.AcknowledgeAlert(c.UserContext(), db, id, userID); err != nil {
+		a, status := alertForUser(c)
+		if a == nil {
+			return c.SendStatus(status)
+		}
+		if err := alert.AcknowledgeAlert(c.UserContext(), db, a.ID, getUserID(c)); err != nil {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 		}
 		return c.JSON(fiber.Map{"ok": true})
@@ -103,9 +128,11 @@ func panelAlerts(api fiber.Router, db *gorm.DB, ch *sql.DB) {
 
 	// PATCH /alerts/:id/resolve - Resolve alert
 	alerts.Patch("/:id/resolve", func(c *fiber.Ctx) error {
-		id := uintParam(c, "id")
-
-		if err := alert.ResolveAlert(c.UserContext(), db, id); err != nil {
+		a, status := alertForUser(c)
+		if a == nil {
+			return c.SendStatus(status)
+		}
+		if err := alert.ResolveAlert(c.UserContext(), db, a.ID); err != nil {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 		}
 		return c.JSON(fiber.Map{"ok": true})
@@ -133,6 +160,9 @@ func panelAlerts(api fiber.Router, db *gorm.DB, ch *sql.DB) {
 			return c.SendStatus(http.StatusBadRequest)
 		}
 		input.WorkspaceID = wsID
+		if err := checkRuleScope(c, db, wsID, input.ProbeID, input.AgentID); err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
 
 		rule, err := alert.CreateRule(c.UserContext(), db, input)
 		if err != nil {
@@ -144,9 +174,8 @@ func panelAlerts(api fiber.Router, db *gorm.DB, ch *sql.DB) {
 
 	// GET /workspaces/:id/alert-rules/:ruleID - Get single rule
 	rules.Get("/:ruleID", func(c *fiber.Ctx) error {
-		ruleID := uintParam(c, "ruleID")
-		rule, err := alert.GetRuleByID(c.UserContext(), db, ruleID)
-		if err != nil {
+		rule := ruleInWorkspace(c, db)
+		if rule == nil {
 			return c.SendStatus(http.StatusNotFound)
 		}
 		return c.JSON(rule)
@@ -154,12 +183,18 @@ func panelAlerts(api fiber.Router, db *gorm.DB, ch *sql.DB) {
 
 	// PATCH /workspaces/:id/alert-rules/:ruleID - Update rule (requires CanEdit)
 	rules.Patch("/:ruleID", RequireRole(wsStore, CanEdit), func(c *fiber.Ctx) error {
-		ruleID := uintParam(c, "ruleID")
+		existing := ruleInWorkspace(c, db)
+		if existing == nil {
+			return c.SendStatus(http.StatusNotFound)
+		}
 		var input alert.UpdateRuleInput
 		if err := c.BodyParser(&input); err != nil {
 			return c.SendStatus(http.StatusBadRequest)
 		}
-		input.ID = ruleID
+		input.ID = existing.ID
+		if err := checkRuleScope(c, db, existing.WorkspaceID, input.ProbeID, input.AgentID); err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
 
 		rule, err := alert.UpdateRule(c.UserContext(), db, input)
 		if err != nil {
@@ -170,8 +205,11 @@ func panelAlerts(api fiber.Router, db *gorm.DB, ch *sql.DB) {
 
 	// DELETE /workspaces/:id/alert-rules/:ruleID - Delete rule (requires CanManage)
 	rules.Delete("/:ruleID", RequireRole(wsStore, CanManage), func(c *fiber.Ctx) error {
-		ruleID := uintParam(c, "ruleID")
-		if err := alert.DeleteRule(c.UserContext(), db, ruleID); err != nil {
+		existing := ruleInWorkspace(c, db)
+		if existing == nil {
+			return c.SendStatus(http.StatusNotFound)
+		}
+		if err := alert.DeleteRule(c.UserContext(), db, existing.ID); err != nil {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 		}
 		return c.JSON(fiber.Map{"ok": true})
@@ -199,4 +237,34 @@ func panelAlerts(api fiber.Router, db *gorm.DB, ch *sql.DB) {
 		}
 		return c.JSON(stats)
 	})
+}
+
+// ruleInWorkspace loads the rule named in the path only if it belongs to the
+// workspace named in the path. The workspace is what the caller's role was
+// checked against, so a rule from another workspace must not be reachable
+// through it.
+func ruleInWorkspace(c *fiber.Ctx, db *gorm.DB) *alert.AlertRule {
+	rule, err := alert.GetRuleByID(c.UserContext(), db, uintParam(c, "ruleID"))
+	if err != nil || rule.WorkspaceID != uintParam(c, "id") {
+		return nil
+	}
+	return rule
+}
+
+// checkRuleScope rejects a rule scoped to a probe or agent of another
+// workspace. Zero and nil both mean "no scope".
+func checkRuleScope(c *fiber.Ctx, db *gorm.DB, workspaceID uint, probeID, agentID *uint) error {
+	exists := func(table string, id uint) bool {
+		var n int64
+		db.WithContext(c.UserContext()).Table(table).
+			Where("id = ? AND workspace_id = ? AND deleted_at IS NULL", id, workspaceID).Count(&n)
+		return n > 0
+	}
+	if agentID != nil && *agentID != 0 && !exists("agents", *agentID) {
+		return fmt.Errorf("agent %d is not in this workspace", *agentID)
+	}
+	if probeID != nil && *probeID != 0 && !exists("probes", *probeID) {
+		return fmt.Errorf("probe %d is not in this workspace", *probeID)
+	}
+	return nil
 }

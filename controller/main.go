@@ -15,6 +15,7 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"netwatcher-controller/internal/admin"
+	"netwatcher-controller/internal/alert"
 	"netwatcher-controller/internal/database"
 	"netwatcher-controller/internal/deletion"
 	"netwatcher-controller/internal/email"
@@ -137,6 +138,8 @@ func main() {
 
 	// ---- Alert Scheduler ----
 	alertConfig := scheduler.LoadAlertSchedulerConfig()
+	// Alert emails and webhooks link back to the panel by its public address.
+	alert.SetPanelBaseURL(email.GetPanelEndpoint)
 	alertScheduler := scheduler.NewAlertScheduler(db, ch, alertConfig)
 	go alertScheduler.Start(cleanupCtx)
 

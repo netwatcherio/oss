@@ -1,9 +1,11 @@
 <script lang="ts" setup>
 import { ref, onMounted, reactive, computed } from "vue";
-import { AlertRuleService, type AlertRule, type AlertRuleInput } from "@/services/apiService";
+import { AgentService, AlertRuleService, ProbeService, type AlertRule, type AlertRuleInput } from "@/services/apiService";
+import type { Agent, Probe } from "@/types";
+import { describeProbe } from "@/utils/serviceResults";
 import { confirmDialog } from "@/composables/useConfirm";
 import { errorMessage } from "@/utils/errors";
-import { ALERT_METRICS, ALERT_METRIC_GROUPS, alertMetric, describeCondition } from "./alertMetrics";
+import { ALERT_METRICS, ALERT_METRIC_GROUPS, alertMetric, describeCondition, describeCooldown, describeScope, metricScope } from "./alertMetrics";
 
 const props = defineProps<{
   workspaceId: number | string;
@@ -20,9 +22,14 @@ const state = reactive({
   error: null as string | null,
   showForm: false,
   editingRule: null as AlertRule | null,
+  agents: [] as Agent[],
+  probesByAgent: {} as Record<number, Probe[]>,
+  probesLoading: false,
 });
 
-const form = reactive<AlertRuleInput & { hasSecondCondition?: boolean }>({
+type ScopeMode = 'workspace' | 'agent' | 'probe';
+
+const form = reactive<AlertRuleInput & { hasSecondCondition?: boolean; scopeMode: ScopeMode; agent_id: number; probe_id: number; cooldown_minutes: number }>({
   name: '',
   description: '',
   metric: 'packet_loss',
@@ -39,7 +46,13 @@ const form = reactive<AlertRuleInput & { hasSecondCondition?: boolean }>({
   notify_panel: true,
   notify_email: false,
   notify_webhook: false,
+  notify_resolved: true,
   webhook_url: '',
+  webhook_secret: '',
+  scopeMode: 'workspace',
+  agent_id: 0,
+  probe_id: 0,
+  cooldown_minutes: 5,
 });
 
 const metrics = ALERT_METRICS;
@@ -62,9 +75,19 @@ const logicalOperators = [
   { value: 'AND', label: 'AND' },
 ];
 
-const isFormValid = computed(() => {
-  return form.name.trim().length > 0 && form.threshold >= 0;
+// What stops the rule being saved, in the order the form asks for it.
+const formProblem = computed(() => {
+  if (!form.name.trim()) return 'Give the rule a name.';
+  if (!(form.threshold >= 0)) return 'The threshold must be zero or more.';
+  if (scopeKind.value !== 'workspace') {
+    if (form.scopeMode !== 'workspace' && !form.agent_id) return 'Choose the agent this rule applies to.';
+    if (form.scopeMode === 'probe' && !form.probe_id) return 'Choose the probe this rule applies to.';
+  }
+  if (!(form.cooldown_minutes >= 0) || form.cooldown_minutes > 1440) return 'Time between alerts must be between 0 and 1440 minutes.';
+  if (form.notify_webhook && !/^https?:\/\/\S+$/i.test((form.webhook_url || '').trim())) return 'Enter the webhook URL, starting with http:// or https://.';
+  return '';
 });
+const isFormValid = computed(() => formProblem.value === '');
 
 const selectedMetricUnit = computed(() => {
   return metrics.find(m => m.value === form.metric)?.unit || '';
@@ -72,6 +95,99 @@ const selectedMetricUnit = computed(() => {
 
 const selectedMetric = computed(() => alertMetric(form.metric));
 const canCompound = computed(() => COMPOUND_METRICS.includes(form.metric));
+
+// ---- Scope: which agents and probes the rule covers ----
+const scopeKind = computed(() => metricScope(form.metric));
+const scopeModes = computed(() => {
+  const all = scopeKind.value === 'agent' ? 'All agents' : 'All probes';
+  const modes: { value: ScopeMode; label: string }[] = [
+    { value: 'workspace', label: all },
+    { value: 'agent', label: 'One agent' },
+  ];
+  if (scopeKind.value === 'path') modes.push({ value: 'probe', label: 'One probe' });
+  return modes;
+});
+
+const scopeHint = computed(() => {
+  const path = scopeKind.value === 'path';
+  if (form.scopeMode === 'probe') return 'Checks this probe only. A two-way probe is checked in each direction, and each direction alerts on its own.';
+  if (form.scopeMode === 'agent') {
+    return path
+      ? 'Checks the probes this agent runs, and the return direction of probes other agents run toward it.'
+      : 'Checks this agent only.';
+  }
+  return path
+    ? 'Checks every probe in the workspace. Each probe and direction gets its own alert.'
+    : 'Checks every agent in the workspace. Each agent gets its own alert.';
+});
+
+// Probes that produce results a rule can be checked against.
+const NOT_RULE_TARGETS = ['NETINFO', 'SYSINFO', 'SPEEDTEST', 'SPEEDTEST_SERVERS'];
+const scopeProbes = computed(() =>
+  (state.probesByAgent[form.agent_id] || []).filter(p => !p.server && !NOT_RULE_TARGETS.includes(p.type)));
+
+const agentName = (id: number) => state.agents.find(a => a.id === id)?.name;
+
+function probeText(p: Probe): string {
+  const t: any = p.targets?.[0];
+  const toAgent = t?.agent_id ? agentName(t.agent_id) ?? `agent #${t.agent_id}` : '';
+  const what = toAgent || describeProbe(p);
+  const kind = p.type === 'AGENT' ? 'Agent probe' : p.type;
+  return what ? `${kind} to ${what}` : `${kind} #${p.id}`;
+}
+
+function probeName(id: number): string | undefined {
+  for (const list of Object.values(state.probesByAgent)) {
+    const p = list.find(x => x.id === id);
+    if (p) return probeText(p);
+  }
+  return undefined;
+}
+
+async function loadAgents() {
+  try {
+    const all: Agent[] = [];
+    for (let offset = 0; ; offset += 200) {
+      const page = await AgentService.list(props.workspaceId, { limit: 200, offset });
+      all.push(...(page.data || []));
+      if (!page.data?.length || all.length >= (page.total || 0)) break;
+    }
+    state.agents = all.sort((a, b) => a.name.localeCompare(b.name));
+  } catch {
+    // The picker stays empty; rules still list with agent numbers.
+  }
+}
+
+async function loadProbes(agentId: number) {
+  if (!agentId || state.probesByAgent[agentId]) return;
+  try {
+    state.probesLoading = true;
+    state.probesByAgent[agentId] = (await ProbeService.list(props.workspaceId, agentId)) || [];
+  } catch {
+    state.probesByAgent[agentId] = [];
+  } finally {
+    state.probesLoading = false;
+  }
+}
+
+function pickScope(mode: ScopeMode) {
+  form.scopeMode = mode;
+  if (mode !== 'probe') form.probe_id = 0;
+  if (mode === 'workspace') form.agent_id = 0;
+  if (mode === 'probe') loadProbes(form.agent_id);
+}
+
+function onAgentPicked() {
+  form.probe_id = 0;
+  if (form.scopeMode === 'probe') loadProbes(form.agent_id);
+}
+
+// A metric that cannot be narrowed that far falls back to the widest scope
+// it still supports.
+function fitScopeToMetric() {
+  if (scopeKind.value === 'workspace') pickScope('workspace');
+  else if (scopeKind.value === 'agent' && form.scopeMode === 'probe') pickScope('agent');
+}
 
 // Picking a metric starts the rule with a comparison that makes sense for
 // it: "below 3.6" for call quality, "over 10 minutes" for a silent path.
@@ -81,6 +197,7 @@ function onMetricPicked() {
   if (!m) return;
   form.operator = m.operator;
   form.threshold = m.threshold;
+  fitScopeToMetric();
   if (!canCompound.value) {
     form.hasSecondCondition = false;
     form.metric2 = undefined;
@@ -93,6 +210,9 @@ async function loadRules() {
   try {
     state.loading = true;
     state.rules = await AlertRuleService.list(props.workspaceId);
+    // Names for the probes that rules are narrowed to.
+    const owners = new Set(state.rules.filter(r => r.probe_id && r.agent_id).map(r => r.agent_id!));
+    owners.forEach(id => loadProbes(id));
   } catch (e: any) {
     state.error = errorMessage(e, 'Failed to load alert rules');
   } finally {
@@ -118,7 +238,13 @@ function openCreateForm() {
     notify_panel: true,
     notify_email: false,
     notify_webhook: false,
+    notify_resolved: true,
     webhook_url: '',
+    webhook_secret: '',
+    scopeMode: 'workspace',
+    agent_id: 0,
+    probe_id: 0,
+    cooldown_minutes: 5,
   });
   state.showForm = true;
 }
@@ -158,9 +284,33 @@ function openEditForm(rule: AlertRule) {
     notify_panel: rule.notify_panel,
     notify_email: rule.notify_email,
     notify_webhook: rule.notify_webhook,
+    notify_resolved: rule.notify_resolved ?? true,
     webhook_url: rule.webhook_url || '',
+    webhook_secret: '',
+    scopeMode: rule.probe_id ? 'probe' : rule.agent_id ? 'agent' : 'workspace',
+    agent_id: rule.agent_id || 0,
+    probe_id: rule.probe_id || 0,
+    cooldown_minutes: rule.cooldown_minutes ?? 5,
   });
+  fitScopeToMetric();
+  if (form.scopeMode === 'probe') loadProbes(form.agent_id);
   state.showForm = true;
+}
+
+// What is sent to the controller. Scope IDs of 0 clear the scope, and an
+// empty secret keeps the one already stored.
+function rulePayload(): AlertRuleInput {
+  const { hasSecondCondition, scopeMode, webhook_secret, ...rest } = form;
+  const narrowed = scopeKind.value !== 'workspace' && scopeMode !== 'workspace';
+  const body: AlertRuleInput = {
+    ...rest,
+    name: form.name.trim(),
+    webhook_url: (form.webhook_url || '').trim(),
+    agent_id: narrowed ? form.agent_id : 0,
+    probe_id: narrowed && scopeMode === 'probe' && scopeKind.value === 'path' ? form.probe_id : 0,
+  };
+  if (webhook_secret) body.webhook_secret = webhook_secret;
+  return body;
 }
 
 function closeForm() {
@@ -174,9 +324,9 @@ async function saveRule() {
   try {
     state.saving = true;
     if (state.editingRule) {
-      await AlertRuleService.update(props.workspaceId, state.editingRule.id, form);
+      await AlertRuleService.update(props.workspaceId, state.editingRule.id, rulePayload());
     } else {
-      await AlertRuleService.create(props.workspaceId, form);
+      await AlertRuleService.create(props.workspaceId, rulePayload());
     }
     await loadRules();
     closeForm();
@@ -219,7 +369,10 @@ function getMetricIcon(metric: string) {
   return metrics.find(m => m.value === metric)?.icon || 'bi-graph-up';
 }
 
-onMounted(loadRules);
+onMounted(() => {
+  loadAgents();
+  loadRules();
+});
 </script>
 
 <template>
@@ -294,6 +447,10 @@ onMounted(loadRules);
                 <code>{{ describeCondition(rule.metric2, rule.operator2, rule.threshold2) }}</code>
               </template>
             </div>
+            <div class="rule-scope-line" data-testid="rule-scope-line">
+              <span><i class="bi bi-bullseye" aria-hidden="true"></i> {{ describeScope(rule, agentName, probeName) }}</span>
+              <span><i class="bi bi-hourglass-split" aria-hidden="true"></i> {{ describeCooldown(rule.cooldown_minutes) }}</span>
+            </div>
             <div class="mt-2 rule-channels">
               <span v-if="rule.notify_panel" class="channel-badge panel">
                 <i class="bi bi-display"></i> Panel
@@ -302,7 +459,10 @@ onMounted(loadRules);
                 <i class="bi bi-envelope"></i> Email
               </span>
               <span v-if="rule.notify_webhook" class="channel-badge webhook">
-                <i class="bi bi-webhook"></i> Webhook
+                <i class="bi bi-send"></i> Webhook
+              </span>
+              <span v-if="(rule.notify_email || rule.notify_webhook) && rule.notify_resolved" class="channel-badge cleared">
+                <i class="bi bi-check2-circle"></i> When cleared
               </span>
             </div>
           </div>
@@ -447,6 +607,59 @@ onMounted(loadRules);
               </Transition>
             </div>
 
+            <!-- Scope -->
+            <div v-if="scopeKind !== 'workspace'" class="form-section" data-testid="rule-scope">
+              <div class="form-section-header">
+                <i class="bi bi-bullseye"></i>
+                <span>Applies To</span>
+              </div>
+              <div class="scope-modes" role="radiogroup" aria-label="What the rule applies to">
+                <button
+                  v-for="m in scopeModes"
+                  :key="m.value"
+                  type="button"
+                  class="scope-mode"
+                  :class="{ active: form.scopeMode === m.value }"
+                  role="radio"
+                  :aria-checked="form.scopeMode === m.value"
+                  @click="pickScope(m.value)"
+                >{{ m.label }}</button>
+              </div>
+              <div v-if="form.scopeMode !== 'workspace'" class="row g-2 mt-1">
+                <div :class="form.scopeMode === 'probe' ? 'col-sm-5' : 'col-12'">
+                  <label class="form-label" for="rule-scope-agent">Agent</label>
+                  <select id="rule-scope-agent" v-model.number="form.agent_id" class="form-select" @change="onAgentPicked">
+                    <option :value="0" disabled>Choose an agent</option>
+                    <option v-if="form.agent_id && !agentName(form.agent_id)" :value="form.agent_id">Agent #{{ form.agent_id }}</option>
+                    <option v-for="a in state.agents" :key="a.id" :value="a.id">{{ a.name }}</option>
+                  </select>
+                </div>
+                <div v-if="form.scopeMode === 'probe'" class="col-sm-7">
+                  <label class="form-label" for="rule-scope-probe">Probe</label>
+                  <select id="rule-scope-probe" v-model.number="form.probe_id" class="form-select" :disabled="!form.agent_id || state.probesLoading">
+                    <option :value="0" disabled>{{ !form.agent_id ? 'Choose an agent first' : state.probesLoading ? 'Loading probes' : scopeProbes.length ? 'Choose a probe' : 'This agent has no probes to watch' }}</option>
+                    <option v-if="form.probe_id && !scopeProbes.some(p => p.id === form.probe_id)" :value="form.probe_id">Probe #{{ form.probe_id }}</option>
+                    <option v-for="p in scopeProbes" :key="p.id" :value="p.id">{{ probeText(p) }}</option>
+                  </select>
+                </div>
+              </div>
+              <p class="rule-hint">{{ scopeHint }}</p>
+            </div>
+
+            <!-- Cooldown -->
+            <div class="form-section">
+              <div class="form-section-header">
+                <i class="bi bi-hourglass-split"></i>
+                <span>Repeat Alerts</span>
+              </div>
+              <label class="form-label" for="rule-cooldown">Shortest time between alerts for the same {{ scopeKind === 'path' ? 'path' : scopeKind === 'agent' ? 'agent' : 'finding' }}</label>
+              <div class="input-group cooldown-input">
+                <input id="rule-cooldown" v-model.number="form.cooldown_minutes" type="number" class="form-control" min="0" max="1440" step="1">
+                <span class="input-group-text">min</span>
+              </div>
+              <p class="rule-hint">A problem that clears and comes back inside this time does not raise a second alert, which keeps a flapping link from alerting over and over. Set 0 to alert every time.</p>
+            </div>
+
             <!-- Severity Section -->
             <div class="form-section">
               <div class="form-section-header">
@@ -530,7 +743,7 @@ onMounted(loadRules);
                   @click="form.notify_webhook = !form.notify_webhook"
                 >
                   <div class="channel-icon webhook">
-                    <i class="bi bi-webhook"></i>
+                    <i class="bi bi-send"></i>
                   </div>
                   <div class="channel-content">
                     <div class="channel-label">Webhook</div>
@@ -545,10 +758,28 @@ onMounted(loadRules);
               <!-- Webhook URL (conditional) -->
               <Transition name="slide">
                 <div v-if="form.notify_webhook" class="webhook-url-input">
-                  <label class="form-label">Webhook URL</label>
-                  <input v-model="form.webhook_url" type="url" class="form-control" placeholder="https://example.com/webhook">
+                  <label class="form-label" for="rule-webhook-url">Webhook URL</label>
+                  <input id="rule-webhook-url" v-model="form.webhook_url" type="url" class="form-control" placeholder="https://example.com/webhook">
+                  <label class="form-label mt-3" for="rule-webhook-secret">Signing secret <span class="optional">optional</span></label>
+                  <input
+                    id="rule-webhook-secret"
+                    v-model="form.webhook_secret"
+                    type="password"
+                    class="form-control"
+                    autocomplete="new-password"
+                    :placeholder="state.editingRule?.has_webhook_secret ? 'A secret is set. Leave blank to keep it.' : 'Used to sign each request'"
+                  >
+                  <p class="rule-hint">With a secret, each request carries an <code>X-NetWatcher-Signature</code> header (HMAC-SHA256 of the body) so the receiver can check it came from here. The body's <code>event</code> field is <code>triggered</code> or <code>resolved</code>.</p>
                 </div>
               </Transition>
+
+              <label v-if="form.notify_email || form.notify_webhook" class="cleared-option" data-testid="rule-notify-resolved">
+                <input v-model="form.notify_resolved" type="checkbox" class="form-check-input">
+                <span>
+                  <span class="cleared-title">Also notify when the alert clears</span>
+                  <span class="cleared-desc">Sends a second message saying the problem ended and how long it lasted. Alerts resolved by hand in the panel send nothing.</span>
+                </span>
+              </label>
             </div>
 
             <!-- Description -->
@@ -561,6 +792,7 @@ onMounted(loadRules);
             </div>
           </div>
           <div class="modal-footer">
+            <span v-if="formProblem" class="form-problem" data-testid="rule-form-problem">{{ formProblem }}</span>
             <button class="btn btn-secondary" @click="closeForm" :disabled="state.saving">
               Cancel
             </button>
@@ -1039,6 +1271,116 @@ button.suggestion-tag:focus-visible {
 .channel-desc {
   font-size: 0.75rem;
   color: var(--nw-text-muted);
+}
+
+.rule-scope-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-top: 0.4rem;
+  font-size: 0.8125rem;
+  color: var(--bs-secondary-color);
+}
+
+.rule-scope-line i {
+  margin-right: 0.2rem;
+}
+
+.channel-badge.cleared {
+  background: var(--nw-surface-sunken);
+  color: var(--bs-secondary-color);
+}
+
+.scope-modes {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: var(--nw-surface-sunken);
+  border: 1px solid var(--nw-border);
+  border-radius: 0.625rem;
+}
+
+.scope-mode {
+  border: 0;
+  background: transparent;
+  color: var(--bs-secondary-color);
+  font-size: 0.875rem;
+  font-weight: 500;
+  padding: 0.4rem 0.85rem;
+  border-radius: 0.45rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.scope-mode:hover {
+  color: var(--nw-text);
+}
+
+.scope-mode.active {
+  background: var(--nw-accent);
+  color: #fff;
+}
+
+.scope-mode:focus-visible {
+  outline: 2px solid var(--nw-accent);
+  outline-offset: 2px;
+}
+
+.cooldown-input {
+  max-width: 11rem;
+}
+
+.optional {
+  font-weight: 400;
+  font-size: 0.75rem;
+  color: var(--bs-secondary-color);
+  margin-left: 0.25rem;
+}
+
+.cleared-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+  cursor: pointer;
+}
+
+.cleared-option .form-check-input {
+  margin-top: 0.2rem;
+  flex-shrink: 0;
+}
+
+.cleared-title {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--nw-text);
+}
+
+.cleared-desc {
+  display: block;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--bs-secondary-color);
+  max-width: 64ch;
+}
+
+.rule-hint code {
+  font-size: 0.92em;
+  padding: 0.05rem 0.3rem;
+  border-radius: 0.25rem;
+  background: var(--nw-surface);
+  border: 1px solid var(--nw-border);
+  color: inherit;
+}
+
+.form-problem {
+  flex: 1 1 100%;
+  text-align: right;
+  margin: 0 0 0.25rem;
+  font-size: 0.8125rem;
+  color: var(--bs-secondary-color);
 }
 
 .webhook-url-input {

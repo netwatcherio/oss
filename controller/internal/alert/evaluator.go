@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -96,75 +97,89 @@ func EvaluateProbeData(ctx context.Context, db *gorm.DB, ch *sql.DB, pctx ProbeC
 		// a run of clean ones before resolving. Each direction of a two-way
 		// probe keeps its own run.
 		if needed := streakNeeded(pctx.ProbeType, rule.Metric == MetricRouteChange); needed > 1 {
-			ready := noteSample(streakKey{rule.ID, pctx.ProbeID, pctx.ReporterAgentID}, result.Triggered, needed)
-			if !ready {
+			if !noteSample(streakKey{rule.ID, pctx.ProbeID, pctx.ReporterAgentID}, result.Triggered, needed) {
 				continue
-			}
-			if !result.Triggered && otherReporterBreaching(rule.ID, pctx.ProbeID, pctx.ReporterAgentID) {
-				continue // the other direction of this probe is still over the limit
 			}
 		}
 
-		if result.Triggered {
-			// Check cooldown - skip if we're in the quiet period after last alert
-			if isInCooldown(ctx, db, &rule, pctx.ProbeID) {
-				log.Debugf("Alert rule %d is in cooldown period, skipping", rule.ID)
-				continue
+		// One open alert per rule, probe and direction. A workspace-wide rule
+		// covers many probes, and the two directions of a two-way probe fail
+		// separately: each gets its own alert, and its own resolution.
+		subject := directionSubject(pctx)
+		open := openAlertFor(ctx, db, rule.ID, pctx.ProbeID, subject)
+
+		if !result.Triggered {
+			if open != nil && resolveAndNotify(ctx, db, &rule, open) {
+				log.Infof("Alert auto-resolved: id=%d, rule=%d, probe=%d, subject=%s", open.ID, rule.ID, pctx.ProbeID, subject)
 			}
-
-			// One open alert per rule and probe. A workspace-wide rule covers
-			// many probes, and an open alert on one must not silence the rest.
-			var existing Alert
-			err := db.WithContext(ctx).
-				Where("alert_rule_id = ? AND probe_id = ? AND status IN ?", rule.ID, pctx.ProbeID, openStatuses).
-				First(&existing).Error
-
-			if err == nil {
-				// An open alert (active or acknowledged) already covers this
-				continue
-			}
-
-			// Create new alert with context
-			actx := &AlertContext{
-				ProbeID:     pctx.ProbeID,
-				ProbeType:   pctx.ProbeType,
-				ProbeName:   pctx.ProbeName,
-				ProbeTarget: pctx.ProbeTarget,
-				AgentID:     pctx.AgentID,
-				AgentName:   pctx.AgentName,
-				Threshold:   result.Threshold,
-			}
-
-			alertInstance, err := CreateAlert(ctx, db, &rule, result.Value, result.Message, actx)
-			if err != nil {
-				log.Errorf("alert.EvaluateProbeData: failed to create alert: %v", err)
-				continue
-			}
-
-			// Dispatch notifications
-			go DispatchNotifications(context.WithoutCancel(ctx), db, &rule, alertInstance)
-
-			log.Infof("Alert triggered: rule=%d, probe=%d (%s), metric=%s, value=%.2f",
-				rule.ID, pctx.ProbeID, pctx.ProbeType, result.Metric, result.Value)
-		} else {
-			// Check if we should auto-resolve an active alert
-			var activeAlert Alert
-			err := db.WithContext(ctx).
-				Where("alert_rule_id = ? AND probe_id = ? AND status IN ?", rule.ID, pctx.ProbeID, openStatuses).
-				First(&activeAlert).Error
-
-			if err == nil {
-				// Has active alert but condition is no longer met - resolve it
-				if err := ResolveAlert(ctx, db, activeAlert.ID); err != nil {
-					log.Warnf("alert.EvaluateProbeData: failed to auto-resolve alert %d: %v", activeAlert.ID, err)
-				} else {
-					log.Infof("Alert auto-resolved: id=%d, rule=%d, probe=%d", activeAlert.ID, rule.ID, pctx.ProbeID)
-				}
-			}
+			continue
 		}
+		if open != nil || subjectInCooldown(ctx, db, &rule, subject) {
+			continue
+		}
+
+		message := result.Message
+		if isReturnPath(pctx) && !strings.Contains(message, "return path") {
+			message += " (return path)"
+		}
+		actx := &AlertContext{
+			ProbeID:     pctx.ProbeID,
+			ProbeType:   pctx.ProbeType,
+			ProbeName:   pctx.ProbeName,
+			ProbeTarget: pctx.ProbeTarget,
+			AgentID:     pctx.AgentID,
+			AgentName:   pctx.AgentName,
+			SubjectKey:  subject,
+			Threshold:   result.Threshold,
+		}
+		alertInstance, err := CreateAlert(ctx, db, &rule, result.Value, message, actx)
+		if err != nil {
+			log.Errorf("alert.EvaluateProbeData: failed to create alert: %v", err)
+			continue
+		}
+		go DispatchNotifications(context.WithoutCancel(ctx), db, &rule, alertInstance)
+
+		log.Infof("Alert triggered: rule=%d, probe=%d (%s), subject=%s, metric=%s, value=%.2f",
+			rule.ID, pctx.ProbeID, pctx.ProbeType, subject, result.Metric, result.Value)
 	}
 
 	return nil
+}
+
+// isReturnPath reports whether this result came from the far end of a
+// two-way probe rather than from the agent that owns it.
+func isReturnPath(pctx ProbeContext) bool {
+	return pctx.ReporterAgentID != 0 && pctx.ReporterAgentID != pctx.AgentID
+}
+
+// directionSubject is the alert key for the direction a result describes.
+// It matches the keys the path-silence rule uses.
+func directionSubject(pctx ProbeContext) string {
+	reporter := pctx.ReporterAgentID
+	if reporter == 0 {
+		reporter = pctx.AgentID
+	}
+	return fmt.Sprintf("path:%d:%d", pctx.ProbeID, reporter)
+}
+
+// openAlertFor finds the open alert for a rule, probe and direction. Alerts
+// opened before directions were tracked have no subject; the first result
+// that finds one adopts it for its own direction, so it resolves normally
+// instead of being orphaned.
+func openAlertFor(ctx context.Context, db *gorm.DB, ruleID, probeID uint, subject string) *Alert {
+	var a Alert
+	err := db.WithContext(ctx).
+		Where("alert_rule_id = ? AND probe_id = ? AND status IN ? AND (subject_key = ? OR subject_key = '' OR subject_key IS NULL)", ruleID, probeID, openStatuses, subject).
+		Order("subject_key DESC NULLS LAST").
+		First(&a).Error
+	if err != nil {
+		return nil
+	}
+	if a.SubjectKey == "" {
+		a.SubjectKey = subject
+		db.WithContext(ctx).Model(&Alert{}).Where("id = ?", a.ID).Update("subject_key", subject)
+	}
+	return &a
 }
 
 // evaluateStandardRule evaluates PING/TRAFFICSIM rules with optional compound conditions
@@ -451,24 +466,6 @@ func formatMetric(m Metric, v float64) string {
 		return fmt.Sprintf("%.2f", v)
 	}
 	return fmt.Sprintf("%.2f", v)
-}
-
-// isInCooldown checks if the rule is in its quiet period after firing
-// Returns true if the last alert for this rule was within the cooldown window
-func isInCooldown(ctx context.Context, db *gorm.DB, rule *AlertRule, probeID uint) bool {
-	if rule.CooldownMinutes <= 0 {
-		return false // No cooldown configured
-	}
-
-	cooldownCutoff := time.Now().Add(-time.Duration(rule.CooldownMinutes) * time.Minute)
-
-	var recentAlert Alert
-	err := db.WithContext(ctx).
-		Where("alert_rule_id = ? AND probe_id = ? AND triggered_at > ?", rule.ID, probeID, cooldownCutoff).
-		Order("triggered_at DESC").
-		First(&recentAlert).Error
-
-	return err == nil // If we found an alert within the cooldown window, we're in cooldown
 }
 
 // isInMaintenanceWindow checks if the rule's maintenance window is currently active
