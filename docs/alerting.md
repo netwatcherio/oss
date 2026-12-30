@@ -24,67 +24,107 @@ Static threshold evaluation using fixed values:
 
 | Metric | Probe Types | Description |
 |--------|-------------|-------------|
-| `packet_loss` | PING, TRAFFICSIM | Triggered when avg/max loss exceeds threshold |
-| `latency` | PING, MTR, TRAFFICSIM | Triggered when RTT exceeds threshold |
-| `jitter` | PING, TRAFFICSIM | Monitored for VoIP/real-time traffic |
+| `packet_loss` | PING, TRAFFICSIM | Loss percentage of the result |
+| `latency` | PING, TRAFFICSIM | Average round-trip time in ms |
+| `jitter` | PING, TRAFFICSIM | Jitter in ms (PING: standard deviation of round-trip time) |
+| `mos` | TRAFFICSIM | Call quality score, 1 to 5. Use `<` (for example `mos < 3.6`). Only voice-mode results carry a score |
 | `dns_query_time` | DNS | Triggered when DNS resolution time exceeds threshold |
-| `offline` | HEARTBEAT | Triggered if agent fails to check in |
+| `path_silent` | PING, TRAFFICSIM, AGENT, MTR, DNS, HTTP, TLS | Minutes since a probe direction that was reporting last sent a result |
+| `offline` | HEARTBEAT | Minutes since the agent last checked in. Agents that have never connected are ignored |
+
+PING and TRAFFICSIM results arrive about once a minute, and one bad result is usually noise. A rule on those types fires only after three results in a row breach it, and its alert resolves after three clean results in a row. For a two-way AGENT probe each direction is counted on its own: the message says "on the return path" when the far end reported the breach, and a clean forward direction does not resolve an alert the return direction raised.
+
+An open alert is tracked per rule and probe, so a workspace-wide rule can have one open alert for each probe that breaches it.
+
+How many results in a row a rule needs depends on how often the result type arrives:
+
+| Result type | In a row to fire or clear |
+|-------------|---------------------------|
+| PING, TRAFFICSIM, SYSINFO | 3 |
+| MTR, DNS, HTTP | 2 |
+| TLS, SNMP, and `route_change` | 1 |
+
+An acknowledged alert is still open: it does not fire again while the condition holds, and it resolves by itself when the condition clears.
+
+A rule scoped to an agent covers that agent's own probes and the return paths other agents report toward it.
+
+### Path Stopped Reporting
+
+A path that goes quiet produces no result to compare against a threshold, so `path_silent` is checked on a timer, once a minute, next to the agent offline check. For every direction of every enabled probe it looks up the last stored result.
+
+- A direction counts only once it has reported, so a new probe, or a one-way probe that has no return path, does not fire.
+- A direction is silent when its last result is older than the rule's threshold in minutes, and older than three of the probe's own intervals. A traceroute that runs every ten minutes is not late after ten.
+- When the reporting agent has stopped checking in, or all of several paths it reports went quiet together, the rule raises one alert about the agent ("has stopped reporting on all 6 of its paths") instead of one per path. The message says whether the agent itself is still checking in.
+- Otherwise each silent direction gets its own alert. For a two-way AGENT probe the two directions are separate: the message names the direction and marks the return path.
+- The alert resolves when the direction reports again, or when its probe is disabled or deleted. A direction that stays silent stays open, however long.
+
+A sensible starting rule is `path_silent > 10` workspace-wide at warning severity. Use it together with an `offline` rule: `offline` tells you an agent is gone, `path_silent` tells you a path went quiet while both ends are still up.
 
 ### Baseline-Based Alerts
 
 Dynamic thresholds calculated from historical data using standard deviation:
 
-| Metric | Probe Types | Description |
-|--------|-------------|-------------|
-| `latency_baseline` | PING, MTR | Threshold = baseline_avg + (baseline_stddev × multiplier) |
-| `packet_loss_baseline` | PING, TRAFFICSIM | Baseline-aware packet loss detection |
-| `dns_query_time_baseline` | DNS | Dynamic DNS response time thresholds |
+| Threshold type | Probe Types | Description |
+|----------------|-------------|-------------|
+| `dynamic_stddev` | PING, TRAFFICSIM, HTTP | Limit = baseline average + (standard deviation × multiplier) |
+| `dynamic_percentile` | PING, TRAFFICSIM, HTTP | Limit = the chosen percentile of the baseline |
 
 **Configuration:**
 - Baseline window: 7/14/30 days
 - Multiplier: Configurable standard deviation multiplier per severity
 - Percentile support: P50/P90/P95/P99
 
-### DNS-Specific Alerts
+A baseline limit is used only once the probe has at least 30 results in the window; before that the rule's fixed threshold applies. The limit always keeps a margin from the baseline average (20% of it, and at least 1 point of loss, 2 ms of jitter or 5 ms of delay), so a very steady path does not alert on a wobble. Baselines are recomputed every 15 minutes. The alert records the limit that was applied.
+
+### DNS Alerts
 
 | Metric | Description |
 |--------|-------------|
-| `dns_failure` | DNS query returned SERVFAIL or REFUSED |
-| `dns_nxdomain` | Domain does not exist (NXDOMAIN response) |
-| `dns_timeout` | DNS query timed out |
-| `dns_mismatch` | DNS response mismatch between expected and actual |
+| `dns_query_time` | Time the resolver took to answer, in ms |
+| `dns_query_failure` | The lookup errored or the resolver answered with anything but success |
+| `dns_nxdomain` | The resolver said the name does not exist |
 
-### HTTP/HTTPS Alerts
-
-| Metric | Description |
-|--------|-------------|
-| `http_status` | HTTP status code indicates error (>= 400) |
-| `http_ttfb` | Time to first byte exceeds threshold |
-| `http_total` | Total request time exceeds threshold |
-| `http_cert_expiring` | TLS certificate expires within threshold days |
-| `http_cert_expired` | TLS certificate has expired |
-
-### MTR-Specific Alerts
+### HTTP and Certificate Alerts
 
 | Metric | Description |
 |--------|-------------|
-| `hop_loss` | Packet loss at specific MTR hop |
-| `route_change` | Route change detected (new hop, missing hop, changed ASN) |
-| `mos_score` | VoIP quality MOS score below threshold (ITU-T G.107 E-Model) |
+| `http_status` | Status code the site returned (for example `>= 400`) |
+| `http_ttfb` | Time to first byte, in ms |
+| `http_total_ms` | Time for the whole request, in ms |
+| `tls_expiry_days` | Days until the certificate a TLS probe sees expires (for example `< 14`) |
 
-### SysInfo Alerts
+A request that gets no response at all (connection refused, timeout, DNS failure) has no status or timing to compare. It fires any HTTP rule on that probe, with the error in the message.
 
-| Metric | Description |
-|--------|-------------|
-| `cpu_percent` | CPU usage exceeds threshold |
-| `memory_percent` | Memory usage exceeds threshold |
-
-### Agent Health Alerts
+### Traceroute Alerts
 
 | Metric | Description |
 |--------|-------------|
-| `agent_offline` | Agent fails to check in (no heartbeat within timeout) |
-| `agent_stale` | Agent check-in is delayed but not yet offline |
+| `end_hop_loss` | Loss at the destination; 100% when the trace never arrives |
+| `end_hop_latency` | Average delay at the destination, in ms. Not checked when the trace never arrives |
+| `worst_hop_loss` | Highest loss at any hop that answered |
+| `route_change` | The trace took a different path than the one recorded for the probe |
+
+`route_change` compares the forward direction only. Once a changed route has held for six hours without interruption it becomes the recorded route and the alert resolves, so the next change is caught too.
+
+### System Alerts
+
+| Metric | Description |
+|--------|-------------|
+| `cpu_usage` | CPU in use between two consecutive system reports, in percent |
+| `memory_usage` | Memory applications cannot get back, in percent. Disk cache is not counted |
+
+### Workspace Analysis Alerts
+
+The background analysis runs every five minutes per workspace and checks these rules. Each finding gets its own alert, and an alert resolves when the analysis stops reporting the finding.
+
+| Metric | Description |
+|--------|-------------|
+| `health_score` | Overall workspace health score, 0 to 100 (for example `< 70`) |
+| `incident_count` | Number of warning and critical incidents. Informational findings are not counted |
+| `latency_baseline` | A path's latency at least doubled against its 7-day average |
+| `loss_baseline` | A path started losing packets after a clean 7 days |
+| `ip_change` | An agent's public address changed |
+| `isp_change` | An agent's provider changed |
 
 ---
 
@@ -171,7 +211,7 @@ X-NetWatcher-Signature: sha256=<hmac_signature>
   "value": 5.2,
   "threshold": 1.0,
   "severity": "critical",
-  "message": "packet_loss exceeded threshold: 5.20 (threshold: 1.00)",
+  "message": "Packet loss: 5.2% (limit 1.0%)",
   "triggered_at": "2026-01-12T20:30:00Z"
 }
 ```

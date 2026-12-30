@@ -28,7 +28,7 @@ func SaveRecordWithAlertEval(
 	}
 
 	// Only evaluate alerts for types that have metrics we can check
-	if kind != string(TypePing) && kind != string(TypeTrafficSim) && kind != string(TypeMTR) && kind != string(TypeSysInfo) && kind != string(TypeDNS) && kind != string(TypeHTTP) && kind != string(TypeSNMP) {
+	if kind != string(TypePing) && kind != string(TypeTrafficSim) && kind != string(TypeMTR) && kind != string(TypeSysInfo) && kind != string(TypeDNS) && kind != string(TypeHTTP) && kind != string(TypeSNMP) && kind != string(TypeTLS) {
 		return nil
 	}
 

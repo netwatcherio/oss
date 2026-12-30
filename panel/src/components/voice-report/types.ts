@@ -46,6 +46,8 @@ export interface VoicePathMetrics {
   total_bursts?: number;
   total_packets?: number;
   lost_packets?: number;
+  /** Share of the window, from this direction's first result, in which it reported. */
+  coverage_pct?: number;
 }
 
 export interface VoiceBucket {
@@ -141,6 +143,37 @@ export interface VoiceQualityIssue {
   hop_evidence?: string;
   duration_buckets?: number;
   total_buckets?: number;
+  /** Still happening at the end of the window. */
+  ongoing?: boolean;
+  /** The stretches of time behind an incident finding, oldest first. */
+  episodes?: VoiceEpisode[];
+}
+
+// One stretch of time in which a direction was silent or over a threshold.
+export interface VoiceEpisode {
+  kind: 'outage' | 'loss_episode' | 'jitter_episode' | 'latency_episode' | string;
+  start: string;
+  end: string;
+  ongoing?: boolean;
+  peak?: number;
+  avg?: number;
+  severity: 'info' | 'warning' | 'critical';
+}
+
+// An alert rule firing recorded during the report window.
+export interface VoiceReportAlert {
+  id: number;
+  triggered_at: string;
+  resolved_at?: string;
+  status: 'active' | 'acknowledged' | 'resolved' | string;
+  severity: 'warning' | 'critical' | string;
+  metric: string;
+  value: number;
+  threshold: number;
+  message?: string;
+  probe_id?: number;
+  probe_type?: string;
+  probe_target?: string;
 }
 
 export interface AgentRef {
@@ -201,6 +234,9 @@ export interface VoiceReportMeta {
     payload_size: string;
   };
   window?: string;
+  /** The report window as RFC3339 times. */
+  window_from?: string;
+  window_to?: string;
 }
 
 // VoiceCommonFailure is one row in the workspace "common failures"
@@ -247,6 +283,11 @@ export interface VoiceReportSummary {
   grade: string;
   verdict_title: string;
   verdict_text: string;
+  /** Incident findings in the window, and how many are still happening. */
+  incident_count?: number;
+  ongoing_count?: number;
+  /** Voice probes set up on or toward the agent, with or without results. */
+  configured_probes?: number;
 }
 
 export interface VoiceReportMetrics {
@@ -318,4 +359,6 @@ export interface VoiceReportData {
   issues?: VoiceQualityIssue[];
   // Recurring failure patterns across all agents in the window.
   common_failures?: VoiceCommonFailure[];
+  // Alert rule firings recorded for this agent or probe during the window.
+  alerts?: VoiceReportAlert[];
 }

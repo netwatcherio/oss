@@ -40,36 +40,26 @@ func EvaluateAnalysisIncidents(ctx context.Context, pg *gorm.DB, workspaceID uin
 		return nil
 	}
 
-	for _, rule := range analysisRules {
-		results := evaluateAnalysisRule(&rule, analysis)
-		for _, result := range results {
-			if !result.triggered {
+	for i := range analysisRules {
+		rule := &analysisRules[i]
+		var findings []alert.Finding
+		for _, r := range evaluateAnalysisRule(rule, analysis) {
+			if !r.triggered {
 				continue
 			}
-
-			// Deduplicate: check if an active alert already exists for this rule
-			if hasActiveAlert(ctx, pg, rule.ID) {
-				continue
-			}
-
-			// Create alert through the existing pipeline
-			actx := &alert.AlertContext{
-				AgentName: result.agentName,
-			}
-			if result.agentID != 0 {
-				actx.AgentID = result.agentID
-			}
-
-			alertInstance, err := alert.CreateAlert(ctx, pg, &rule, result.value, result.message, actx)
-			if err != nil {
-				log.Warnf("[analysis_alert] failed to create alert for rule %d: %v", rule.ID, err)
-				continue
-			}
-
-			// Dispatch notifications (webhook, email, panel)
-			alert.DispatchNotifications(ctx, pg, &rule, alertInstance)
-			log.Infof("[analysis_alert] triggered alert %d for rule '%s' (workspace %d): %s",
-				alertInstance.ID, rule.Name, workspaceID, result.message)
+			findings = append(findings, alert.Finding{
+				Subject: r.subject,
+				Value:   r.value,
+				Message: r.message,
+				Context: alert.AlertContext{AgentID: r.agentID, AgentName: r.agentName},
+			})
+		}
+		// Every finding gets its own alert, and an alert resolves when the
+		// analysis no longer reports it. Before, one open alert blocked the
+		// rule for good: nothing ever resolved it.
+		opened, resolved := alert.SyncFindings(ctx, pg, rule, findings, nil)
+		if opened > 0 || resolved > 0 {
+			log.Infof("[analysis_alert] rule '%s' (workspace %d): %d opened, %d resolved", rule.Name, workspaceID, opened, resolved)
 		}
 	}
 
@@ -92,6 +82,7 @@ func isAnalysisMetric(m alert.Metric) bool {
 
 type analysisEvalResult struct {
 	triggered bool
+	subject   string // what the finding is about; one open alert per subject
 	value     float64
 	message   string
 	agentName string
@@ -107,20 +98,28 @@ func evaluateAnalysisRule(rule *alert.AlertRule, analysis *WorkspaceAnalysis) []
 		if alert.ShouldTrigger(rule.Operator, value, rule.Threshold) {
 			results = append(results, analysisEvalResult{
 				triggered: true,
+				subject:   "workspace",
 				value:     value,
-				message:   fmt.Sprintf("Workspace health score dropped to %.0f (threshold: %.0f)", value, rule.Threshold),
+				message:   fmt.Sprintf("Workspace health score is %.0f (limit %.0f)", value, rule.Threshold),
 			})
 		}
 
 	case alert.MetricIncidentCount:
-		// Count incidents matching severity if specified
-		count := float64(len(analysis.Incidents))
+		// Informational findings (an address change, say) are not incidents
+		// to count; only warnings and critical ones are.
+		var counted []DetectedIncident
+		for _, inc := range analysis.Incidents {
+			if inc.Severity == "warning" || inc.Severity == "critical" {
+				counted = append(counted, inc)
+			}
+		}
+		count := float64(len(counted))
 		if alert.ShouldTrigger(rule.Operator, count, rule.Threshold) {
-			severities := countSeverities(analysis.Incidents)
 			results = append(results, analysisEvalResult{
 				triggered: true,
+				subject:   "workspace",
 				value:     count,
-				message:   fmt.Sprintf("%d active incidents detected (%s)", int(count), severities),
+				message:   fmt.Sprintf("%d active incidents (%s)", int(count), countSeverities(counted)),
 			})
 		}
 
@@ -131,6 +130,7 @@ func evaluateAnalysisRule(rule *alert.AlertRule, analysis *WorkspaceAnalysis) []
 			}
 			results = append(results, analysisEvalResult{
 				triggered: true,
+				subject:   inc.ID,
 				value:     1,
 				message:   inc.Title + " — " + inc.SuggestedCause,
 				agentName: firstOrEmpty(inc.AffectedAgents),
@@ -144,6 +144,7 @@ func evaluateAnalysisRule(rule *alert.AlertRule, analysis *WorkspaceAnalysis) []
 			}
 			results = append(results, analysisEvalResult{
 				triggered: true,
+				subject:   inc.ID,
 				value:     1,
 				message:   inc.Title + " — " + inc.SuggestedCause,
 				agentName: firstOrEmpty(inc.AffectedAgents),
@@ -157,6 +158,7 @@ func evaluateAnalysisRule(rule *alert.AlertRule, analysis *WorkspaceAnalysis) []
 			}
 			results = append(results, analysisEvalResult{
 				triggered: true,
+				subject:   inc.ID,
 				value:     1,
 				message:   inc.Title + " — " + strings.Join(inc.Evidence, "; "),
 				agentName: firstOrEmpty(inc.AffectedAgents),
@@ -170,6 +172,7 @@ func evaluateAnalysisRule(rule *alert.AlertRule, analysis *WorkspaceAnalysis) []
 			}
 			results = append(results, analysisEvalResult{
 				triggered: true,
+				subject:   inc.ID,
 				value:     1,
 				message:   inc.Title + " — " + inc.SuggestedCause,
 				agentName: firstOrEmpty(inc.AffectedAgents),
@@ -178,14 +181,6 @@ func evaluateAnalysisRule(rule *alert.AlertRule, analysis *WorkspaceAnalysis) []
 	}
 
 	return results
-}
-
-func hasActiveAlert(ctx context.Context, pg *gorm.DB, ruleID uint) bool {
-	var count int64
-	pg.WithContext(ctx).Model(&alert.Alert{}).
-		Where("alert_rule_id = ? AND status = ?", ruleID, alert.StatusActive).
-		Count(&count)
-	return count > 0
 }
 
 func countSeverities(incidents []DetectedIncident) string {

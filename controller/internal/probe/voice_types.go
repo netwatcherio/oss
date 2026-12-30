@@ -67,6 +67,11 @@ type VoicePathMetrics struct {
 	// these to avoid conflating the two.
 	TotalPackets int `json:"total_packets,omitempty"`
 	LostPackets  int `json:"lost_packets,omitempty"`
+
+	// CoveragePct is the share of the window, counted from this
+	// direction's first result, in which it actually reported. Nil when
+	// the bucketed history was not available.
+	CoveragePct *float64 `json:"coverage_pct,omitempty"`
 }
 
 // VoicePairSummary is the voice-quality report view of a single
@@ -214,6 +219,12 @@ type VoiceQualityIssue struct {
 	// computed against, so the panel can render "issue present in N/M
 	// buckets" without a second pass.
 	TotalBuckets int `json:"total_buckets,omitempty"`
+
+	// Ongoing is true when the issue was still happening at the end of
+	// the window. Episodes lists the individual stretches of time behind
+	// an incident finding (see voice_episodes.go).
+	Ongoing  bool           `json:"ongoing,omitempty"`
+	Episodes []VoiceEpisode `json:"episodes,omitempty"`
 }
 
 // VoiceQualitySummary is the complete voice quality assessment for an agent.
@@ -240,6 +251,11 @@ type VoiceQualitySummary struct {
 	AggregateForward *VoicePathMetrics  `json:"aggregate_forward,omitempty"`
 	AggregateReturn  *VoicePathMetrics  `json:"aggregate_return,omitempty"`
 	Probes           []VoicePathMetrics `json:"probes"` // all probe-level metrics
+
+	// ConfiguredProbes is how many voice-relevant probes are set up on
+	// or toward the agent, whether or not they returned results. Lets an
+	// empty report say "5 probes, no results" rather than "no probes".
+	ConfiguredProbes int `json:"configured_probes"`
 
 	// Time series for the MOS timeline / jitter-loss charts. Optional
 	// (only populated when ComputeAgentVoiceQuality is called with a

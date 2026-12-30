@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { alertMetric } from "@/components/alertMetrics";
 import { onMounted, reactive, computed } from "vue";
 import { useRouter } from "vue-router";
 import Title from "@/components/Title.vue";
@@ -32,7 +33,9 @@ function getWorkspaceName(workspaceId: number) {
 }
 
 function formatMetric(metric: string): string {
-  return metric.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  // The rule form's own name for the metric, without its unit suffix.
+  const known = alertMetric(metric)?.label.replace(/\s*\([^)]*\)$/, '');
+  return known ?? metric.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
 function formatTime(timestamp: string): string {

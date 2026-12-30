@@ -60,77 +60,43 @@ func EvaluateAgentOffline(ctx context.Context, db *gorm.DB) error {
 			continue
 		}
 
-		// Evaluate each agent against each rule
-		for _, agent := range agents {
-			// Calculate minutes since last seen
-			minutesSinceLastSeen := float64(0)
-			if !agent.LastSeenAt.IsZero() {
-				minutesSinceLastSeen = now.Sub(agent.LastSeenAt).Minutes()
-			} else {
-				// Never seen - treat as very long offline
-				minutesSinceLastSeen = 999999
-			}
-
-			for _, rule := range wsRules {
-				// Skip if rule is for a specific agent and this isn't it
+		for i := range wsRules {
+			rule := &wsRules[i]
+			var findings []Finding
+			for _, agent := range agents {
 				if rule.AgentID != nil && *rule.AgentID != agent.ID {
 					continue
 				}
-
-				triggered := ShouldTrigger(rule.Operator, minutesSinceLastSeen, rule.Threshold)
-
-				if triggered {
-					// Check if there's already an active alert for this rule + agent
-					var existing Alert
-					err := db.WithContext(ctx).
-						Where("alert_rule_id = ? AND agent_id = ? AND status = ?", rule.ID, agent.ID, StatusActive).
-						First(&existing).Error
-
-					if err == nil {
-						// Active alert already exists, skip
-						continue
-					}
-
-					// Create new alert
-					message := fmt.Sprintf("Agent offline for %.0f minutes (threshold: %.0f min)",
-						minutesSinceLastSeen, rule.Threshold)
-
-					actx := &AlertContext{
-						AgentID:   agent.ID,
-						AgentName: agent.Name,
-					}
-
-					alertInstance, err := CreateAlert(ctx, db, &rule, minutesSinceLastSeen, message, actx)
-					if err != nil {
-						log.Errorf("alert.EvaluateAgentOffline: failed to create alert: %v", err)
-						continue
-					}
-
-					// Dispatch notifications
-					go DispatchNotifications(ctx, db, &rule, alertInstance)
-
-					log.Infof("Agent offline alert triggered: rule=%d, agent=%d (%s), offline_minutes=%.0f, threshold=%.0f",
-						rule.ID, agent.ID, agent.Name, minutesSinceLastSeen, rule.Threshold)
-				} else {
-					// Check if we should auto-resolve an active alert (agent came back online)
-					var activeAlert Alert
-					err := db.WithContext(ctx).
-						Where("alert_rule_id = ? AND agent_id = ? AND status = ?", rule.ID, agent.ID, StatusActive).
-						First(&activeAlert).Error
-
-					if err == nil {
-						// Has active alert but agent is now online - resolve it
-						if err := ResolveAlert(ctx, db, activeAlert.ID); err != nil {
-							log.Warnf("alert.EvaluateAgentOffline: failed to auto-resolve alert %d: %v", activeAlert.ID, err)
-						} else {
-							log.Infof("Agent offline alert auto-resolved: id=%d, rule=%d, agent=%d (%s)",
-								activeAlert.ID, rule.ID, agent.ID, agent.Name)
-						}
-					}
+				// An agent that has never checked in is not installed yet,
+				// not offline; alerting on it buries the real ones.
+				if agent.LastSeenAt.IsZero() {
+					continue
 				}
+				minutes := now.Sub(agent.LastSeenAt).Minutes()
+				if !ShouldTrigger(rule.Operator, minutes, rule.Threshold) {
+					continue
+				}
+				findings = append(findings, Finding{
+					Subject: fmt.Sprintf("agent:%d", agent.ID),
+					Value:   minutes,
+					Message: fmt.Sprintf("%s has not checked in for %s (limit %s).", agent.Name, spanText(time.Duration(minutes*float64(time.Minute))), spanText(time.Duration(rule.Threshold*float64(time.Minute)))),
+					Context: AlertContext{AgentID: agent.ID, AgentName: agent.Name},
+				})
 			}
+			adoptLegacyAgentSubjects(ctx, db, rule.ID)
+			SyncFindings(ctx, db, rule, findings, nil)
 		}
 	}
 
 	return nil
+}
+
+// adoptLegacyAgentSubjects gives offline alerts opened before alerts carried
+// a subject the key they would have now, so they resolve when the agent
+// returns instead of being closed and reopened.
+func adoptLegacyAgentSubjects(ctx context.Context, db *gorm.DB, ruleID uint) {
+	db.WithContext(ctx).Exec(
+		`UPDATE alerts SET subject_key = 'agent:' || agent_id
+		 WHERE alert_rule_id = ? AND status IN ? AND (subject_key = '' OR subject_key IS NULL) AND agent_id IS NOT NULL`,
+		ruleID, openStatuses)
 }

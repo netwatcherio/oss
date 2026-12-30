@@ -3,6 +3,7 @@ import { ref, onMounted, reactive, computed } from "vue";
 import { AlertRuleService, type AlertRule, type AlertRuleInput } from "@/services/apiService";
 import { confirmDialog } from "@/composables/useConfirm";
 import { errorMessage } from "@/utils/errors";
+import { ALERT_METRICS, ALERT_METRIC_GROUPS, alertMetric, describeCondition } from "./alertMetrics";
 
 const props = defineProps<{
   workspaceId: number | string;
@@ -41,31 +42,12 @@ const form = reactive<AlertRuleInput & { hasSecondCondition?: boolean }>({
   webhook_url: '',
 });
 
-const metrics = [
-  { value: 'packet_loss', label: 'Packet Loss (%)', unit: '%', category: 'general', icon: 'bi-reception-4' },
-  { value: 'latency', label: 'Latency (ms)', unit: 'ms', category: 'general', icon: 'bi-clock-history' },
-  { value: 'jitter', label: 'Jitter (ms)', unit: 'ms', category: 'general', icon: 'bi-activity' },
-  { value: 'offline', label: 'Agent Offline (minutes)', unit: 'min', category: 'general', icon: 'bi-wifi-off' },
-  // MTR-specific metrics
-  { value: 'end_hop_loss', label: 'End Hop Loss (%)', unit: '%', category: 'mtr', icon: 'bi-signpost' },
-  { value: 'end_hop_latency', label: 'End Hop Latency (ms)', unit: 'ms', category: 'mtr', icon: 'bi-signpost-2' },
-  { value: 'worst_hop_loss', label: 'Worst Hop Loss (%)', unit: '%', category: 'mtr', icon: 'bi-exclamation-diamond' },
-  { value: 'route_change', label: 'Route Change', unit: '', category: 'mtr', icon: 'bi-shuffle' },
-  // SYSINFO metrics
-  { value: 'cpu_usage', label: 'CPU Usage (%)', unit: '%', category: 'sysinfo', icon: 'bi-cpu' },
-  { value: 'memory_usage', label: 'Memory Usage (%)', unit: '%', category: 'sysinfo', icon: 'bi-memory' },
-  // DNS metrics
-  { value: 'dns_query_time', label: 'DNS Query Time (ms)', unit: 'ms', category: 'dns', icon: 'bi-globe' },
-  { value: 'dns_query_failure', label: 'DNS Query Failure', unit: '', category: 'dns', icon: 'bi-x-octagon' },
-  { value: 'dns_nxdomain', label: 'DNS NXDOMAIN Response', unit: '', category: 'dns', icon: 'bi-question-octagon' },
-  // AI Analysis metrics (workspace-level)
-  { value: 'health_score', label: 'Health Score (0-100)', unit: '', category: 'analysis', icon: 'bi-heart-pulse' },
-  { value: 'latency_baseline', label: 'Latency Regression', unit: '', category: 'analysis', icon: 'bi-graph-up-arrow' },
-  { value: 'loss_baseline', label: 'Loss Regression', unit: '', category: 'analysis', icon: 'bi-graph-down-arrow' },
-  { value: 'ip_change', label: 'IP Address Change', unit: '', category: 'analysis', icon: 'bi-globe2' },
-  { value: 'isp_change', label: 'ISP Provider Change', unit: '', category: 'analysis', icon: 'bi-building' },
-  { value: 'incident_count', label: 'Active Incidents', unit: '', category: 'analysis', icon: 'bi-lightning-charge' },
-];
+const metrics = ALERT_METRICS;
+
+// A second condition is checked on the same ping or simulated-traffic result
+// as the first, so both must be metrics those results carry.
+const COMPOUND_METRICS = ['packet_loss', 'latency', 'jitter', 'mos'];
+const compoundMetrics = ALERT_METRICS.filter(m => COMPOUND_METRICS.includes(m.value));
 
 const operators = [
   { value: 'gt', label: '>' },
@@ -88,6 +70,25 @@ const selectedMetricUnit = computed(() => {
   return metrics.find(m => m.value === form.metric)?.unit || '';
 });
 
+const selectedMetric = computed(() => alertMetric(form.metric));
+const canCompound = computed(() => COMPOUND_METRICS.includes(form.metric));
+
+// Picking a metric starts the rule with a comparison that makes sense for
+// it: "below 3.6" for call quality, "over 10 minutes" for a silent path.
+// Runs on the user's own change only, so opening a saved rule keeps its values.
+function onMetricPicked() {
+  const m = selectedMetric.value;
+  if (!m) return;
+  form.operator = m.operator;
+  form.threshold = m.threshold;
+  if (!canCompound.value) {
+    form.hasSecondCondition = false;
+    form.metric2 = undefined;
+    form.operator2 = undefined;
+    form.threshold2 = undefined;
+  }
+}
+
 async function loadRules() {
   try {
     state.loading = true;
@@ -106,7 +107,7 @@ function openCreateForm() {
     description: '',
     metric: 'packet_loss',
     operator: 'gt',
-    threshold: 1,
+    threshold: 2,
     severity: 'warning',
     metric2: undefined,
     operator2: undefined,
@@ -120,6 +121,22 @@ function openCreateForm() {
     webhook_url: '',
   });
   state.showForm = true;
+}
+
+// The rules most workspaces want first. Each opens the form filled in, to
+// adjust and save.
+const suggestions = [
+  { metric: 'path_silent', name: 'Path stopped reporting' },
+  { metric: 'offline', name: 'Agent offline' },
+  { metric: 'packet_loss', name: 'Sustained packet loss' },
+  { metric: 'mos', name: 'Poor call quality' },
+];
+
+function openSuggested(sug: { metric: string; name: string }) {
+  openCreateForm();
+  form.name = sug.name;
+  form.metric = sug.metric as typeof form.metric;
+  onMetricPicked();
 }
 
 function openEditForm(rule: AlertRule) {
@@ -198,14 +215,6 @@ async function toggleEnabled(rule: AlertRule) {
   }
 }
 
-function getMetricLabel(metric: string) {
-  return metrics.find(m => m.value === metric)?.label || metric;
-}
-
-function getOperatorLabel(op: string) {
-  return operators.find(o => o.value === op)?.label || op;
-}
-
 function getMetricIcon(metric: string) {
   return metrics.find(m => m.value === metric)?.icon || 'bi-graph-up';
 }
@@ -245,10 +254,8 @@ onMounted(loadRules);
         <i class="bi bi-plus-lg me-1"></i>Create your first rule
       </button>
       <div class="empty-state-suggestions">
-        <span class="suggestion-label">Popular alerts:</span>
-        <span class="suggestion-tag">Packet Loss > 5%</span>
-        <span class="suggestion-tag">Latency > 100ms</span>
-        <span class="suggestion-tag">Agent Offline</span>
+        <span class="suggestion-label">Start from:</span>
+        <button v-for="sug in suggestions" :key="sug.metric" type="button" class="suggestion-tag" @click="openSuggested(sug)">{{ sug.name }}</button>
       </div>
     </div>
 
@@ -281,10 +288,10 @@ onMounted(loadRules);
               </span>
             </div>
             <div class="rule-condition">
-              <code>{{ getMetricLabel(rule.metric) }} {{ getOperatorLabel(rule.operator) }} {{ rule.threshold }}</code>
+              <code>{{ describeCondition(rule.metric, rule.operator, rule.threshold) }}</code>
               <template v-if="rule.metric2">
                 <span class="logical-badge" :class="rule.logical_op === 'AND' ? 'and' : 'or'">{{ rule.logical_op }}</span>
-                <code>{{ getMetricLabel(rule.metric2) }} {{ getOperatorLabel(rule.operator2 || '') }} {{ rule.threshold2 }}</code>
+                <code>{{ describeCondition(rule.metric2, rule.operator2, rule.threshold2) }}</code>
               </template>
             </div>
             <div class="mt-2 rule-channels">
@@ -348,44 +355,38 @@ onMounted(loadRules);
               
               <div class="condition-box primary">
                 <div class="row g-2">
-                  <div class="col-5">
+                  <div class="col-12">
                     <label class="form-label">Metric</label>
-                    <select v-model="form.metric" class="form-select">
-                      <optgroup label="📊 General">
-                        <option v-for="m in metrics.filter(m => m.category === 'general')" :key="m.value" :value="m.value">{{ m.label }}</option>
-                      </optgroup>
-                      <optgroup label="🛤️ MTR (Traceroute)">
-                        <option v-for="m in metrics.filter(m => m.category === 'mtr')" :key="m.value" :value="m.value">{{ m.label }}</option>
-                      </optgroup>
-                      <optgroup label="💻 System Resources">
-                        <option v-for="m in metrics.filter(m => m.category === 'sysinfo')" :key="m.value" :value="m.value">{{ m.label }}</option>
-                      </optgroup>
-                      <optgroup label="🌐 DNS">
-                        <option v-for="m in metrics.filter(m => m.category === 'dns')" :key="m.value" :value="m.value">{{ m.label }}</option>
-                      </optgroup>
-                      <optgroup label="🤖 AI Analysis">
-                        <option v-for="m in metrics.filter(m => m.category === 'analysis')" :key="m.value" :value="m.value">{{ m.label }}</option>
+                    <select v-model="form.metric" class="form-select" @change="onMetricPicked">
+                      <optgroup v-for="g in ALERT_METRIC_GROUPS" :key="g.category" :label="g.label">
+                        <option v-for="m in metrics.filter(m => m.category === g.category)" :key="m.value" :value="m.value">{{ m.label }}</option>
                       </optgroup>
                     </select>
                   </div>
-                  <div class="col-3">
-                    <label class="form-label">Operator</label>
-                    <select v-model="form.operator" class="form-select">
-                      <option v-for="o in operators" :key="o.value" :value="o.value">{{ o.label }}</option>
-                    </select>
-                  </div>
-                  <div class="col-4">
-                    <label class="form-label">Threshold</label>
-                    <div class="input-group">
-                      <input v-model.number="form.threshold" type="number" class="form-control" step="0.1" min="0">
-                      <span v-if="selectedMetricUnit" class="input-group-text">{{ selectedMetricUnit }}</span>
+                  <template v-if="!selectedMetric?.event">
+                    <div class="col-5">
+                      <label class="form-label">Operator</label>
+                      <select v-model="form.operator" class="form-select">
+                        <option v-for="o in operators" :key="o.value" :value="o.value">{{ o.label }}</option>
+                      </select>
                     </div>
+                    <div class="col-7">
+                      <label class="form-label">Threshold</label>
+                      <div class="input-group">
+                        <input v-model.number="form.threshold" type="number" class="form-control" step="0.1" min="0">
+                        <span v-if="selectedMetricUnit" class="input-group-text">{{ selectedMetricUnit }}</span>
+                      </div>
+                    </div>
+                  </template>
+                  <div v-else class="col-12">
+                    <div class="rule-event-note">Fires when it happens. There is no number to set.</div>
                   </div>
                 </div>
+                <p v-if="selectedMetric" class="rule-hint" data-testid="rule-hint">{{ selectedMetric.hint }}</p>
               </div>
 
               <!-- Compound Condition Toggle -->
-              <div class="compound-toggle">
+              <div v-if="canCompound" class="compound-toggle">
                 <button 
                   type="button" 
                   class="btn btn-sm" 
@@ -423,21 +424,7 @@ onMounted(loadRules);
                       <div class="col-5">
                         <label class="form-label small text-muted">Second Metric</label>
                         <select v-model="form.metric2" class="form-select form-select-sm">
-                          <optgroup label="📊 General">
-                            <option v-for="m in metrics.filter(m => m.category === 'general')" :key="m.value" :value="m.value">{{ m.label }}</option>
-                          </optgroup>
-                          <optgroup label="🛤️ MTR (Traceroute)">
-                            <option v-for="m in metrics.filter(m => m.category === 'mtr')" :key="m.value" :value="m.value">{{ m.label }}</option>
-                          </optgroup>
-                          <optgroup label="💻 System Resources">
-                            <option v-for="m in metrics.filter(m => m.category === 'sysinfo')" :key="m.value" :value="m.value">{{ m.label }}</option>
-                          </optgroup>
-                          <optgroup label="🌐 DNS">
-                            <option v-for="m in metrics.filter(m => m.category === 'dns')" :key="m.value" :value="m.value">{{ m.label }}</option>
-                          </optgroup>
-                          <optgroup label="🤖 AI Analysis">
-                            <option v-for="m in metrics.filter(m => m.category === 'analysis')" :key="m.value" :value="m.value">{{ m.label }}</option>
-                          </optgroup>
+                          <option v-for="m in compoundMetrics" :key="m.value" :value="m.value">{{ m.label }}</option>
                         </select>
                       </div>
                       <div class="col-3">
@@ -637,6 +624,16 @@ onMounted(loadRules);
 .suggestion-label {
   font-size: 0.75rem;
   color: var(--nw-text-muted);
+}
+
+button.suggestion-tag {
+  cursor: pointer;
+}
+
+button.suggestion-tag:hover,
+button.suggestion-tag:focus-visible {
+  border-color: var(--bs-primary);
+  color: var(--bs-primary);
 }
 
 .suggestion-tag {
@@ -844,6 +841,19 @@ onMounted(loadRules);
   border-radius: 0.75rem;
   padding: 1rem;
   border: 1px solid var(--nw-border);
+}
+
+.rule-hint {
+  margin: 0.6rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--bs-secondary-color);
+  max-width: 68ch;
+}
+
+.rule-event-note {
+  font-size: 0.875rem;
+  color: var(--bs-secondary-color);
 }
 
 .condition-box.secondary {
