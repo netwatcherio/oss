@@ -51,6 +51,14 @@ type VoiceReportAlertJSON struct {
 	ProbeID     uint    `json:"probe_id,omitempty"`
 	ProbeType   string  `json:"probe_type,omitempty"`
 	ProbeTarget string  `json:"probe_target,omitempty"`
+	AgentID     uint    `json:"agent_id,omitempty"`
+	AgentName   string  `json:"agent_name,omitempty"`
+	// IncidentID and IncidentTitle name the incident this alert was
+	// raised for, when the report found one at the same time and place.
+	IncidentID    string `json:"incident_id,omitempty"`
+	IncidentTitle string `json:"incident_title,omitempty"`
+
+	subjectKey string
 }
 
 // VoiceCommonFailureJSON is one row in the workspace "common
@@ -147,6 +155,8 @@ type VoiceReportSummaryJSON struct {
 	// how many of them were still happening when the report was built.
 	IncidentCount int `json:"incident_count"`
 	OngoingCount  int `json:"ongoing_count"`
+	// UnalertedCount is how many of those incidents raised no alert.
+	UnalertedCount int `json:"unalerted_count"`
 	// ConfiguredProbes is how many voice probes are set up on or toward
 	// the agent, with or without results.
 	ConfiguredProbes int `json:"configured_probes,omitempty"`
@@ -342,6 +352,19 @@ type VoiceQualityIssueJSON struct {
 	// Episodes are the individual stretches of time behind an incident
 	// finding, oldest first.
 	Episodes []VoiceEpisodeJSON `json:"episodes,omitempty"`
+	// Cause is what the evidence says was behind an incident and
+	// CauseLabel its short name. Empty when nothing supports one.
+	Cause      string `json:"cause,omitempty"`
+	CauseLabel string `json:"cause_label,omitempty"`
+	// ProbeID and ReporterAgentID identify the direction it was seen on.
+	ProbeID         uint `json:"probe_id,omitempty"`
+	ReporterAgentID uint `json:"reporter_agent_id,omitempty"`
+	// AlertIDs are the alerts raised for this incident. When there are
+	// none, AlertGap says whether a rule could have caught it
+	// ("no_rule" or "rule_did_not_fire") and AlertHint says so in words.
+	AlertIDs  []uint `json:"alert_ids,omitempty"`
+	AlertGap  string `json:"alert_gap,omitempty"`
+	AlertHint string `json:"alert_hint,omitempty"`
 }
 
 // VoiceEpisodeJSON is one stretch of time in which a direction was
@@ -354,6 +377,7 @@ type VoiceEpisodeJSON struct {
 	Peak     float64 `json:"peak,omitempty"`
 	Avg      float64 `json:"avg,omitempty"`
 	Severity string  `json:"severity"`
+	Cause    string  `json:"cause,omitempty"`
 }
 
 // RouteSignalJSON is one MTR route change / routing signal.
@@ -448,11 +472,12 @@ func ToVoiceQualityIssueJSON(i probe.VoiceQualityIssue) VoiceQualityIssueJSON {
 	for _, e := range i.Episodes {
 		eps = append(eps, VoiceEpisodeJSON{
 			Kind: e.Kind, Start: e.Start.UTC().Format(time.RFC3339), End: e.End.UTC().Format(time.RFC3339),
-			Ongoing: e.Ongoing, Peak: e.Peak, Avg: e.Avg, Severity: e.Severity,
+			Ongoing: e.Ongoing, Peak: e.Peak, Avg: e.Avg, Severity: e.Severity, Cause: e.Cause,
 		})
 	}
 	return VoiceQualityIssueJSON{
 		Ongoing: i.Ongoing, Episodes: eps,
+		Cause: i.Cause, CauseLabel: i.CauseLabel, ProbeID: i.ProbeID, ReporterAgentID: i.ReporterAgentID,
 		ID: i.ID, Severity: i.Severity, Title: i.Title, Category: i.Category,
 		AffectedPath: string(i.AffectedPath), TargetAgentName: i.TargetAgentName,
 		SuspectedCause: i.SuspectedCause, Evidence: i.Evidence, TimePattern: i.TimePattern,

@@ -140,6 +140,10 @@ type AgentVoiceReportSummary struct {
 	RouteSignals       []RouteSignalSummary
 	WorkspaceContext   *WorkspaceIncidentSummary
 	Thresholds         *VoiceThresholdsSummary
+
+	// Incidents are the outages and the loss, jitter and delay episodes
+	// inside the window, with their causes and the alerts they raised.
+	Incidents reportIncidents
 }
 
 // BaselineDeltaSummary is a PDF-friendly snapshot of the 7-day
@@ -267,6 +271,21 @@ func (g *Generator) generateWorkspaceSummaryPDF(ctx context.Context, config *Rep
 
 	g.renderCoverPage(pdf, summary)
 	g.renderExecutiveSummary(pdf, summary)
+
+	days := configJSON.TimeRangeDays
+	if days <= 0 {
+		days = 7
+	}
+	to := time.Now().UTC()
+	from := to.Add(-time.Duration(days) * 24 * time.Hour)
+	if data, err := BuildWorkspaceReportData(ctx, g.db, g.ch, config.WorkspaceID, from, to); err != nil {
+		log.Warnf("[reports] failed to compute incidents for workspace %d: %v", config.WorkspaceID, err)
+	} else if data.Meta.ViewMode != "empty" {
+		// A workspace with no path probes has nothing to find incidents
+		// in; saying "none found" there would read as a clean bill.
+		renderIncidents(pdf, reportIncidents{From: from, To: to, Incidents: data.Issues, Alerts: data.Alerts})
+	}
+
 	g.renderAgentStatus(pdf, agents)
 	g.renderProbeMetrics(pdf, metrics)
 
@@ -393,6 +412,9 @@ func (g *Generator) GenerateAgentPDFWithOptions(ctx context.Context, agentID uin
 
 	g.renderAgentVoiceCover(pdf, summary)
 	g.renderVoiceExecutiveSnapshot(pdf, summary, opts)
+	// What happened inside the window leads the detail: the averages that
+	// follow smooth all of it away.
+	renderIncidents(pdf, summary.Incidents)
 	if opts.IncludeTimeline {
 		g.renderVoiceTimeline(pdf, summary, opts)
 	}
@@ -488,7 +510,14 @@ func (g *Generator) fetchAgentVoiceReportSummaryWithOptions(ctx context.Context,
 		summary.AggregateForward = toVoicePathSummary(vq.AggregateForward, *vq.ThresholdsUsed)
 		summary.AggregateReturn = toVoicePathSummary(vq.AggregateReturn, *vq.ThresholdsUsed)
 
+		data := &VoiceReportDataJSON{Issues: ToVoiceQualityIssueJSONList(vq.Issues)}
+		attachAlerts(ctx, g.db, data, alertScope{WorkspaceID: agentObj.WorkspaceID, AgentID: agentID}, from, to)
+		summary.Incidents = reportIncidents{From: from, To: to, Incidents: data.Issues, Alerts: data.Alerts}
+
 		for _, issue := range vq.Issues {
+			if len(issue.Episodes) > 0 {
+				continue // printed in the incidents section
+			}
 			summary.Issues = append(summary.Issues, VoiceIssueSummary{
 				Severity:        issue.Severity,
 				Title:           issue.Title,
@@ -658,7 +687,7 @@ func (g *Generator) renderAgentVoiceCover(pdf *gofpdf.Fpdf, summary *AgentVoiceR
 
 	pdf.SetFont("Arial", "B", 18)
 	pdf.SetTextColor(50, 50, 50)
-	pdf.Cell(0, 10, "Voice Quality Report — Agent")
+	pdf.Cell(0, 10, "Voice Quality Report - Agent")
 	pdf.Ln(10)
 
 	pdf.SetFont("Arial", "", 14)
@@ -710,7 +739,7 @@ func (g *Generator) renderVoiceExecutiveSnapshot(pdf *gofpdf.Fpdf, summary *Agen
 	gradeRGB := gradeRGBFor(summary.OverallGrade)
 
 	// Grade chip
-	chipText(pdf, fmt.Sprintf("MOS %.2f — %s", summary.OverallMos, strings.ToUpper(summary.OverallGrade)),
+	chipText(pdf, fmt.Sprintf("MOS %.2f - %s", summary.OverallMos, strings.ToUpper(summary.OverallGrade)),
 		"", gradeRGB[0], gradeRGB[1], gradeRGB[2])
 	pdf.Ln(2)
 
@@ -733,12 +762,12 @@ func (g *Generator) renderVoiceExecutiveSnapshot(pdf *gofpdf.Fpdf, summary *Agen
 	// 7-day baseline comparison
 	if summary.BaselineComparison != nil {
 		bd := summary.BaselineComparison
-		trendArrow := "→"
+		trendArrow := "="
 		switch bd.Trend {
 		case "improving":
-			trendArrow = "↑"
+			trendArrow = "up"
 		case "worsening":
-			trendArrow = "↓"
+			trendArrow = "down"
 		}
 		metricRow(pdf, "vs 7-day baseline",
 			fmt.Sprintf("%s MOS %+.2f (latency %+.0fms, jitter %+.1fms, loss %+.2f%%)  [%s samples vs %d baseline]",
@@ -751,7 +780,7 @@ func (g *Generator) renderVoiceExecutiveSnapshot(pdf *gofpdf.Fpdf, summary *Agen
 		pdf.Cell(0, 6, "Recommendation:")
 		pdf.Ln(6)
 		pdf.SetFont("Arial", "", 10)
-		pdf.MultiCell(0, 5, summary.Recommendation, "", "", false)
+		pdf.MultiCell(0, 5, pdfSafe(pdf)(summary.Recommendation), "", "", false)
 	}
 
 	pdf.Ln(6)
@@ -801,7 +830,7 @@ func (g *Generator) renderVoiceTimeline(pdf *gofpdf.Fpdf, summary *AgentVoiceRep
 		pdf.SetFont("Arial", "I", 10)
 		pdf.SetTextColor(120, 120, 120)
 		pdf.MultiCell(0, 5, "No time-bucketed MOS data available for the selected window. "+
-			"Try a longer time range (the engine buckets every hour for windows ≤ 7 days, every 4h beyond).", "", "", false)
+			"Try a longer time range (the engine buckets every hour for windows <= 7 days, every 4h beyond).", "", "", false)
 		pdf.Ln(4)
 		return
 	}
@@ -924,12 +953,12 @@ func (g *Generator) renderVoicePathDetails(pdf *gofpdf.Fpdf, summary *AgentVoice
 		pdf.SetFont("Arial", "", 9)
 		pdf.SetTextColor(50, 50, 50)
 		if summary.ForwardPath != nil {
-			pdf.MultiCell(0, 5, fmt.Sprintf("Forward: %s  •  MOS %.2f (%s)  •  Loss %.2f%%  •  Jitter %.1fms  •  Latency %.0fms",
+			pdf.MultiCell(0, 5, fmt.Sprintf("Forward: %s  |  MOS %.2f (%s)  |  Loss %.2f%%  |  Jitter %.1fms  |  Latency %.0fms",
 				summary.ForwardPath.TargetAgent, summary.ForwardPath.MosScore, summary.ForwardPath.Grade,
 				summary.ForwardPath.PacketLoss, summary.ForwardPath.JitterAvg, summary.ForwardPath.AvgLatency), "", "", false)
 		}
 		if summary.ReturnPath != nil {
-			pdf.MultiCell(0, 5, fmt.Sprintf("Return:  %s  •  MOS %.2f (%s)  •  Loss %.2f%%  •  Jitter %.1fms  •  Latency %.0fms",
+			pdf.MultiCell(0, 5, fmt.Sprintf("Return:  %s  |  MOS %.2f (%s)  |  Loss %.2f%%  |  Jitter %.1fms  |  Latency %.0fms",
 				summary.ReturnPath.SourceAgent, summary.ReturnPath.MosScore, summary.ReturnPath.Grade,
 				summary.ReturnPath.PacketLoss, summary.ReturnPath.JitterAvg, summary.ReturnPath.AvgLatency), "", "", false)
 		}
@@ -1058,14 +1087,14 @@ func renderIssueCategory(pdf *gofpdf.Fpdf, category string, issues []VoiceIssueS
 		pdf.SetFillColor(sevColor[0], sevColor[1], sevColor[2])
 		pdf.SetTextColor(255, 255, 255)
 		pdf.SetFont("Arial", "B", 10)
-		pdf.CellFormat(0, 7, fmt.Sprintf("[%s] %s", strings.ToUpper(issue.Severity), issue.Title), "1", 0, "L", true, 0, "")
+		pdf.CellFormat(0, 7, pdfSafe(pdf)(fmt.Sprintf("[%s] %s", strings.ToUpper(issue.Severity), issue.Title)), "1", 0, "L", true, 0, "")
 		pdf.Ln(7)
 
 		pdf.SetTextColor(50, 50, 50)
 		pdf.SetFont("Arial", "", 9)
 		if issue.SuspectedCause != "" {
 			pdf.Cell(4, 5, "")
-			pdf.MultiCell(0, 5, "Suspected cause: "+issue.SuspectedCause, "", "", false)
+			pdf.MultiCell(0, 5, pdfSafe(pdf)("Suspected cause: "+issue.SuspectedCause), "", "", false)
 		}
 		if issue.TimePattern != "" && issue.TimePattern != "unknown" {
 			pdf.Cell(4, 5, "")
@@ -1084,7 +1113,7 @@ func renderIssueCategory(pdf *gofpdf.Fpdf, category string, issues []VoiceIssueS
 		}
 		if issue.LikelyHop > 0 {
 			pdf.Cell(4, 5, "")
-			pdf.Cell(0, 5, fmt.Sprintf("Likely hop: %d — %s", issue.LikelyHop, issue.HopEvidence))
+			pdf.Cell(0, 5, pdfSafe(pdf)(fmt.Sprintf("Likely hop: %d - %s", issue.LikelyHop, issue.HopEvidence)))
 			pdf.Ln(5)
 		}
 		if len(issue.Recommendations) > 0 {
@@ -1095,7 +1124,7 @@ func renderIssueCategory(pdf *gofpdf.Fpdf, category string, issues []VoiceIssueS
 			pdf.SetFont("Arial", "", 9)
 			for _, rec := range issue.Recommendations {
 				pdf.Cell(8, 4, "")
-				pdf.MultiCell(0, 4, "• "+rec, "", "", false)
+				pdf.MultiCell(0, 4, pdfSafe(pdf)("- "+rec), "", "", false)
 			}
 		}
 		pdf.Ln(2)
@@ -1171,18 +1200,18 @@ func (g *Generator) renderVoiceRouteSignals(pdf *gofpdf.Fpdf, summary *AgentVoic
 		pdf.SetFillColor(sevColor[0], sevColor[1], sevColor[2])
 		pdf.SetTextColor(255, 255, 255)
 		pdf.SetFont("Arial", "B", 9)
-		pdf.CellFormat(0, 6, fmt.Sprintf("[%s] %s", strings.ToUpper(sig.Severity), sig.Title), "1", 0, "L", true, 0, "")
+		pdf.CellFormat(0, 6, pdfSafe(pdf)(fmt.Sprintf("[%s] %s", strings.ToUpper(sig.Severity), sig.Title)), "1", 0, "L", true, 0, "")
 		pdf.Ln(6)
 		pdf.SetTextColor(50, 50, 50)
 		pdf.SetFont("Arial", "", 9)
 		if sig.ProbeType != "" {
 			pdf.Cell(4, 4, "")
-			pdf.Cell(0, 4, fmt.Sprintf("Probe: %s #%d • Detected: %s", sig.ProbeType, sig.ProbeID, sig.DetectedAt))
+			pdf.Cell(0, 4, fmt.Sprintf("Probe: %s #%d | Detected: %s", sig.ProbeType, sig.ProbeID, sig.DetectedAt))
 			pdf.Ln(4)
 		}
 		if sig.Evidence != "" {
 			pdf.Cell(4, 4, "")
-			pdf.MultiCell(0, 4, "Evidence: "+sig.Evidence, "", "", false)
+			pdf.MultiCell(0, 4, pdfSafe(pdf)("Evidence: "+sig.Evidence), "", "", false)
 		}
 		pdf.Ln(2)
 	}
@@ -1229,14 +1258,14 @@ func (g *Generator) renderVoiceAppendix(pdf *gofpdf.Fpdf, summary *AgentVoiceRep
 		metricRow(pdf, "Loss warning", fmt.Sprintf("%.1f%%", t.WarningLossPct))
 		metricRow(pdf, "Loss critical", fmt.Sprintf("%.1f%%", t.CriticalLossPct))
 		metricRow(pdf, "MOS grade cutoffs",
-			fmt.Sprintf("excellent ≥ %.1f, good ≥ %.1f, fair ≥ %.1f, poor ≥ %.1f",
+			fmt.Sprintf("excellent >= %.1f, good >= %.1f, fair >= %.1f, poor >= %.1f",
 				t.ExcellentMos, t.GoodMos, t.FairMos, t.PoorMos))
 		pdf.Ln(2)
 		pdf.SetFont("Arial", "I", 9)
 		pdf.SetTextColor(100, 100, 100)
 		pdf.MultiCell(0, 4,
 			"Thresholds are resolved in three layers (lowest to highest priority): "+
-				"built-in defaults → admin global override → workspace override. "+
+				"built-in defaults > admin global override > workspace override. "+
 				"Workspace owners can override from the workspace settings panel; "+
 				"site admins can override globally from the admin panel.",
 			"", "", false)

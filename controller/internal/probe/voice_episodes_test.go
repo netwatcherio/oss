@@ -157,7 +157,7 @@ func TestEpisodeIssues_RollUpPerKind(t *testing.T) {
 		{Kind: EpisodeOutage, Start: start.Add(20 * time.Hour), End: start.Add(24 * time.Hour), Buckets: 48, Severity: "critical", Ongoing: true},
 		{Kind: EpisodeJitter, Start: start.Add(2 * time.Hour), End: start.Add(2*time.Hour + 5*time.Minute), Peak: 35, Avg: 35, Buckets: 1, Severity: "info"},
 	}
-	issues := episodeIssues(eps, 7, VoicePathReturn, "B → A", 288)
+	issues := episodeIssues(eps, 7, 0, VoicePathReturn, "B → A", 288)
 	if len(issues) != 2 {
 		t.Fatalf("want loss + outage (lone blip dropped), got %d: %+v", len(issues), issues)
 	}

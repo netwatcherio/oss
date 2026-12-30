@@ -147,6 +147,16 @@ export interface VoiceQualityIssue {
   ongoing?: boolean;
   /** The stretches of time behind an incident finding, oldest first. */
   episodes?: VoiceEpisode[];
+  /** What the evidence says was behind an incident, and its short name. */
+  cause?: string;
+  cause_label?: string;
+  probe_id?: number;
+  reporter_agent_id?: number;
+  /** Alerts raised for this incident. */
+  alert_ids?: number[];
+  /** Why no alert was raised: no rule watches for it, or one did not fire. */
+  alert_gap?: 'no_rule' | 'rule_did_not_fire' | string;
+  alert_hint?: string;
 }
 
 // One stretch of time in which a direction was silent or over a threshold.
@@ -158,6 +168,7 @@ export interface VoiceEpisode {
   peak?: number;
   avg?: number;
   severity: 'info' | 'warning' | 'critical';
+  cause?: string;
 }
 
 // An alert rule firing recorded during the report window.
@@ -174,6 +185,11 @@ export interface VoiceReportAlert {
   probe_id?: number;
   probe_type?: string;
   probe_target?: string;
+  agent_id?: number;
+  agent_name?: string;
+  /** The incident in this report the alert was raised for, if any. */
+  incident_id?: string;
+  incident_title?: string;
 }
 
 export interface AgentRef {
@@ -286,6 +302,8 @@ export interface VoiceReportSummary {
   /** Incident findings in the window, and how many are still happening. */
   incident_count?: number;
   ongoing_count?: number;
+  /** How many of those incidents raised no alert. */
+  unalerted_count?: number;
   /** Voice probes set up on or toward the agent, with or without results. */
   configured_probes?: number;
 }

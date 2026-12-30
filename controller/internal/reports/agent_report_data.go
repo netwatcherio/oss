@@ -181,7 +181,11 @@ func BuildAgentReportData(ctx context.Context, db *gorm.DB, ch *sqlDB, opts Agen
 		}
 	}
 
-	out.Alerts = fetchReportAlerts(ctx, db, opts.AgentID, opts.ProbeID, opts.From, opts.To)
+	var workspaceID uint
+	if db != nil {
+		db.WithContext(ctx).Table("agents").Where("id = ?", opts.AgentID).Pluck("workspace_id", &workspaceID)
+	}
+	attachAlerts(ctx, db, out, alertScope{WorkspaceID: workspaceID, AgentID: opts.AgentID, ProbeID: opts.ProbeID}, opts.From, opts.To)
 
 	return out, nil
 }
@@ -284,19 +288,15 @@ func BuildWorkspaceReportData(ctx context.Context, db *gorm.DB, ch *sqlDB, works
 	// Top issues: critical first, then warning, then info; limit to 25
 	// for the on-screen view (PDF can include all).
 	allIssues = dedupeIncidents(allIssues)
-	sort.SliceStable(allIssues, func(i, j int) bool {
-		if allIssues[i].Ongoing != allIssues[j].Ongoing {
-			return allIssues[i].Ongoing // what is happening now leads
-		}
-		return severityRank(allIssues[i].Severity) > severityRank(allIssues[j].Severity)
-	})
+	sortIncidentsForReport(allIssues)
 	out.Summary.IncidentCount, out.Summary.OngoingCount = countIncidents(allIssues)
 	topIssues := allIssues
 	if len(topIssues) > 25 {
 		topIssues = topIssues[:25]
 	}
-	out.TopIssues = ToVoiceQualityIssueJSONList(topIssues)
 	out.Issues = ToVoiceQualityIssueJSONList(allIssues)
+	attachAlerts(ctx, db, out, alertScope{WorkspaceID: workspaceID}, from, to)
+	out.TopIssues = out.Issues[:len(topIssues)]
 
 	// Common failures: surface top recurring patterns across
 	// every agent in the workspace. Operators want to see
@@ -587,6 +587,17 @@ func dedupeIncidents(issues []probe.VoiceQualityIssue) []probe.VoiceQualityIssue
 	return out
 }
 
+// sortIncidentsForReport puts what is happening now first, then the most
+// severe.
+func sortIncidentsForReport(issues []probe.VoiceQualityIssue) {
+	sort.SliceStable(issues, func(i, j int) bool {
+		if issues[i].Ongoing != issues[j].Ongoing {
+			return issues[i].Ongoing
+		}
+		return severityRank(issues[i].Severity) > severityRank(issues[j].Severity)
+	})
+}
+
 // countIncidents counts the incident findings (those backed by episodes)
 // that are worth leading with, and how many are still happening.
 func countIncidents(issues []probe.VoiceQualityIssue) (incidents, ongoing int) {
@@ -605,8 +616,9 @@ func countIncidents(issues []probe.VoiceQualityIssue) (incidents, ongoing int) {
 // fetchReportAlerts returns the alerts recorded for the agent (or one of
 // its probes) that fired inside the window or were still open during it.
 // Best-effort: a failed lookup leaves the section out of the report.
-func fetchReportAlerts(ctx context.Context, db *gorm.DB, agentID, probeID uint, from, to time.Time) []VoiceReportAlertJSON {
-	if db == nil || agentID == 0 {
+func fetchReportAlerts(ctx context.Context, db *gorm.DB, scope alertScope, from, to time.Time) []VoiceReportAlertJSON {
+	agentID, probeID := scope.AgentID, scope.ProbeID
+	if db == nil || (agentID == 0 && scope.WorkspaceID == 0) {
 		return nil
 	}
 	type row struct {
@@ -622,17 +634,26 @@ func fetchReportAlerts(ctx context.Context, db *gorm.DB, agentID, probeID uint, 
 		ProbeID     *uint
 		ProbeType   string
 		ProbeTarget string
+		AgentID     *uint
+		AgentName   string
+		SubjectKey  *string
 	}
 	q := db.WithContext(ctx).Table("alerts").
 		Where("deleted_at IS NULL AND triggered_at < ?", to).
 		Where("(triggered_at >= ? OR resolved_at >= ? OR status <> ?)", from, from, "resolved")
 	if probeID != 0 {
 		q = q.Where("probe_id = ?", probeID)
+	} else if agentID == 0 {
+		q = q.Where("workspace_id = ?", scope.WorkspaceID)
 	} else {
 		q = q.Where("(agent_id = ? OR probe_id IN (SELECT id FROM probes WHERE agent_id = ?))", agentID, agentID)
 	}
 	var rows []row
-	if err := q.Order("triggered_at DESC").Limit(50).Scan(&rows).Error; err != nil {
+	limit := 50
+	if agentID == 0 {
+		limit = 200
+	}
+	if err := q.Order("triggered_at DESC").Limit(limit).Scan(&rows).Error; err != nil {
 		return nil
 	}
 	out := make([]VoiceReportAlertJSON, 0, len(rows))
@@ -641,7 +662,13 @@ func fetchReportAlerts(ctx context.Context, db *gorm.DB, agentID, probeID uint, 
 			ID: r.ID, TriggeredAt: r.TriggeredAt.UTC().Format(time.RFC3339),
 			Status: r.Status, Severity: r.Severity, Metric: r.Metric,
 			Value: r.Value, Threshold: r.Threshold, Message: r.Message,
-			ProbeType: r.ProbeType, ProbeTarget: r.ProbeTarget,
+			ProbeType: r.ProbeType, ProbeTarget: r.ProbeTarget, AgentName: r.AgentName,
+		}
+		if r.AgentID != nil {
+			a.AgentID = *r.AgentID
+		}
+		if r.SubjectKey != nil {
+			a.subjectKey = *r.SubjectKey
 		}
 		if r.ResolvedAt != nil {
 			a.ResolvedAt = r.ResolvedAt.UTC().Format(time.RFC3339)

@@ -199,6 +199,47 @@ The agent offline alert is automatically triggered when:
 
 ---
 
+## Incidents in Reports
+
+Voice quality reports list the incidents inside their window: times a path stopped reporting, lost packets, had high jitter or ran slower than its normal. The agent, workspace voice and workspace summary PDFs carry the same section as the report pages in the panel: a sentence summing the incidents up, a timeline, and for each incident when it happened, its cause, and whether an alert was raised. The PDF prints the 12 most serious and counts the rest.
+
+### Causes
+
+Each incident is labelled with what the evidence points at. A label is given only when one cause explains at least half of the incident's time. Otherwise the report describes what happened and names no cause.
+
+| Label | Evidence |
+|-------|----------|
+| Reporting agent offline | The agent that reports the path sent no system reports during the gap |
+| Reporting agent likely offline | Several paths reported by the same agent went quiet together, and it sends no system reports to confirm it |
+| Far-end agent offline | The reporting agent kept sending system reports and the agent at the other end did not |
+| Agent up, path quiet | The reporting agent kept sending system reports and only this path's results stopped |
+| Agent up, probes quiet | The agent kept sending system reports and none of its paths reported |
+| Agent's own connection | At least two thirds of the agent's measured paths, to different destinations, degraded at the same time. Needs three or more paths |
+| Far end unreachable | Every packet was lost while the path kept reporting |
+| Both directions at once | Forward and return degraded together |
+| One direction only | The other direction stayed clean |
+
+An agent's system reports are its heartbeat here. They only count as evidence when the agent sends them regularly while it is up, judged over the hours in which it reported at all, so a long outage does not hide a regular reporter and a sparse reporter is never called offline for a quiet stretch.
+
+Maintenance windows and route changes are not used as causes.
+
+### Alerts for Incidents
+
+Each incident is matched to the alerts raised for the same direction, or for its reporting agent, within 15 minutes of the incident's times. The report then says one of three things:
+
+- An alert was raised, and the "Alerts that fired" table names the incident each alert belongs to.
+- No alert was raised because no enabled rule watches for it. The report names the rule type that would.
+- No alert was raised although a rule covers it. The threshold may be too loose, or the rule was added or enabled afterwards.
+
+| Incident | Rules that cover it |
+|----------|---------------------|
+| No results | `path_silent`, `offline` |
+| Packet loss | `packet_loss`, `loss_baseline`, `mos` |
+| Jitter | `jitter`, `mos` |
+| Slower than normal | `latency`, `latency_baseline`, `mos` |
+
+The report data carries this as `cause`, `cause_label`, `alert_ids`, `alert_gap` (`no_rule` or `rule_did_not_fire`) and `alert_hint` on each issue, `incident_id` and `incident_title` on each alert, and `unalerted_count` in the summary.
+
 ## Webhook Notifications
 
 When an alert opens or clears, the system sends an HTTP POST request to the configured webhook URL. The `event` field says which.
