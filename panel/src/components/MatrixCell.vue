@@ -99,7 +99,7 @@ function getProbeAbbrev(type: string): string {
   </div>
 
   <div v-else class="matrix-cell-empty" :class="{ compact }">
-    <span class="no-data">{{ compact ? '' : '—' }}</span>
+    <span class="no-data"></span>
   </div>
 </template>
 
@@ -110,10 +110,10 @@ function getProbeAbbrev(type: string): string {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   width: 100%;
   height: 100%;
-  padding: 0.25rem;
+  padding: 0.2rem;
   border-radius: var(--nw-radius);
 }
 
@@ -128,8 +128,8 @@ function getProbeAbbrev(type: string): string {
 }
 
 .status-bubble {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   display: flex;
   align-items: center;

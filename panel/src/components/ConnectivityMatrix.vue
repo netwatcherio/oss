@@ -381,6 +381,11 @@ const onlineSources = computed(() => {
       const ia = sourceStats.value.get(a.id)?.issues ?? 0
       const ib = sourceStats.value.get(b.id)?.issues ?? 0
       if (ia !== ib) return ib - ia
+      // Then the agents that test the most, so a hub and its spokes sit
+      // together at the top left instead of being scattered by name.
+      const ta = sourceStats.value.get(a.id)?.total ?? 0
+      const tb = sourceStats.value.get(b.id)?.total ?? 0
+      if (ta !== tb) return tb - ta
       return a.name.localeCompare(b.name)
     })
 })
@@ -397,14 +402,51 @@ function isOfflineTarget(target: TargetLabel): boolean {
   return agentId !== null && offlineAgentIds.value.has(agentId)
 }
 
-// Visible target columns. Backend order is stable (agents first, alphabetical).
-// Offline-agent columns are hidden while the offline section is collapsed.
+// Targets that any row on screen has a result for. A column nobody on screen
+// tests is a strip of empty cells to scroll past.
+const testedTargetIds = computed(() => {
+  const ids = new Set<string>()
+  for (const e of matrixData.value?.entries ?? []) {
+    if (!offlineExpanded.value && offlineAgentIds.value.has(e.source_agent_id)) continue
+    ids.add(e.target_id)
+  }
+  return ids
+})
+
+// Visible target columns: trouble first, then the most-tested targets, then
+// by name. Offline-agent columns are hidden while the offline section is
+// collapsed, and so are columns with no result in any row on screen.
 const visibleTargets = computed(() => {
   if (!matrixData.value) return []
+  const stat = (t: TargetLabel) => targetStats.value.get(t.id)
   return matrixData.value.target_labels
     .filter(t => offlineExpanded.value || !isOfflineTarget(t))
-    .filter(t => !issuesOnly.value || (targetStats.value.get(t.id)?.issues ?? 0) > 0)
+    .filter(t => testedTargetIds.value.has(t.id))
+    .filter(t => !issuesOnly.value || (stat(t)?.issues ?? 0) > 0)
     .filter(t => !searchHitsCols.value || matchesSearch(t.name))
+    .sort((a, b) => {
+      const wa = isIssue(stat(a)?.worstStatus ?? 'unknown') ? stat(a)!.worst : -1
+      const wb = isIssue(stat(b)?.worstStatus ?? 'unknown') ? stat(b)!.worst : -1
+      if (wa !== wb) return wb - wa
+      const ta = stat(a)?.total ?? 0
+      const tb = stat(b)?.total ?? 0
+      if (ta !== tb) return tb - ta
+      return a.name.localeCompare(b.name)
+    })
+})
+
+const untestedTargetCount = computed(() => {
+  if (!matrixData.value) return 0
+  return matrixData.value.target_labels
+    .filter(t => offlineExpanded.value || !isOfflineTarget(t))
+    .filter(t => !testedTargetIds.value.has(t.id)).length
+})
+
+// The header is as tall as the longest name on screen needs, up to a cap, so
+// short names do not leave a band of empty space above the grid.
+const headerHeight = computed(() => {
+  const longest = visibleTargets.value.reduce((n, t) => Math.max(n, t.name.length), 0)
+  return Math.min(168, Math.max(72, 46 + Math.round(longest * 6.4)))
 })
 
 // Precomputed grid model so the template does one lookup per cell
@@ -498,6 +540,7 @@ usePolling(fetchMatrix, 30000)
         </h3>
         <span v-if="matrixData" class="matrix-subtitle nw-num">
           {{ onlineSources.length }} sources · {{ visibleTargets.length }} targets · {{ totalLinks }} links
+          <template v-if="untestedTargetCount > 0 && !issuesOnly && !searchQuery"> · {{ untestedTargetCount }} with no results hidden</template>
         </span>
       </div>
       <div class="controls">
@@ -596,7 +639,7 @@ usePolling(fetchMatrix, 30000)
     <div v-else class="matrix-wrapper" :class="`mode-${viewMode}`">
       <div
         class="matrix-grid"
-        :style="{ '--num-cols': visibleTargets.length + 1 }"
+        :style="{ '--num-cols': visibleTargets.length + 1, '--head-h': `${headerHeight}px` }"
         @mouseover="onGridOver"
         @mouseleave="onGridLeave"
       >
@@ -1251,7 +1294,9 @@ usePolling(fetchMatrix, 30000)
 /* ---------- Grid ---------- */
 .matrix-wrapper {
   overflow: auto;
-  max-height: 75vh;
+  /* Tall enough that, scrolled into view, the grid fills the window and the
+     page itself does not also need scrolling. */
+  max-height: max(420px, calc(100vh - 150px));
   position: relative;
   border-radius: var(--nw-radius);
   border: 1px solid var(--nw-border);
@@ -1259,9 +1304,9 @@ usePolling(fetchMatrix, 30000)
 }
 
 .matrix-grid {
-  --row-head: 240px;
-  --col: minmax(88px, 112px);
-  --cell-h: 60px;
+  --row-head: 220px;
+  --col: 88px;
+  --cell-h: 50px;
   display: grid;
   grid-template-columns: var(--row-head) repeat(calc(var(--num-cols) - 1), var(--col));
   min-width: max-content;
@@ -1279,7 +1324,7 @@ usePolling(fetchMatrix, 30000)
   top: 0;
   background: var(--nw-surface-sunken);
   border-bottom: 1px solid var(--nw-border-strong);
-  min-height: 168px;
+  min-height: var(--head-h, 168px);
 }
 
 .matrix-corner {
@@ -1328,7 +1373,7 @@ usePolling(fetchMatrix, 30000)
   display: flex;
   align-items: center;
   gap: 0.3rem;
-  max-height: 140px;
+  max-height: calc(var(--head-h, 168px) - 28px);
   overflow: hidden;
   font-size: 0.74rem;
   font-weight: 500;
@@ -1408,9 +1453,7 @@ usePolling(fetchMatrix, 30000)
 }
 
 .mode-compact .matrix-header-cell .issue-count { display: none; }
-.mode-compact .matrix-corner,
-.mode-compact .matrix-header-cell { min-height: 168px; }
-.mode-compact .header-content { max-height: 146px; }
+.mode-compact .header-content { max-height: calc(var(--head-h, 168px) - 22px); }
 
 /* Row headers */
 .matrix-row-header {
@@ -1444,6 +1487,10 @@ usePolling(fetchMatrix, 30000)
 }
 
 .matrix-row-header.offline { opacity: 0.6; }
+
+/* Offline agents have nothing recent to show: keep their rows short. */
+.matrix-row-header.offline,
+.matrix-data-cell.offline-cell { min-height: 30px; }
 
 .matrix-row-header.offline-summary {
   color: var(--nw-text-muted);
