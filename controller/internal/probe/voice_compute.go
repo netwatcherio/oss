@@ -456,7 +456,7 @@ func ComputeAgentVoiceQuality(ctx context.Context, db *gorm.DB, ch *sql.DB, agen
 	// What happened inside the window: silences and threshold crossings
 	// that the window averages above smooth away. These lead the issue
 	// list and the summary sentence.
-	incidents := applyVoiceIncidents(ctx, ch, pairs, from, to, thresholds)
+	incidents := applyVoiceIncidents(ctx, db, ch, pairs, from, to, thresholds)
 	issues = append(incidents, issues...)
 	recommendation := incidentRecommendation(incidents)
 	if recommendation == "" {

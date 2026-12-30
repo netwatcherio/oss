@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { axisTicks, formatDuration, incidentWhen, kindLabel, splitIssues, timelineSegments } from './incidents'
+import { alertOutcome, alertOutcomeLabel, axisTicks, formatDuration, incidentHeadline, incidentWhen, kindLabel, splitIssues, timelineSegments } from './incidents'
 import type { VoiceQualityIssue } from './types'
 
 const base: VoiceQualityIssue = {
@@ -96,5 +96,35 @@ describe('labels', () => {
     expect(ticks.map((t) => t.leftPct)).toEqual([0, 50, 100])
     expect(ticks[1]!.label).toBe('Jan 1, 12:00')
     expect(axisTicks(undefined, TO)).toEqual([])
+  })
+})
+
+describe('alerts for incidents', () => {
+  const alerted = { ...base, alert_ids: [4] }
+  const twice = { ...base, alert_ids: [4, 9] }
+  const noRule = { ...base, alert_gap: 'no_rule' }
+  const quietRule = { ...base, alert_gap: 'rule_did_not_fire', ongoing: true }
+
+  it('says whether anyone was told', () => {
+    expect(alertOutcome(alerted)).toBe('alerted')
+    expect(alertOutcomeLabel(alerted)).toBe('Alert raised')
+    expect(alertOutcomeLabel(twice)).toBe('2 alerts raised')
+    expect(alertOutcomeLabel(noRule)).toBe('No alert: no rule covers this')
+    expect(alertOutcomeLabel(quietRule)).toBe('No alert: the rule did not fire')
+  })
+
+  it('stays silent when the report does not say', () => {
+    expect(alertOutcome(base)).toBe('unknown')
+    expect(alertOutcomeLabel(base)).toBe('')
+  })
+
+  it('sums the incidents up in a sentence', () => {
+    expect(incidentHeadline([])).toBe('')
+    expect(incidentHeadline([alerted])).toBe('1 incident. Each one raised an alert.')
+    expect(incidentHeadline([noRule])).toBe('1 incident. It raised no alert.')
+    expect(incidentHeadline([noRule, quietRule])).toBe('2 incidents, 1 happening now. None of them raised an alert.')
+    expect(incidentHeadline([alerted, noRule, quietRule])).toBe('3 incidents, 1 happening now. 2 raised no alert.')
+    // An older controller sends no alert information: say nothing about it.
+    expect(incidentHeadline([base, { ...base, ongoing: true }])).toBe('2 incidents, 1 happening now.')
   })
 })

@@ -34,6 +34,7 @@ type WorkspaceVoiceReportSummary struct {
 	WarningIssueCnt  int
 	TopIssues        []VoiceIssueSummary
 	Agents           []WorkspaceVoiceAgentEntry
+	Incidents        reportIncidents
 }
 
 // WorkspaceVoiceAgentEntry is one agent's slice of the workspace
@@ -86,6 +87,7 @@ func (g *Generator) GenerateWorkspaceVoicePDF(ctx context.Context, workspaceID u
 
 	g.renderWorkspaceVoiceCover(pdf, summary)
 	g.renderWorkspaceVoiceOverview(pdf, summary)
+	renderIncidents(pdf, summary.Incidents)
 	g.renderWorkspaceVoiceAgentsTable(pdf, summary)
 	g.renderWorkspaceVoiceHeatmap(pdf, summary)
 	g.renderWorkspaceVoiceTopIssues(pdf, summary)
@@ -127,6 +129,7 @@ func (g *Generator) fetchWorkspaceVoiceSummary(ctx context.Context, workspaceID 
 	voiceResults := probe.ComputeAgentsVoiceQuality(ctx, g.db, g.ch, agentIDs, from, to)
 
 	var allMOS []float64
+	var allIssues []probe.VoiceQualityIssue
 	for i, id := range agentIDs {
 		agentObj, err := agent.GetAgentByID(ctx, g.db, id)
 		if err != nil {
@@ -167,8 +170,14 @@ func (g *Generator) fetchWorkspaceVoiceSummary(ctx context.Context, workspaceID 
 		out.TotalProbes += len(vq.Probes)
 		allMOS = append(allMOS, vq.OverallMos)
 
+		allIssues = append(allIssues, vq.Issues...)
+
 		// Track top issues for the workspace-wide "Top issues" table.
+		// Incidents have their own section.
 		for _, iss := range vq.Issues {
+			if len(iss.Episodes) > 0 {
+				continue
+			}
 			out.TopIssues = append(out.TopIssues, VoiceIssueSummary{
 				Severity:        iss.Severity,
 				Title:           fmt.Sprintf("[%s] %s", agentObj.Name, iss.Title),
@@ -180,6 +189,13 @@ func (g *Generator) fetchWorkspaceVoiceSummary(ctx context.Context, workspaceID 
 			})
 		}
 	}
+
+	// The same path is seen from both of its ends; count its incidents once.
+	allIssues = dedupeIncidents(allIssues)
+	sortIncidentsForReport(allIssues)
+	data := &VoiceReportDataJSON{Issues: ToVoiceQualityIssueJSONList(allIssues)}
+	attachAlerts(ctx, g.db, data, alertScope{WorkspaceID: workspaceID}, from, to)
+	out.Incidents = reportIncidents{From: from, To: to, Incidents: data.Issues, Alerts: data.Alerts}
 
 	// Sort agents worst-first so the table is action-oriented.
 	sort.SliceStable(out.Agents, func(i, j int) bool {
@@ -221,7 +237,7 @@ func (g *Generator) renderWorkspaceVoiceCover(pdf *gofpdf.Fpdf, summary *Workspa
 
 	pdf.SetFont("Arial", "B", 18)
 	pdf.SetTextColor(50, 50, 50)
-	pdf.Cell(0, 10, "Voice Quality Report — Workspace")
+	pdf.Cell(0, 10, "Voice Quality Report - Workspace")
 	pdf.Ln(10)
 
 	pdf.SetFont("Arial", "", 14)
@@ -245,7 +261,7 @@ func (g *Generator) renderWorkspaceVoiceCover(pdf *gofpdf.Fpdf, summary *Workspa
 
 func (g *Generator) renderWorkspaceVoiceOverview(pdf *gofpdf.Fpdf, summary *WorkspaceVoiceReportSummary) {
 	gradeRGB := gradeRGBFor(summary.OverallGrade)
-	chipText(pdf, fmt.Sprintf("Workspace MOS %.2f — %s", summary.OverallMos, strings.ToUpper(summary.OverallGrade)),
+	chipText(pdf, fmt.Sprintf("Workspace MOS %.2f - %s", summary.OverallMos, strings.ToUpper(summary.OverallGrade)),
 		"", gradeRGB[0], gradeRGB[1], gradeRGB[2])
 	pdf.Ln(2)
 	metricRow(pdf, "Agents", fmt.Sprintf("%d with data / %d total", summary.AgentsWithData, summary.TotalAgents))
@@ -264,7 +280,7 @@ func (g *Generator) renderWorkspaceVoiceAgentsTable(pdf *gofpdf.Fpdf, summary *W
 		pdf.Ln(8)
 		return
 	}
-	sectionHeader(pdf, "Agents (sorted worst → best)")
+	sectionHeader(pdf, "Agents (sorted worst to best)")
 
 	// 12 + 50 + 14 + 14 + 14 + 14 + 12 + 14 + 14 = 158mm; fits.
 	colWidths := []float64{12, 50, 14, 14, 14, 14, 12, 14, 14}
@@ -338,7 +354,7 @@ func (g *Generator) renderWorkspaceVoiceTopIssues(pdf *gofpdf.Fpdf, summary *Wor
 		pdf.SetFillColor(sevColor[0], sevColor[1], sevColor[2])
 		pdf.SetTextColor(255, 255, 255)
 		pdf.SetFont("Arial", "B", 9)
-		pdf.CellFormat(0, 6, fmt.Sprintf("[%s] %s", strings.ToUpper(iss.Severity), iss.Title), "1", 0, "L", true, 0, "")
+		pdf.CellFormat(0, 6, pdfSafe(pdf)(fmt.Sprintf("[%s] %s", strings.ToUpper(iss.Severity), iss.Title)), "1", 0, "L", true, 0, "")
 		pdf.Ln(6)
 		pdf.SetTextColor(50, 50, 50)
 		pdf.SetFont("Arial", "", 8)
@@ -357,7 +373,7 @@ func (g *Generator) renderWorkspaceVoiceAgentPage(pdf *gofpdf.Fpdf, a *Workspace
 	pdf.Ln(12)
 
 	gradeRGB := gradeRGBFor(a.OverallGrade)
-	chipText(pdf, fmt.Sprintf("MOS %.2f — %s", a.OverallMos, strings.ToUpper(a.OverallGrade)),
+	chipText(pdf, fmt.Sprintf("MOS %.2f - %s", a.OverallMos, strings.ToUpper(a.OverallGrade)),
 		"", gradeRGB[0], gradeRGB[1], gradeRGB[2])
 
 	metricRow(pdf, "Latency Score", fmt.Sprintf("%.1f / 100", a.LatencyScore))
@@ -372,7 +388,7 @@ func (g *Generator) renderWorkspaceVoiceAgentPage(pdf *gofpdf.Fpdf, a *Workspace
 		pdf.Cell(0, 6, "Recommendation:")
 		pdf.Ln(6)
 		pdf.SetFont("Arial", "", 10)
-		pdf.MultiCell(0, 5, a.Recommendation, "", "", false)
+		pdf.MultiCell(0, 5, pdfSafe(pdf)(a.Recommendation), "", "", false)
 	}
 
 	// Forward / return cards
@@ -384,7 +400,7 @@ func (g *Generator) renderWorkspaceVoiceAgentPage(pdf *gofpdf.Fpdf, a *Workspace
 	if a.ForwardPath != nil {
 		pdf.SetFont("Arial", "", 9)
 		pdf.SetTextColor(50, 50, 50)
-		pdf.MultiCell(0, 4, fmt.Sprintf("%s  •  MOS %.2f (%s)  •  Loss %.2f%%  •  Jitter %.1fms  •  Latency %.0fms",
+		pdf.MultiCell(0, 4, fmt.Sprintf("%s  |  MOS %.2f (%s)  |  Loss %.2f%%  |  Jitter %.1fms  |  Latency %.0fms",
 			a.ForwardPath.TargetAgent, a.ForwardPath.MosScore, a.ForwardPath.Grade,
 			a.ForwardPath.PacketLoss, a.ForwardPath.JitterAvg, a.ForwardPath.AvgLatency), "", "", false)
 	} else {
@@ -402,7 +418,7 @@ func (g *Generator) renderWorkspaceVoiceAgentPage(pdf *gofpdf.Fpdf, a *Workspace
 	if a.ReturnPath != nil {
 		pdf.SetFont("Arial", "", 9)
 		pdf.SetTextColor(50, 50, 50)
-		pdf.MultiCell(0, 4, fmt.Sprintf("%s  •  MOS %.2f (%s)  •  Loss %.2f%%  •  Jitter %.1fms  •  Latency %.0fms",
+		pdf.MultiCell(0, 4, fmt.Sprintf("%s  |  MOS %.2f (%s)  |  Loss %.2f%%  |  Jitter %.1fms  |  Latency %.0fms",
 			a.ReturnPath.SourceAgent, a.ReturnPath.MosScore, a.ReturnPath.Grade,
 			a.ReturnPath.PacketLoss, a.ReturnPath.JitterAvg, a.ReturnPath.AvgLatency), "", "", false)
 	} else {

@@ -138,3 +138,48 @@ export function axisTicks(from: string | undefined, to: string | undefined, coun
   }
   return out
 }
+
+/** Whether anyone was told about an incident. */
+export type AlertOutcome = 'alerted' | 'no_rule' | 'did_not_fire' | 'unknown'
+
+/**
+ * What the report knows about alerts for an incident. "unknown" covers
+ * informational incidents, which are not expected to alert, and reports
+ * from a controller that does not match incidents to alerts.
+ */
+export function alertOutcome(i: VoiceQualityIssue): AlertOutcome {
+  if ((i.alert_ids?.length ?? 0) > 0) return 'alerted'
+  if (i.alert_gap === 'no_rule') return 'no_rule'
+  if (i.alert_gap === 'rule_did_not_fire') return 'did_not_fire'
+  return 'unknown'
+}
+
+export function alertOutcomeLabel(i: VoiceQualityIssue): string {
+  switch (alertOutcome(i)) {
+    case 'alerted': {
+      const n = i.alert_ids!.length
+      return n === 1 ? 'Alert raised' : `${n} alerts raised`
+    }
+    case 'no_rule':
+      return 'No alert: no rule covers this'
+    case 'did_not_fire':
+      return 'No alert: the rule did not fire'
+  }
+  return ''
+}
+
+/** The sentence above the timeline: how many, how many now, how many unalerted. */
+export function incidentHeadline(incidents: VoiceQualityIssue[]): string {
+  const n = incidents.length
+  if (n === 0) return ''
+  const ongoing = incidents.filter((i) => i.ongoing).length
+  let s = n === 1 ? '1 incident' : `${n} incidents`
+  if (ongoing === n && n === 1) s += ', happening now'
+  else if (ongoing > 0) s += `, ${ongoing} happening now`
+  const outcomes = incidents.map(alertOutcome)
+  if (outcomes.every((o) => o === 'unknown')) return s + '.'
+  const unalerted = outcomes.filter((o) => o === 'no_rule' || o === 'did_not_fire').length
+  if (unalerted === 0) return s + '. Each one raised an alert.'
+  if (unalerted === n) return s + (n === 1 ? '. It raised no alert.' : '. None of them raised an alert.')
+  return s + `. ${unalerted} raised no alert.`
+}

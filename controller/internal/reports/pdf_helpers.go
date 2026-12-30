@@ -81,7 +81,7 @@ func pageFooter(pdf *gofpdf.Fpdf) {
 	pdf.SetY(-12)
 	pdf.SetFont("Arial", "I", 8)
 	pdf.SetTextColor(120, 120, 120)
-	pdf.CellFormat(0, 8, fmt.Sprintf("NetWatcher Voice Quality Report  •  Page %d/{nb}", pdf.PageNo()), "", 0, "C", false, 0, "")
+	pdf.CellFormat(0, 8, fmt.Sprintf("NetWatcher Voice Quality Report  |  Page %d/{nb}", pdf.PageNo()), "", 0, "C", false, 0, "")
 }
 
 // imageBytesFromPNG registers a PNG byte slice with gofpdf and

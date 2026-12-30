@@ -9,7 +9,7 @@
 
 import { computed } from 'vue'
 import type { VoiceQualityIssue, VoiceReportAlert } from './types'
-import { axisTicks, formatStamp, incidentWhen, kindLabel, splitIssues, timelineSegments } from './incidents'
+import { alertOutcome, alertOutcomeLabel, axisTicks, formatStamp, incidentHeadline, incidentWhen, kindLabel, splitIssues, timelineSegments } from './incidents'
 
 const props = withDefaults(
   defineProps<{
@@ -37,6 +37,10 @@ const ticks = computed(() => axisTicks(props.windowFrom, props.windowTo))
 // then stays hidden instead of claiming the window was clean.
 const hasTimeline = computed(() => ticks.value.length > 0)
 const alertRows = computed(() => (props.hideAlerts ? [] : props.alerts ?? []))
+const headline = computed(() => incidentHeadline(incidents.value))
+// The "raised for" column only earns its place when the report ties alerts
+// to incidents at all.
+const alertsAreMatched = computed(() => alertRows.value.some((a) => a.incident_id))
 
 const SEVERITY_LABEL: Record<string, string> = { critical: 'Critical', warning: 'Warning', info: 'Info' }
 function badgeClass(sev: string) {
@@ -66,6 +70,7 @@ function alertState(a: VoiceReportAlert): string {
     </p>
 
     <template v-else>
+      <p class="vri-headline" data-testid="incident-headline">{{ headline }}</p>
       <div v-if="hasTimeline" class="vri-timeline" role="img" :aria-label="`Timeline of ${incidents.length} incidents`">
         <div v-for="i in shown" :key="'t-' + i.id + i.target_agent_name" class="vri-row">
           <div class="vri-row-label" :title="i.target_agent_name">
@@ -106,6 +111,12 @@ function alertState(a: VoiceReportAlert): string {
             <b>{{ i.title }}</b>
           </div>
           <div class="vri-when">{{ incidentWhen(i) }}</div>
+          <div v-if="i.cause_label || alertOutcome(i) !== 'unknown'" class="vri-tags">
+            <span v-if="i.cause_label" class="vri-tag" data-testid="incident-cause"><em>Cause</em>{{ i.cause_label }}</span>
+            <span v-if="alertOutcome(i) !== 'unknown'" class="vri-tag" :class="alertOutcome(i) === 'alerted' ? 'ok' : 'gap'" data-testid="incident-alert">
+              {{ alertOutcomeLabel(i) }}
+            </span>
+          </div>
           <ul v-if="i.evidence?.length && showEvidence(i)" class="vri-evidence">
             <li v-for="(e, idx) in i.evidence" :key="idx">{{ e }}</li>
           </ul>
@@ -113,6 +124,7 @@ function alertState(a: VoiceReportAlert): string {
             <p v-if="i.suspected_cause" class="vri-cause">{{ i.suspected_cause }}</p>
             <p v-if="i.hop_evidence" class="vri-cause">{{ i.hop_evidence }}</p>
             <p v-if="i.recommendations?.length" class="vri-next"><b>Next:</b> {{ i.recommendations.join(' ') }}</p>
+            <p v-if="i.alert_hint" class="vri-next"><b>Alerting:</b> {{ i.alert_hint }}</p>
           </template>
         </li>
       </ol>
@@ -151,6 +163,7 @@ function alertState(a: VoiceReportAlert): string {
           <th>Fired (UTC)</th>
           <th>Severity</th>
           <th>What</th>
+          <th v-if="alertsAreMatched">Raised for</th>
           <th>State</th>
         </tr>
       </thead>
@@ -161,6 +174,10 @@ function alertState(a: VoiceReportAlert): string {
           <td>
             {{ a.message || a.metric }}
             <span v-if="a.probe_target" class="vri-muted"> · {{ a.probe_target }}</span>
+          </td>
+          <td v-if="alertsAreMatched">
+            <template v-if="a.incident_title">{{ a.incident_title }}</template>
+            <span v-else class="vri-muted">No incident above</span>
           </td>
           <td>{{ alertState(a) }}</td>
         </tr>
@@ -176,6 +193,40 @@ function alertState(a: VoiceReportAlert): string {
   color: var(--nw-slate-700);
 }
 
+.vri-headline {
+  margin: 0 0 8px;
+  font-size: 8.6pt;
+  color: var(--nw-slate-700);
+}
+.vri-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 5px;
+}
+.vri-tag {
+  font-size: 7.2pt;
+  line-height: 1.5;
+  padding: 0 7px;
+  border: 1px solid var(--nw-slate-400);
+  border-radius: 20px;
+  color: var(--nw-slate-900);
+  background: var(--nw-slate-100);
+}
+.vri-tag em {
+  font-style: normal;
+  color: var(--nw-slate-500);
+  margin-right: 5px;
+}
+/* The outcome is in the words; colour only backs it up. */
+.vri-tag.ok {
+  border-color: var(--nw-success);
+  background: color-mix(in srgb, var(--nw-success) 10%, white);
+}
+.vri-tag.gap {
+  border-color: var(--nw-warning);
+  background: color-mix(in srgb, var(--nw-warning) 12%, white);
+}
 .vri-timeline {
   border: 1px solid #e2e8f0;
   border-radius: 8px;

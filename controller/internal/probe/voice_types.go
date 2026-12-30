@@ -223,8 +223,18 @@ type VoiceQualityIssue struct {
 	// Ongoing is true when the issue was still happening at the end of
 	// the window. Episodes lists the individual stretches of time behind
 	// an incident finding (see voice_episodes.go).
-	Ongoing  bool           `json:"ongoing,omitempty"`
-	Episodes []VoiceEpisode `json:"episodes,omitempty"`
+	Ongoing bool `json:"ongoing,omitempty"`
+	// Cause is what the evidence says was behind an incident, and
+	// CauseLabel its short name (see voice_causes.go). Both are empty when
+	// nothing supports one.
+	Cause      string `json:"cause,omitempty"`
+	CauseLabel string `json:"cause_label,omitempty"`
+	// ProbeID and ReporterAgentID identify the direction an incident was
+	// seen on, so it can be lined up with the alerts raised for it. A
+	// finding about a whole agent has no ProbeID.
+	ProbeID         uint           `json:"probe_id,omitempty"`
+	ReporterAgentID uint           `json:"reporter_agent_id,omitempty"`
+	Episodes        []VoiceEpisode `json:"episodes,omitempty"`
 }
 
 // VoiceQualitySummary is the complete voice quality assessment for an agent.

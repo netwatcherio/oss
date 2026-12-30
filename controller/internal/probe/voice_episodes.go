@@ -222,6 +222,9 @@ type VoiceEpisode struct {
 	Avg      float64   `json:"avg,omitempty"`
 	Buckets  int       `json:"buckets"`
 	Severity string    `json:"severity"`
+	// Cause is what the evidence says was behind it (see voice_causes.go).
+	// Empty when nothing supports one.
+	Cause string `json:"cause,omitempty"`
 }
 
 // Duration is how long the episode lasted.
@@ -376,7 +379,7 @@ func detectVoiceEpisodes(s *voiceDirectionSeries, to time.Time, bucketMinutes in
 // episodeIssues rolls one direction's episodes up into report issues: one
 // per kind, so a flapping path reads as "4 loss episodes" rather than
 // four separate findings.
-func episodeIssues(episodes []VoiceEpisode, probeID uint, dir VoicePathDirection, pathLabel string, totalBuckets int) []VoiceQualityIssue {
+func episodeIssues(episodes []VoiceEpisode, probeID, reporterID uint, dir VoicePathDirection, pathLabel string, totalBuckets int) []VoiceQualityIssue {
 	if len(episodes) == 0 {
 		return nil
 	}
@@ -406,7 +409,11 @@ func episodeIssues(episodes []VoiceEpisode, probeID uint, dir VoicePathDirection
 			Episodes:        eps,
 			Severity:        "info",
 			TimePattern:     "unknown",
+			ProbeID:         probeID,
+			ReporterAgentID: reporterID,
+			Cause:           dominantCause(eps),
 		}
+		issue.CauseLabel = CauseLabel(issue.Cause)
 		var total time.Duration
 		var peak float64
 		longest := eps[0]
@@ -461,6 +468,19 @@ func episodeIssues(episodes []VoiceEpisode, probeID uint, dir VoicePathDirection
 			issue.Title = fmt.Sprintf("%s was slower than its normal %s, peaking at %.0f ms one way", pathLabel, count, peak)
 			issue.SuspectedCause = "Delay rose well above this path's usual level, typical of a route change or congestion."
 			issue.Recommendations = []string{"Compare the traceroute before and during the slow period for a changed route."}
+		}
+		if why := causeExplanation(issue.Cause, kind); why != "" {
+			issue.SuspectedCause = why
+		}
+		switch issue.Cause {
+		case CauseAgentOffline:
+			issue.Recommendations = []string{"Check the reporting agent's host and its connection to the controller for these times. The path itself needs no attention unless other evidence says so."}
+		case CauseFarEndOffline:
+			issue.Recommendations = []string{"Check the far-end agent's host for these times: power, reboots, or its own internet connection."}
+		case CauseAgentSide:
+			issue.Recommendations = []string{"Look at this agent's site first: its internet connection, router and local network. The destinations are unlikely to all be at fault at once."}
+		case CausePathDown:
+			issue.Recommendations = []string{"The agent was running, so look past it: a firewall or routing change on the path, the target itself, or the probe being paused."}
 		}
 		for i, e := range eps {
 			if i == 5 {
@@ -549,7 +569,7 @@ func seriesBuckets(s *voiceDirectionSeries) []VoiceBucket {
 // applyVoiceIncidents attaches incident findings, per-direction coverage
 // and the bucketed history to each pair, and returns every incident found
 // so the agent-level summary can lead with them.
-func applyVoiceIncidents(ctx context.Context, ch *sql.DB, pairs []VoicePairSummary, from, to time.Time, t VoiceThresholds) []VoiceQualityIssue {
+func applyVoiceIncidents(ctx context.Context, db *gorm.DB, ch *sql.DB, pairs []VoicePairSummary, from, to time.Time, t VoiceThresholds) []VoiceQualityIssue {
 	if len(pairs) == 0 {
 		return nil
 	}
@@ -575,6 +595,51 @@ func applyVoiceIncidents(ctx context.Context, ch *sql.DB, pairs []VoicePairSumma
 	eff := EffectiveThresholds(t)
 	totalBuckets := int(end.Sub(from) / (time.Duration(bucketMin) * time.Minute))
 
+	// Detect every direction's episodes first, then work out their causes
+	// together: a cause often rests on what the other direction or the
+	// agents themselves were doing at the time.
+	detected := make(map[*VoicePathMetrics]*directionEpisodes)
+	var dirs []*directionEpisodes
+	agentSet := make(map[uint]bool)
+	for i := range pairs {
+		p := &pairs[i]
+		var fwd, rev *directionEpisodes
+		for _, m := range []*VoicePathMetrics{p.Forward, p.Reverse} {
+			if m == nil {
+				continue
+			}
+			s := series[voiceSeriesKey{ProbeID: m.ProbeID, Reporter: m.SourceAgentID}]
+			if s == nil {
+				continue
+			}
+			eps, coverage := detectVoiceEpisodes(s, end, bucketMin, eff)
+			d := &directionEpisodes{episodes: eps, coverage: coverage, reporter: m.SourceAgentID, farEnd: m.TargetAgentID, measured: s.Source != "MTR"}
+			detected[m] = d
+			dirs = append(dirs, d)
+			if m == p.Forward {
+				fwd = d
+			} else {
+				rev = d
+			}
+			for _, e := range eps {
+				if e.Kind == EpisodeOutage || (e.Kind == EpisodeLoss && e.Peak >= 99.5) {
+					agentSet[m.SourceAgentID] = true
+					if m.TargetAgentID != 0 {
+						agentSet[m.TargetAgentID] = true
+					}
+				}
+			}
+		}
+		if fwd != nil && rev != nil {
+			fwd.other, rev.other = rev, fwd
+		}
+	}
+	var agentIDs []uint
+	for id := range agentSet {
+		agentIDs = append(agentIDs, id)
+	}
+	labelEpisodeCauses(dirs, fetchAgentHeartbeats(ctx, db, ch, agentIDs, from, end))
+
 	var all []VoiceQualityIssue
 	// Silences grouped by the agent that should have reported them: when
 	// one agent goes quiet on several paths at once the cause is that
@@ -597,15 +662,16 @@ func applyVoiceIncidents(ctx context.Context, ch *sql.DB, pairs []VoicePairSumma
 				continue
 			}
 			s := series[voiceSeriesKey{ProbeID: d.m.ProbeID, Reporter: d.m.SourceAgentID}]
-			if s == nil {
+			det := detected[d.m]
+			if s == nil || det == nil {
 				continue
 			}
 			pathsByReporter[d.m.SourceAgentID]++
-			eps, coverage := detectVoiceEpisodes(s, end, bucketMin, eff)
-			cov := coverage
+			eps := det.episodes
+			cov := det.coverage
 			d.m.CoveragePct = &cov
 			label := fmt.Sprintf("%s → %s", strings.TrimSpace(d.m.SourceAgentName), strings.TrimSpace(d.m.TargetAgentName))
-			issues := episodeIssues(eps, d.m.ProbeID, d.dir, label, totalBuckets)
+			issues := episodeIssues(eps, d.m.ProbeID, d.m.SourceAgentID, d.dir, label, totalBuckets)
 			p.Issues = append(p.Issues, issues...)
 			for _, is := range issues {
 				if is.Category != EpisodeOutage {
@@ -659,9 +725,31 @@ func mergeReporterGaps(reporterID uint, name string, gaps []VoiceQualityIssue, t
 		Severity:        "info",
 		TimePattern:     "unknown",
 		TotalBuckets:    gaps[0].TotalBuckets,
+		ReporterAgentID: reporterID,
+		Cause:           CauseAgentLikelyOffline,
 		SuspectedCause:  "Several paths reported by the same agent went quiet, which points at that agent being offline or cut off from the controller rather than at any one path.",
 		Recommendations: []string{"Check that agent's uptime and its connection to the controller for the times listed."},
 	}
+	// What the agent's own system reports say about those gaps.
+	var confirmedDown, agentUp int
+	for _, g := range gaps {
+		switch g.Cause {
+		case CauseAgentOffline:
+			confirmedDown++
+		case CausePathDown, CauseFarEndOffline:
+			agentUp++
+		}
+	}
+	switch {
+	case confirmedDown > 0 && confirmedDown >= agentUp:
+		merged.Cause = CauseAgentOffline
+		merged.SuspectedCause = "Several paths reported by this agent went quiet together, and it sent no system reports in the same gaps: the agent was offline or cut off from the controller. The paths themselves may have been fine."
+	case agentUp > 0:
+		merged.Cause = CauseProbesStopped
+		merged.SuspectedCause = "Several paths reported by this agent went quiet, yet it kept sending system reports, so it was running and connected. Its probes stopped producing results: they were paused, the agent was restarting them, or its network could reach the controller but not the targets."
+		merged.Recommendations = []string{"Check the agent's log for the times listed, and whether its probes were edited or paused then."}
+	}
+	merged.CauseLabel = CauseLabel(merged.Cause)
 	ongoing := 0
 	var shortestOngoing, longestTotal time.Duration
 	for _, g := range gaps {
