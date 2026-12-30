@@ -1,5 +1,5 @@
 # Build stage
-FROM node:22-alpine AS builder
+FROM node:26-alpine AS builder
 
 WORKDIR /app
 
@@ -20,7 +20,7 @@ ENV CONTROLLER_ENDPOINT=${CONTROLLER_ENDPOINT}
 RUN npm run build
 
 # Runtime stage - serve with lightweight server
-FROM node:22-alpine
+FROM node:26-alpine
 
 WORKDIR /app
 
