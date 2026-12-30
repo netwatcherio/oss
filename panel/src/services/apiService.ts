@@ -413,6 +413,21 @@ export const ProbeDataService = {
     },
 
     /**
+     * Newest row per (type, probe, reporting agent) for many probes, in one
+     * request. Probes outside the workspace are left out by the controller.
+     * GET /workspaces/{id}/probe-data/latest?probeIds=1,2&types=TRAFFICSIM,PING
+     * A controller without it answers 400, which the caller treats as "not supported".
+     */
+    async latestBatch(workspaceId: number | string, probeIds: (number | string)[], types: string[]) {
+        if (!probeIds.length) return [] as ProbeData[];
+        const qs = new URLSearchParams({ probeIds: probeIds.join(","), types: types.join(",") });
+        const { data } = await request.get<ListResponse<ProbeData>>(
+            `/workspaces/${workspaceId}/probe-data/latest?${qs.toString()}`
+        );
+        return data.data || [];
+    },
+
+    /**
      * Timeseries (or latestOnly) for all probes that hit a literal target.
      * GET /workspaces/{id}/probe-data/by-target/data
      */

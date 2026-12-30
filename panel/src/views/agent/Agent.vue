@@ -573,12 +573,54 @@ async function fetchTrafficSimStat(workspaceId: string, agentId: string, probe: 
   return combineTrafficSimDirections(probe.id, directions);
 }
 
+// The newest result per (type, probe, reporting agent) for a set of probes in
+// one request. null means the controller has no batch route, so the caller
+// falls back to one request per result.
+async function latestRows(workspaceId: number | string, probeIds: number[]): Promise<ProbeData[] | null> {
+  try {
+    return await ProbeDataService.latestBatch(workspaceId, probeIds, ['TRAFFICSIM', 'PING']);
+  } catch {
+    return null;
+  }
+}
+
+function sampleFrom(rows: ProbeData[], probeId: number, reporter: number, type: 'TRAFFICSIM' | 'PING') {
+  const row = rows.find(r => r.probe_id === probeId && r.agent_id === reporter && r.type === type);
+  if (!row?.payload) return null;
+  return type === 'TRAFFICSIM' ? trafficSample(row.payload, row.created_at) : pingSample(row.payload, row.created_at);
+}
+
 // Latest results for probes other agents run toward this one. Both directions
 // are stored under the owner's probe ID: the owner reports its tests toward
 // this agent, and this agent reports the return path.
 async function loadReverseStats(groups: ProbeGroupByTarget[], thisAgentId: string) {
   for (const g of groups) state.reverseStats[g.key] = { isLoading: true };
-  await Promise.all(groups.map(async (g) => {
+
+  // One request per owning workspace covers every card.
+  const byWorkspace = new Map<number, ProbeGroupByTarget[]>();
+  for (const g of groups) {
+    if (!g.reverseOwner || !primaryProbe(g.probes)) { state.reverseStats[g.key] = {}; continue; }
+    const list = byWorkspace.get(g.reverseOwner.workspaceId) ?? [];
+    list.push(g);
+    byWorkspace.set(g.reverseOwner.workspaceId, list);
+  }
+  const pending: ProbeGroupByTarget[] = [];
+  await Promise.all([...byWorkspace].map(async ([wsId, list]) => {
+    const rows = await latestRows(wsId, list.map(g => primaryProbe(g.probes)!.id));
+    if (!rows) { pending.push(...list); return; }
+    for (const g of list) {
+      const probeId = primaryProbe(g.probes)!.id;
+      const pick = (reporter: number | string) =>
+        sampleFrom(rows, probeId, Number(reporter), 'TRAFFICSIM') ?? sampleFrom(rows, probeId, Number(reporter), 'PING');
+      state.reverseStats[g.key] = {
+        inbound: pick(g.reverseOwner!.agentId),
+        outbound: g.reverseOwner!.bidirectional ? pick(thisAgentId) : null,
+      };
+    }
+  }));
+
+  // A controller without the batch route: ask per card, as before.
+  await Promise.all(pending.map(async (g) => {
     const owner = g.reverseOwner;
     const probe = primaryProbe(g.probes);
     if (!owner || !probe) { state.reverseStats[g.key] = {}; return; }
@@ -609,6 +651,37 @@ async function fetchPingStats(workspaceId: string, agentId: string, probes: Prob
   // Include PING probes and AGENT probes (which expand to include PING)
   const pingProbes = probes.filter(p => (p.type === 'PING' || p.type === 'AGENT') && p.enabled);
   if (pingProbes.length === 0) return [];
+
+  // One request for every card, where the per-probe path below makes up to
+  // three requests per probe.
+  const rows = await latestRows(workspaceId, pingProbes.map(p => p.id));
+  if (rows) {
+    const stats: PingStats[] = [];
+    for (const probe of pingProbes) {
+      if (probe.type === 'AGENT') {
+        const directions: Record<number, { successRate: number; rtt: number; lastRun: string }> = {};
+        const targetAgentId = (probe.targets || []).find(t => t.agent_id != null)?.agent_id;
+        for (const reporter of [Number(agentId), targetAgentId]) {
+          if (reporter == null) continue;
+          const s = sampleFrom(rows, probe.id, Number(reporter), 'TRAFFICSIM');
+          if (s) directions[Number(reporter)] = s;
+        }
+        if (Object.keys(directions).length) { stats.push(combineTrafficSimDirections(probe.id, directions)); continue; }
+      }
+      const ping = sampleFrom(rows, probe.id, Number(agentId), 'PING');
+      if (ping) {
+        stats.push({
+          probeId: probe.id,
+          successRate: ping.successRate,
+          avgResponseTime: ping.rtt,
+          lastRun: ping.lastRun,
+          status: calculateProbeStatus(ping.successRate, ping.rtt),
+          source: 'ping',
+        });
+      }
+    }
+    return stats;
+  }
 
   try {
     // Fetch latest data for all ping probes in parallel
