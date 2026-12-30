@@ -665,3 +665,15 @@ export function pairProbeIds(main: Probe | null | undefined, candidates: Probe[]
     }
     return ids;
 }
+
+/**
+ * The probe a target group opens. An AGENT probe's page shows the whole path,
+ * including separate ping and traceroute probes toward the same agent, so it
+ * is the one to land on when the group has one.
+ */
+export function primaryProbe<T extends { type?: string; enabled?: boolean }>(probes: T[] | undefined): T | undefined {
+    const list = probes ?? [];
+    return list.find(p => p.type === 'AGENT' && p.enabled !== false)
+        ?? list.find(p => p.type === 'AGENT')
+        ?? list[0];
+}

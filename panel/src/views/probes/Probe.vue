@@ -600,11 +600,14 @@ async function reloadData() {
       const forwardTrafficSimData = allTrafficSimData.filter(d => d.agent_id === sourceAgentId);
       const reverseTrafficSimData = allTrafficSimData.filter(d => d.agent_id === targetAgentId);
 
-      const allPingData = state.pingData.filter(d => d.probe_id === mainProbeId);
+      // Separate ping and traceroute probes toward the same agent belong to
+      // this path too. See pairProbeIds.
+      const related = pairProbeIds(state.probe, state.probes, targetAgentId);
+      const allPingData = state.pingData.filter(d => related.has(d.probe_id));
       const forwardPingData = allPingData.filter(d => d.agent_id === sourceAgentId);
       const reversePingData = allPingData.filter(d => d.agent_id === targetAgentId);
 
-      const allMtrData = state.mtrData.filter(d => d.probe_id === mainProbeId);
+      const allMtrData = state.mtrData.filter(d => related.has(d.probe_id));
       const forwardMtrData = allMtrData.filter(d => d.agent_id === sourceAgentId);
       const reverseMtrData = allMtrData.filter(d => d.agent_id === targetAgentId);
 

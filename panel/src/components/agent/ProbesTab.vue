@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { primaryProbe } from '@/utils/probeGrouping';
 import { computed, ref } from 'vue';
 import type { Agent, Probe } from '@/types';
 import { useAgentStatus, type AgentStatusTier } from '@/composables/useAgentStatus';
@@ -89,7 +90,7 @@ const detailProbeLabel = ref<string>('');
 // `view-detail` from the popup carries the probe ID; map it to the group
 // so we can also show a friendly label in the modal header.
 function onPopupViewDetail(g: ProbeGroup) {
-  detailProbeId.value = g.probes[0]?.id ?? null;
+  detailProbeId.value = primaryProbe(g.probes)?.id ?? null;
   detailProbeLabel.value = g.kind === 'agent'
     ? (props.agentNames[Number(g.id)] || `Agent #${g.id}`)
     : g.label;
@@ -145,7 +146,7 @@ function closeDetail() {
           :class="{'has-issues': groupStats[g.key]?.status === 'critical'}"
         >
           <ProbeHealthPopup
-            :probe-id="g.probes[0]?.id || ''"
+            :probe-id="primaryProbe(g.probes)?.id || ''"
             :workspace-id="workspaceId"
             :agent-name="g.kind === 'agent' ? (agentNames[Number(g.id)] || `Agent #${g.id}`) : undefined"
             :target="g.kind === 'host' ? g.label : undefined"
@@ -155,7 +156,7 @@ function closeDetail() {
             <template #default="{ show }">
               <div class="probe-link-wrapper">
                 <router-link
-                  :to="`/workspaces/${workspaceId}/agents/${agentId}/probes/${g.probes[0]?.id || ''}`"
+                  :to="`/workspaces/${workspaceId}/agents/${agentId}/probes/${primaryProbe(g.probes)?.id || ''}`"
                   class="probe-link"
                 >
                   <div class="probe-header">
@@ -275,7 +276,7 @@ function closeDetail() {
         >
           <router-link
             v-if="g.reverseOwner"
-            :to="`/workspaces/${g.reverseOwner.workspaceId}/agents/${g.reverseOwner.agentId}/probes/${g.probes[0]?.id || ''}`"
+            :to="`/workspaces/${g.reverseOwner.workspaceId}/agents/${g.reverseOwner.agentId}/probes/${primaryProbe(g.probes)?.id || ''}`"
             class="probe-link"
           >
             <div class="probe-header">

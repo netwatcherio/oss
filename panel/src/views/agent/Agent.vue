@@ -37,7 +37,7 @@ import ElementPair from "@/components/ElementPair.vue";
 import FillChart from "@/components/FillChart.vue";
 import ElementExpand from "@/components/ElementExpand.vue";
 import {AgentService, ProbeService, WorkspaceService, ProbeDataService, OUIService, ReportService} from "@/services/apiService";
-import {groupProbesByTarget, groupReverseProbesByOwner, type TargetGroupKind, type ProbeGroupByTarget} from "@/utils/probeGrouping";
+import {primaryProbe, groupProbesByTarget, groupReverseProbesByOwner, type TargetGroupKind, type ProbeGroupByTarget} from "@/utils/probeGrouping";
 import ShareAgentModal from "@/components/ShareAgentModal.vue";
 import VoiceReportModal from "@/components/VoiceReportModal.vue";
 import DnsDashboard from "@/views/agent/DNS.vue";
@@ -365,7 +365,7 @@ const targetChips = computed(() => state.targetGroups.map(g => {
     label: groupLabel(g),
     status,
     latency: st?.hasData && st.avgResponseTime !== undefined ? `${Math.round(st.avgResponseTime)} ms` : '',
-    to: `/workspaces/${state.workspace.id}/agents/${state.agent.id}/probes/${g.probes[0]?.id || ''}`,
+    to: `/workspaces/${state.workspace.id}/agents/${state.agent.id}/probes/${primaryProbe(g.probes)?.id || ''}`,
   };
 }).sort((a, b) => severityOf(b.status) - severityOf(a.status)));
 

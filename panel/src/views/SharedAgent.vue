@@ -3,7 +3,7 @@ import { ref, onMounted, onUnmounted, computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { PublicShareService } from '@/services/apiService';
 import { since } from '@/time';
-import { groupProbesByTarget, groupReverseProbesByOwner, type ProbeGroupByTarget } from '@/utils/probeGrouping';
+import {primaryProbe, groupProbesByTarget, groupReverseProbesByOwner, type ProbeGroupByTarget } from '@/utils/probeGrouping';
 import { themeService, type Theme } from '@/services/themeService';
 import PageContainer from '@/components/PageContainer.vue';
 
@@ -413,7 +413,7 @@ onUnmounted(() => {
                             <router-link 
                                 v-for="g in targetGroups" 
                                 :key="g.key" 
-                                :to="{ name: 'sharedProbe', params: { token, probeId: g.probes[0]?.id } }"
+                                :to="{ name: 'sharedProbe', params: { token, probeId: primaryProbe(g.probes)?.id } }"
                                 class="probe-card"
                             >
                                 <div class="probe-link">
