@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-    pairProbeIds,
+    pairProbeIds, primaryProbe,
     groupProbesByTarget,
     findMatchingProbesByProbeId,
     findProbesByInitialTarget,
@@ -388,5 +388,20 @@ describe('pairProbeIds', () => {
     it('is just the probe when nothing else matches', () => {
         expect([...pairProbeIds(main, [main], 46)]).toEqual([930])
         expect(pairProbeIds(null, [main], 46).size).toBe(0)
+    })
+})
+
+describe('primaryProbe', () => {
+    it('opens the AGENT probe when a target group has one', () => {
+        const group = [probe(926, { type: 'MTR' }), probe(928, { type: 'PING' }), probe(930, { type: 'AGENT' })]
+        expect(primaryProbe(group)?.id).toBe(930)
+    })
+    it('prefers an enabled AGENT probe over a disabled one', () => {
+        const group = [probe(1, { type: 'AGENT', enabled: false }), probe(2, { type: 'AGENT', enabled: true })]
+        expect(primaryProbe(group)?.id).toBe(2)
+    })
+    it('falls back to the first probe', () => {
+        expect(primaryProbe([probe(5, { type: 'PING' }), probe(6, { type: 'MTR' })])?.id).toBe(5)
+        expect(primaryProbe([])).toBeUndefined()
     })
 })
