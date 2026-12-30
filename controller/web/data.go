@@ -818,8 +818,10 @@ func latestBatch(c *fiber.Ctx, pg *gorm.DB, ch *sql.DB) error {
 		if part = strings.TrimSpace(part); part == "" {
 			continue
 		}
-		id, ok := parseUint64(part)
-		if !ok {
+		// IDs are 32-bit in practice; parsing at that size keeps the
+		// conversion to uint from truncating on a 32-bit build.
+		id, err := strconv.ParseUint(part, 10, 32)
+		if err != nil {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "probeIds must be a comma-separated list of uints"})
 		}
 		ids = append(ids, uint(id))
@@ -833,11 +835,11 @@ func latestBatch(c *fiber.Ctx, pg *gorm.DB, ch *sql.DB) error {
 	if len(ids) == 0 || len(types) == 0 {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "probeIds and types are required"})
 	}
-	wsID, ok := parseUint64(c.Params("id"))
-	if !ok {
+	wsID, err := strconv.ParseUint(c.Params("id"), 10, 32)
+	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "invalid workspace id"})
 	}
-	ids, err := probe.WorkspaceProbeIDs(c.UserContext(), pg, uint(wsID), uniqueUint(ids))
+	ids, err = probe.WorkspaceProbeIDs(c.UserContext(), pg, uint(wsID), uniqueUint(ids))
 	if err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
