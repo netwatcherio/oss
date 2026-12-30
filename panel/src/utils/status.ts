@@ -61,3 +61,31 @@ export function countFlaps(history: { s: string }[] | undefined): number {
     }
     return flaps;
 }
+
+/** What a probe type is called in the interface. */
+const TEST_LABEL: Record<string, string> = {
+    PING: 'Ping',
+    MTR: 'Traceroute',
+    TRAFFICSIM: 'Traffic test',
+};
+
+export function testLabel(type: string): string {
+    return TEST_LABEL[type] ?? type;
+}
+
+/** Latency for a tight readout: "17 ms", "1.2 s". Empty readings show a dash. */
+export function fmtLatency(ms: number | undefined | null): string {
+    if (!(Number(ms) > 0)) return '—';
+    const v = Number(ms);
+    if (v >= 10000) return `${Math.round(v / 1000)} s`;
+    if (v >= 1000) return `${(v / 1000).toFixed(1)} s`;
+    return `${Math.round(v)} ms`;
+}
+
+/** Packet loss for a tight readout: "0%", "0.4%", "80%". */
+export function fmtLossPct(pct: number | undefined | null): string {
+    const v = Number(pct);
+    if (!(v > 0)) return '0%';
+    if (v >= 99.95) return '100%';
+    return v < 1 ? `${v.toFixed(1)}%` : `${Math.round(v)}%`;
+}

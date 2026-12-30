@@ -63,7 +63,85 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 	}
 	runBounded(ctx, len(fetches), len(fetches), func(i int) { fetches[i]() })
 
-	// Build per-agent summaries
+	// Every path in the workspace, scored once. The mesh and the matrix read
+	// the same rollup, so a path cannot be graded differently here.
+	netInfoByAgent := netInfoForAgents(ctx, ch, agentIDs, time.Now().UTC().Add(-agentGeoLookback))
+	addrs := agentAddressIndex(agentByID, netInfoByAgent)
+	paths := rollupPaths(agentByID, addrs, pingMetrics, mtrMetrics, trafficMetrics)
+	ordered := sortedPaths(paths)
+
+	agentSummaries, sharedFaults, allHealthScores, totalProbes := summarizeAgents(agents, agentByID, ordered, sysInfoMetrics)
+
+	// Compute overall workspace health
+	var overallHealth HealthVector
+	if len(allHealthScores) > 0 {
+		overallHealth = scoreWorkspace(agentSummaries, sharedFaults)
+		overallHealth = HealthVector{
+			OverallHealth: overallHealth.OverallHealth,
+			Grade:         overallHealth.Grade,
+			LimitedBy:     overallHealth.LimitedBy,
+			Summary:       overallHealth.Summary,
+			Confidence:    overallHealth.Confidence,
+			MosScore:      computeMos(avg(extractField(agentSummaries, "latency")), avg(extractField(agentSummaries, "loss")), avg(extractField(agentSummaries, "jitter"))),
+		}
+		// Compute sub-scores from agent averages
+		overallHealth.LatencyScore = clampScore(avg(extractHealthField(agentSummaries, "latency_score")))
+		overallHealth.PacketLossScore = clampScore(avg(extractHealthField(agentSummaries, "loss_score")))
+		overallHealth.RouteStability = clampScore(avg(extractHealthField(agentSummaries, "route_stability")))
+	} else {
+		overallHealth = HealthVector{Grade: "unknown", RouteStability: 100, MosScore: 1.0}
+	}
+
+	// ── Cross-Agent Correlation & Incident Detection ──
+	incidents := detectIncidents(agentSummaries, ordered, agentByID, lookbackMinutes)
+
+	// ── Temporal Change Detection ──
+	changeIncidents := detectTemporalChanges(pingMetrics, baselinePing, trafficMetrics, baselineTraffic, netInfoChanges, sysInfoMetrics, agentByID, addrs)
+	incidents = append(incidents, changeIncidents...)
+
+	// ── Speedtest Bandwidth Regression Detection ──
+	speedtestIncidents := detectSpeedtestIncidents(ctx, ch, agentIDs, from, baselineFrom, agentByID)
+	incidents = append(incidents, speedtestIncidents...)
+
+	// ── DNS Pattern Detection ──
+	dnsIncidents := detectDNSIncidents(ctx, ch, agentIDs, from, agentByID)
+	incidents = append(incidents, dnsIncidents...)
+
+	// Build status summary
+	status := buildStatusSummary(overallHealth, agentSummaries, incidents)
+
+	// ── Optional LLM Enrichment ──
+	// Trigger on incidents OR healthy state (periodic "all clear" summaries)
+	if llmProvider != nil && llmProvider.Available() && (len(incidents) > 0 || status.Status == "healthy") {
+		enriched := enrichWithLLM(ctx, status, incidents, agentSummaries, overallHealth, totalProbes)
+		if enriched != "" {
+			status.Message = enriched
+		}
+	}
+
+	return &WorkspaceAnalysis{
+		WorkspaceID:   workspaceID,
+		OverallHealth: overallHealth,
+		Status:        status,
+		Incidents:     incidents,
+		Agents:        agentSummaries,
+		SharedFaults:  sharedFaults,
+		TotalProbes:   totalProbes,
+		TotalAgents:   len(agents),
+		GeneratedAt:   time.Now().UTC(),
+	}, nil
+}
+
+// summarizeAgents scores every agent from the workspace's paths: the ones it
+// tests and the ones other agents test toward it. It returns the summaries,
+// the far ends that are failing for most agents, the scores that count toward
+// the workspace, and how many paths and host checks were read.
+func summarizeAgents(
+	agents []agentInfo,
+	agentByID map[uint]agentInfo,
+	ordered []*pathRollup,
+	sysInfoMetrics map[string]sysInfoStats,
+) ([]AgentHealthSummary, []SharedFault, []float64, int) {
 	var agentSummaries []AgentHealthSummary
 	var allHealthScores []float64
 	var drafts []agentDraft
@@ -72,181 +150,34 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 	for _, agent := range agents {
 		isOnline := time.Since(agent.LastSeenAt) < time.Minute
 
-		// Collect metrics for probes FROM this agent
 		var agentLatencies []float64
 		var agentLoss []float64
 		var agentJitterAvg []float64
 		var probeEntries []ProbeHealthEntry
 
-		prefix := fmt.Sprintf("%d:", agent.ID)
-
-		// PING metrics
-		for key, stats := range pingMetrics {
-			if !strings.HasPrefix(key, prefix) {
+		for _, p := range ordered {
+			outbound := p.Key.src == agent.ID
+			// The path toward an agent is as much a part of its health as the
+			// paths it originates: without it, an agent that runs no tests of
+			// its own would never be scored.
+			inbound := p.Key.agent == agent.ID
+			if (!outbound && !inbound) || p.Base == "" {
 				continue
 			}
-			target := key[len(prefix):]
-			m := ProbeMetrics{
-				AvgLatency:  stats.AvgLatency,
-				PacketLoss:  stats.PacketLoss,
-				SampleCount: stats.Count,
+			e := summaryEntry(p, agentByID, inbound)
+			if outbound {
+				e = chargeOfflineFarEnd(e, agentByID, p.Key.agent)
 			}
-			h := applyOutage(computeHealthVector(m, noRouteData), stats.Outage)
-			probeEntries = append(probeEntries, chargeOfflineFarEnd(ProbeHealthEntry{
-				Target:    stripPort(target),
-				ProbeType: "PING",
-				Health:    h,
-				Metrics:   m,
-				Outage:    stats.Outage,
-			}, agentByID, stats.TargetAgent))
-			agentLatencies = append(agentLatencies, stats.AvgLatency)
-			agentLoss = append(agentLoss, stats.PacketLoss)
-		}
-
-		// MTR metrics
-		for key, stats := range mtrMetrics {
-			if !strings.HasPrefix(key, prefix) {
-				continue
+			probeEntries = append(probeEntries, e)
+			if p.Base == "MTR" && p.DeadEnd > 0 {
+				agentLoss = append(agentLoss, p.Metrics.PacketLoss)
+				continue // no latency was measured
 			}
-			target := key[len(prefix):]
-			m := ProbeMetrics{
-				AvgLatency:  stats.AvgLatency,
-				PacketLoss:  stats.PacketLoss,
-				JitterAvg:   stats.Jitter,
-				SampleCount: stats.Count,
+			agentLatencies = append(agentLatencies, p.Metrics.AvgLatency)
+			agentLoss = append(agentLoss, p.Metrics.PacketLoss)
+			if mtr := p.Tests["MTR"]; mtr != nil && mtr.Reached > 0 {
+				agentJitterAvg = append(agentJitterAvg, mtr.Metrics.JitterAvg)
 			}
-			// A dead-end traceroute to a target that ping or simulated traffic
-			// can reach says nothing about the path: leave it out of the score.
-			if stats.Reached == 0 && otherTestsReach(key, pingMetrics, trafficMetrics) {
-				probeEntries = append(probeEntries, ProbeHealthEntry{
-					Target:    stripPort(target),
-					ProbeType: "MTR",
-					Health: HealthVector{Grade: "unknown", RouteStability: 100, MosScore: 1.0,
-						Summary: "Traceroute does not reach the target, but other tests do: it is only ignoring traceroute probes."},
-					Metrics: ProbeMetrics{SampleCount: stats.Count},
-				})
-				continue
-			}
-			outage := traceOutage(key, stats, pingMetrics, trafficMetrics)
-			h := applyOutage(scoreMtrRollup(m, stats), outage)
-			probeEntries = append(probeEntries, chargeOfflineFarEnd(ProbeHealthEntry{
-				Target:    stripPort(target),
-				ProbeType: "MTR",
-				Health:    h,
-				Metrics:   m,
-				Outage:    outage,
-			}, agentByID, stats.TargetAgent))
-			if stats.Reached > 0 {
-				agentLatencies = append(agentLatencies, stats.AvgLatency)
-				agentJitterAvg = append(agentJitterAvg, stats.Jitter)
-			}
-			agentLoss = append(agentLoss, stats.PacketLoss)
-		}
-
-		// TrafficSim metrics
-		for key, stats := range trafficMetrics {
-			if !strings.HasPrefix(key, prefix) {
-				continue
-			}
-			target := key[len(prefix):]
-			m := ProbeMetrics{
-				AvgLatency:  stats.AvgRTT,
-				PacketLoss:  stats.PacketLoss,
-				SampleCount: stats.Count,
-			}
-			h := applyOutage(computeHealthVector(m, noRouteData), stats.Outage)
-			probeEntries = append(probeEntries, chargeOfflineFarEnd(ProbeHealthEntry{
-				Target:    stripPort(target),
-				ProbeType: "TRAFFICSIM",
-				Health:    h,
-				Metrics:   m,
-				Outage:    stats.Outage,
-			}, agentByID, stats.TargetAgent))
-			agentLatencies = append(agentLatencies, stats.AvgRTT)
-			agentLoss = append(agentLoss, stats.PacketLoss)
-		}
-
-		// Inbound paths: probes owned by OTHER agents that target this
-		// agent. The path toward an agent is as much a part of its
-		// health as the paths it originates — without these entries a
-		// target-only agent (e.g. a fax server that never runs probes)
-		// always graded "unknown" no matter how degraded the routes to
-		// it were.
-		inboundSrc := func(key string) string {
-			// Metric keys are "<srcAgentID>:<target>".
-			if i := strings.IndexByte(key, ':'); i > 0 {
-				var srcID uint64
-				fmt.Sscanf(key[:i], "%d", &srcID)
-				if a, ok := agentByID[uint(srcID)]; ok {
-					return a.Name
-				}
-			}
-			return "remote agent"
-		}
-		for key, stats := range pingMetrics {
-			if strings.HasPrefix(key, prefix) || stats.TargetAgent != agent.ID {
-				continue
-			}
-			m := ProbeMetrics{
-				AvgLatency:  stats.AvgLatency,
-				PacketLoss:  stats.PacketLoss,
-				SampleCount: stats.Count,
-			}
-			probeEntries = append(probeEntries, ProbeHealthEntry{
-				Target:    "from " + inboundSrc(key),
-				ProbeType: "PING (inbound)",
-				Health:    applyOutage(computeHealthVector(m, noRouteData), stats.Outage),
-				Metrics:   m,
-				Outage:    stats.Outage,
-			})
-			agentLatencies = append(agentLatencies, stats.AvgLatency)
-			agentLoss = append(agentLoss, stats.PacketLoss)
-		}
-		for key, stats := range mtrMetrics {
-			if strings.HasPrefix(key, prefix) || stats.TargetAgent != agent.ID {
-				continue
-			}
-			m := ProbeMetrics{
-				AvgLatency:  stats.AvgLatency,
-				PacketLoss:  stats.PacketLoss,
-				JitterAvg:   stats.Jitter,
-				SampleCount: stats.Count,
-			}
-			if stats.Reached == 0 && otherTestsReach(key, pingMetrics, trafficMetrics) {
-				continue // target only ignores traceroute probes
-			}
-			outage := traceOutage(key, stats, pingMetrics, trafficMetrics)
-			probeEntries = append(probeEntries, ProbeHealthEntry{
-				Target:    "from " + inboundSrc(key),
-				ProbeType: "MTR (inbound)",
-				Health:    applyOutage(scoreMtrRollup(m, stats), outage),
-				Metrics:   m,
-				Outage:    outage,
-			})
-			if stats.Reached > 0 {
-				agentLatencies = append(agentLatencies, stats.AvgLatency)
-				agentJitterAvg = append(agentJitterAvg, stats.Jitter)
-			}
-			agentLoss = append(agentLoss, stats.PacketLoss)
-		}
-		for key, stats := range trafficMetrics {
-			if strings.HasPrefix(key, prefix) || stats.TargetAgent != agent.ID {
-				continue
-			}
-			m := ProbeMetrics{
-				AvgLatency:  stats.AvgRTT,
-				PacketLoss:  stats.PacketLoss,
-				SampleCount: stats.Count,
-			}
-			probeEntries = append(probeEntries, ProbeHealthEntry{
-				Target:    "from " + inboundSrc(key),
-				ProbeType: "TRAFFICSIM (inbound)",
-				Health:    applyOutage(computeHealthVector(m, noRouteData), stats.Outage),
-				Metrics:   m,
-				Outage:    stats.Outage,
-			})
-			agentLatencies = append(agentLatencies, stats.AvgRTT)
-			agentLoss = append(agentLoss, stats.PacketLoss)
 		}
 
 		// SysInfo metrics (host health)
@@ -337,72 +268,47 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 		})
 	}
 
-	// Compute overall workspace health
-	var overallHealth HealthVector
-	if len(allHealthScores) > 0 {
-		overallHealth = scoreWorkspace(agentSummaries, sharedFaults)
-		overallHealth = HealthVector{
-			OverallHealth: overallHealth.OverallHealth,
-			Grade:         overallHealth.Grade,
-			LimitedBy:     overallHealth.LimitedBy,
-			Summary:       overallHealth.Summary,
-			Confidence:    overallHealth.Confidence,
-			MosScore:      computeMos(avg(extractField(agentSummaries, "latency")), avg(extractField(agentSummaries, "loss")), avg(extractField(agentSummaries, "jitter"))),
-		}
-		// Compute sub-scores from agent averages
-		overallHealth.LatencyScore = clampScore(avg(extractHealthField(agentSummaries, "latency_score")))
-		overallHealth.PacketLossScore = clampScore(avg(extractHealthField(agentSummaries, "loss_score")))
-		overallHealth.RouteStability = clampScore(avg(extractHealthField(agentSummaries, "route_stability")))
-	} else {
-		overallHealth = HealthVector{Grade: "unknown", RouteStability: 100, MosScore: 1.0}
-	}
-
-	// ── Cross-Agent Correlation & Incident Detection ──
-	// Pull latest NETINFO for each agent so IP→agent resolution in
-	// "Shared degradation" titles can map the agent's real public IP back
-	// to its name when PublicIPOverride is unset.
-	netInfoByAgent := getLatestNetInfoForAgents(ctx, ch, agentIDs, from)
-	agentIPToID := buildAgentIPToIDMap(agentSummaries, agentByID, netInfoByAgent)
-	incidents := detectIncidents(agentSummaries, pingMetrics, mtrMetrics, trafficMetrics, agentByID, lookbackMinutes, agentIPToID)
-
-	// ── Temporal Change Detection ──
-	changeIncidents := detectTemporalChanges(pingMetrics, baselinePing, trafficMetrics, baselineTraffic, netInfoChanges, sysInfoMetrics, agentByID)
-	incidents = append(incidents, changeIncidents...)
-
-	// ── Speedtest Bandwidth Regression Detection ──
-	speedtestIncidents := detectSpeedtestIncidents(ctx, ch, agentIDs, from, baselineFrom, agentByID)
-	incidents = append(incidents, speedtestIncidents...)
-
-	// ── DNS Pattern Detection ──
-	dnsIncidents := detectDNSIncidents(ctx, ch, agentIDs, from, agentByID)
-	incidents = append(incidents, dnsIncidents...)
-
-	// Build status summary
-	status := buildStatusSummary(overallHealth, agentSummaries, incidents)
-
-	// ── Optional LLM Enrichment ──
-	// Trigger on incidents OR healthy state (periodic "all clear" summaries)
-	if llmProvider != nil && llmProvider.Available() && (len(incidents) > 0 || status.Status == "healthy") {
-		enriched := enrichWithLLM(ctx, status, incidents, agentSummaries, overallHealth, totalProbes)
-		if enriched != "" {
-			status.Message = enriched
-		}
-	}
-
-	return &WorkspaceAnalysis{
-		WorkspaceID:   workspaceID,
-		OverallHealth: overallHealth,
-		Status:        status,
-		Incidents:     incidents,
-		Agents:        agentSummaries,
-		SharedFaults:  sharedFaults,
-		TotalProbes:   totalProbes,
-		TotalAgents:   len(agents),
-		GeneratedAt:   time.Now().UTC(),
-	}, nil
+	return agentSummaries, sharedFaults, allHealthScores, totalProbes
 }
 
 // ── Helpers ──
+
+// settledHealth is a path's score once the way its results end is taken into
+// account: a far end that stopped answering fails outright, and a path with no
+// recent results is unknown.
+func (p *pathRollup) settledHealth() HealthVector {
+	return applyOutage(p.Health, p.Outage)
+}
+
+// summaryEntry describes a path for an agent's summary. An inbound path is named
+// for the agent that tests it.
+func summaryEntry(p *pathRollup, agentByID map[uint]agentInfo, inbound bool) ProbeHealthEntry {
+	h := p.settledHealth()
+	if note := p.traceNote(); note != "" && h.Grade != "unknown" && p.Outage == nil {
+		h.Summary = strings.TrimSpace(h.Summary + " " + note)
+	}
+	e := ProbeHealthEntry{
+		Target:        p.Key.destName(agentByID),
+		ProbeType:     p.Base,
+		Direction:     "outbound",
+		Tests:         p.testTypes(),
+		TargetAgentID: p.Key.agent,
+		Health:        h,
+		Metrics:       p.Metrics,
+		Outage:        p.Outage,
+	}
+	if inbound {
+		name := agentByID[p.Key.src].Name
+		if name == "" {
+			name = "another agent"
+		}
+		e.Target = "from " + name
+		e.ProbeType = p.Base + inboundSuffix
+		e.Direction = "inbound"
+		e.TargetAgentID = p.Key.src
+	}
+	return e
+}
 
 // chargeOfflineFarEnd takes a path that stopped being answered off its own
 // agent's score when the far end is an agent that is offline: the outage is
@@ -713,60 +619,3 @@ const workspaceSharedFaultCap = 54.0
 // agentWorstPathHeadroom is how far an agent's score may sit above its worst
 // path. Averages alone hide a single dead path among many healthy ones.
 const agentWorstPathHeadroom = 40.0
-
-// worstScoredEntry returns the lowest-scoring network path, ignoring host
-// metrics and entries that were not scored.
-func worstScoredEntry(entries []ProbeHealthEntry) *ProbeHealthEntry {
-	var worst *ProbeHealthEntry
-	for i := range entries {
-		e := &entries[i]
-		if e.ProbeType == "SYSINFO" || e.Health.Grade == "unknown" || e.Health.Grade == "" {
-			continue
-		}
-		if worst == nil || e.Health.OverallHealth < worst.Health.OverallHealth {
-			worst = e
-		}
-	}
-	return worst
-}
-
-// otherTestsReach reports whether ping or simulated traffic get through to
-// the same agent:target pair a traceroute was run against.
-func otherTestsReach(key string, ping map[string]pingStats, traffic map[string]trafficStats) bool {
-	if s, ok := ping[key]; ok && s.Count > 0 && s.PacketLoss < 50 {
-		return true
-	}
-	if s, ok := traffic[key]; ok && s.Count > 0 && s.PacketLoss < 50 {
-		return true
-	}
-	return false
-}
-
-// scoreMtrRollup scores a traceroute-only rollup, taking into account
-// whether the traces arrived at all.
-// traceOutage is the outage a traceroute path ends in, weighed against the
-// other tests on the same path. Traces that stop arriving while ping or
-// simulated traffic still get through only show the target, or something in
-// front of it, starting to ignore traceroute probes: that is not an outage.
-// A traceroute that stopped being reported is one regardless.
-func traceOutage(key string, stats mtrStats, ping map[string]pingStats, traffic map[string]trafficStats) *PathOutage {
-	o := stats.Outage
-	if o == nil || o.Kind != outageUnanswered {
-		return o
-	}
-	if s, ok := ping[key]; ok && s.Count > 0 && s.Outage == nil && s.PacketLoss < 50 {
-		return nil
-	}
-	if s, ok := traffic[key]; ok && s.Count > 0 && s.Outage == nil && s.PacketLoss < 50 {
-		return nil
-	}
-	return o
-}
-
-func scoreMtrRollup(m ProbeMetrics, stats mtrStats) HealthVector {
-	in := healthInput{Metrics: m, RouteStability: noRouteData, Trace: &traceReach{Traces: stats.Count, Reached: stats.Reached}}
-	if stats.Reached == 0 {
-		in.Metrics = ProbeMetrics{}
-	}
-	return scoreHealth(in)
-}

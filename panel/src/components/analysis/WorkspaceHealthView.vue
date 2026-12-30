@@ -92,8 +92,9 @@ usePolling(fetchAnalysis, 60000)
         <div class="verdict-text">
           <p class="verdict-summary">{{ health.summary || analysis.status?.message }}</p>
           <p class="verdict-meta">
-            {{ reporting }} of {{ analysis.total_agents }} agents reporting · {{ analysis.total_probes }} checks in the last hour.
-            The score is the average of the reporting agents, each limited by its worst path.
+            {{ reporting }} of {{ analysis.total_agents }} agents reporting · {{ analysis.total_probes }} paths and host checks in the last hour.
+            The score is the average of the reporting agents, each limited by its worst path. It covers every path they test, to each other and to outside destinations.
+            A path is scored once: on its traffic test when it has one, else on ping, and on traceroute only when that is the sole test.
           </p>
         </div>
       </section>

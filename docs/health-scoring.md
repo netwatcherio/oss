@@ -2,7 +2,47 @@
 
 How the controller turns measurements into a 0–100 health score and a grade.
 The code is in `controller/internal/probe/health_score.go` (the model) and
-`mtr_reach.go` (whether a traceroute arrived).
+`mtr_reach.go` (whether a traceroute arrived), and `path_rollup.go` (which
+tests make up a path).
+
+## One path, one score
+
+A path is everything one agent measures toward one far end: another agent, or
+a destination outside the workspace. Ping, traceroute and simulated traffic
+toward the same far end are three tests of one path, not three paths. The
+health summary, the health mesh, the connectivity matrix, the agent cards and
+the detected incidents all read their paths from the same rollup
+(`rollupPaths`), so a path cannot be healthy in one view and critical in
+another.
+
+The tests are weighed like this:
+
+- **Simulated traffic is the base** when the path has it, then ping. Both only
+  succeed when the far end itself answers.
+- **Traceroute is the base only when it is the sole test.** Beside another
+  test it can take off at most 15 points, scaled by how many traces back it
+  up. Loss reported by a traceroute's last hop is often the far end rationing
+  its replies while real traffic gets through, so on its own it does not make
+  a path fail.
+- **A traceroute that never arrives while the base test gets through** shows
+  a far end that ignores traceroute probes. It costs nothing.
+
+Statuses (the matrix, the agent cards, the globe) are the same score in three
+bands: healthy at 55 or more, degraded from 35 to 54, critical under 35. A
+path under 55 is one that "needs attention" everywhere.
+
+### What a far end is called
+
+A far end is named, never shown as the address its results happened to be
+recorded under:
+
+- An agent is called by its name. A probe that names an agent's address
+  without naming the agent is matched to it through the override address an
+  admin set, then the public address the agent last reported. An address
+  several agents share (one office behind one NAT) is left as it is.
+- Any other destination is shown the way the probe names it: the hostname
+  when the probe targets a hostname, the address only when the probe targets
+  an address.
 
 ## The score
 
@@ -11,7 +51,7 @@ A path is scored from up to four parts:
 | Part | Weight | From |
 |---|---|---|
 | Packet loss | 35% | ping, simulated traffic, or the destination hop of a traceroute |
-| Latency and jitter | 30% | average, 95th percentile and jitter |
+| Latency and jitter | 30% | average, 95th percentile and jitter. Where no 95th percentile was measured, the average stands in for it |
 | Call quality | 20% | MOS worked out from delay, jitter and loss together |
 | Route stability | 15% | share of traceroutes that took the usual route |
 
@@ -59,11 +99,10 @@ and simulated traffic only succeed if the target itself answers:
 
 The same rule applies in each view:
 
-- **Connectivity matrix:** a dead-end MTR beside a healthy or degraded ping or
-  traffic status becomes `blocked`, carries a `note`, and no longer decides
-  the cell's overall status.
-- **Health mesh:** no MTR penalty when the base test gets through.
-- **Workspace analysis:** the MTR entry is left out of the agent's averages.
+- **Connectivity matrix:** the cell keeps the path's status. The dead-end MTR
+  is shown as `blocked` with a `note` saying why it does not decide the cell.
+- **Health mesh and workspace analysis:** no MTR penalty when the base test
+  gets through.
 
 ## Paths that go quiet or stop answering
 
@@ -102,7 +141,9 @@ Traceroutes get one extra rule, for the same reason dead ends do. Traces that
 used to arrive and no longer do are an outage only when no other test contradicts
 them: if ping or simulated traffic on the same path still gets through, the target
 has only started ignoring traceroute probes and the score is left alone.
-Traceroute results that stop being reported are an outage either way.
+Traceroute results that stop being reported are an outage when traceroute is
+the path's sole test. Beside a ping or traffic test that still reports, the
+path is still being measured.
 
 ## Agent and workspace scores
 
@@ -119,11 +160,11 @@ score rather than counted as 0.
 
 When a far end fails for most of the agents testing it, the fault is there,
 not at each agent. A path is failing when it scores under 35. If at least
-three agents test the same target with the same probe type and two thirds or
-more of them are failing, those failing paths are marked `shared_fault` and
+three agents test the same far end and two thirds or more of them are failing, those failing paths are marked `shared_fault` and
 left out of each agent's score. The same rule runs the other way for an agent
 that fails to reach most of the agents it tests. The workspace analysis lists
-each case in `shared_faults` with the target, the probe type, and how many
+each case in `shared_faults` with the far end's name, the test the failing
+paths are scored on, and how many
 agents are affected out of how many test it. An agent whose every path is a
 shared fault has nothing of its own to score and is `unknown`.
 
@@ -152,9 +193,11 @@ and every agent ranked worst first with the reason for its score.
 
 ### Health mesh
 
-The health mesh scores only the paths agents test toward each other. Each
-directed path is scored from its traffic test, or its ping when there is no
-traffic test, and traceroute can take off up to 15 points. An agent's mesh
+The health mesh covers only the paths agents test toward each other; the
+health summary also counts outside destinations. Each path is the same scored
+path in both, so an agent that tests nothing but other agents has the same
+score in each view, and the two workspace scores differ only when an outside
+destination is in trouble. An agent's mesh
 score is the average of the paths that touch it, in either direction, limited
 to 40 points above the worst.
 

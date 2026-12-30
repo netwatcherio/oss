@@ -67,11 +67,16 @@ func markSharedFaults(drafts []agentDraft) []SharedFault {
 				probeType = strings.TrimSuffix(probeType, inboundSuffix)
 				target = strings.TrimPrefix(target, "from ")
 			}
-			key := role + "|" + probeType + "|" + target
+			// One far end is one group, whichever test each agent bases its
+			// score on.
+			key := role + "|" + target
 			g := groups[key]
 			if g == nil {
 				g = &group{target: target, probeType: probeType, role: role, agents: map[uint]bool{}}
 				groups[key] = g
+			}
+			if e.Health.OverallHealth < failingPathScore && (len(g.failing) == 0 || probeType < g.probeType) {
+				g.probeType = probeType
 			}
 			g.agents[drafts[d].agent.ID] = true
 			if e.Health.OverallHealth < failingPathScore {
@@ -114,6 +119,12 @@ func markSharedFaults(drafts []agentDraft) []SharedFault {
 		return faults[i].ProbeType < faults[j].ProbeType
 	})
 	return faults
+}
+
+// entryLabel names a path in a sentence: the far end, the test its score is
+// built on, and the score. "from Calgary core (simulated traffic, 18/100)".
+func entryLabel(e *ProbeHealthEntry) string {
+	return fmt.Sprintf("%s (%s, %.0f/100)", e.Target, testWord(strings.TrimSuffix(e.ProbeType, inboundSuffix)), e.Health.OverallHealth)
 }
 
 // scoreAgentPaths scores an agent as the average of its own paths, limited by
@@ -162,13 +173,13 @@ func scoreAgentPaths(entries []ProbeHealthEntry, components HealthVector) Health
 			h.Summary = "Its one path is fair or better."
 		}
 	default:
-		h.Summary = fmt.Sprintf("%d of %d paths need attention; the worst is %s (%s, %.0f/100).", troubled, len(scores), worst.Target, worst.ProbeType, worst.Health.OverallHealth)
+		h.Summary = fmt.Sprintf("%d of %d paths need attention; the worst is %s.", troubled, len(scores), entryLabel(worst))
 	}
 	// One path that gets nothing through must not vanish among healthy ones.
 	if h.OverallHealth > worst.Health.OverallHealth+agentWorstPathHeadroom {
 		h.OverallHealth = clampScore(worst.Health.OverallHealth + agentWorstPathHeadroom)
 		h.LimitedBy = "worst_path"
-		h.Summary = fmt.Sprintf("Held down by its worst path, %s (%s, %.0f/100). %s", worst.Target, worst.ProbeType, worst.Health.OverallHealth, worst.Health.Summary)
+		h.Summary = fmt.Sprintf("Held down by its worst path, %s. %s", entryLabel(worst), worst.Health.Summary)
 	}
 	h.Grade = gradeFromScore(h.OverallHealth)
 	if shared > 0 {

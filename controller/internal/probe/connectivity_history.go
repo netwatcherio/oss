@@ -113,9 +113,9 @@ GROUP BY agent_id, target, type, bucket
 
 // applyHistory attaches a History strip to each matrix entry. Rows are mapped
 // to entries with the same target resolution the matrix itself uses, and each
-// bucket's status follows the same rules as the cell (worst probe wins,
+// bucket's status follows the same rules as the cell (scored on the base test,
 // ICMP-filtered links read as "blocked").
-func applyHistory(rows []historyRow, buckets int, agentByID map[uint]agentInfo, entries []ConnectivityMatrixEntry) {
+func applyHistory(rows []historyRow, buckets int, agentByID map[uint]agentInfo, addrs map[string]uint, entries []ConnectivityMatrixEntry) {
 	if buckets <= 0 {
 		return
 	}
@@ -142,7 +142,14 @@ func applyHistory(rows []historyRow, buckets int, agentByID map[uint]agentInfo, 
 		if b >= buckets { // sample exactly at "now"
 			b = buckets - 1
 		}
-		targetID, _, _ := resolveMatrixTarget(target, r.TargetAgent, agentByID)
+		pk, ok := resolvePathKey(fmt.Sprintf("%d:%s", r.AgentID, r.Target), r.TargetAgent, agentByID, addrs)
+		if !ok {
+			continue
+		}
+		targetID := pk.dest
+		if pk.agent > 0 {
+			targetID = fmt.Sprintf("agent:%d", pk.agent)
+		}
 		key := fmt.Sprintf("%d:%s", r.AgentID, targetID)
 		if grid[key] == nil {
 			grid[key] = make([]map[string]*acc, buckets)
@@ -172,22 +179,24 @@ func applyHistory(rows []historyRow, buckets int, agentByID map[uint]agentInfo, 
 			if len(byType) == 0 {
 				continue
 			}
-			statuses := make(map[string]string, len(byType))
+			// The bucket is read the way the cell is: on simulated traffic
+			// when there is any, else on ping.
 			var worst HistoryBucket
-			for typ, a := range byType {
-				if a.n == 0 {
+			for _, typ := range []string{"TRAFFICSIM", "PING"} {
+				a := byType[typ]
+				if a == nil || a.n == 0 {
 					continue
 				}
 				lat := sanitizeFloat(a.latSum / float64(a.n))
 				loss := sanitizeFloat(a.lossSum / float64(a.n))
-				st := calculateProbeStatus(lat, loss)
-				statuses[typ] = st
-				if worst.S == "" || statusSeverity[st] > statusSeverity[worst.S] {
-					worst = HistoryBucket{S: st, L: lat, P: loss}
-				}
+				worst = HistoryBucket{S: calculateProbeStatus(lat, loss), L: lat, P: loss}
+				break
 			}
-			// ICMP looks dead but UDP gets through: firewall, not an outage
-			if statuses["PING"] == "critical" && statuses["TRAFFICSIM"] == "healthy" && worst.S == "critical" {
+			if worst.S == "" {
+				continue
+			}
+			// ICMP looks dead but UDP gets through: a filter, not an outage
+			if p := byType["PING"]; worst.S == "healthy" && byType["TRAFFICSIM"] != nil && p != nil && p.n > 0 && p.lossSum/float64(p.n) >= totalLossPct {
 				worst.S = "blocked"
 			}
 			hist[b] = worst

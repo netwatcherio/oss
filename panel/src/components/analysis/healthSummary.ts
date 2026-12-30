@@ -93,34 +93,41 @@ export function foldIssues(incidents: DetectedIncident[] = [], faults: SharedFau
   const rows: IssueRow[] = []
   const used = new Set<string>()
 
-  // Several probe types failing to the same target are one fault.
+  // One far end is one fault, however many probe types and whichever
+  // direction it fails in.
   const byTarget = new Map<string, SharedFault[]>()
-  for (const f of faults) {
-    const key = `${f.role}|${f.target}`
-    byTarget.set(key, [...(byTarget.get(key) || []), f])
-  }
-  for (const [key, group] of byTarget) {
-    const first = group[0]!
+  for (const f of faults) byTarget.set(f.target, [...(byTarget.get(f.target) || []), f])
+  for (const [target, group] of byTarget) {
+    const inbound = group.filter(f => f.role === 'destination')
+    const outbound = group.filter(f => f.role !== 'destination')
     const agents = unique(group.flatMap(f => f.agents))
     const total = Math.max(...group.map(f => f.total))
     const types = unique(group.map(f => PROBE_NAME[f.probe_type] || f.probe_type)).join(' and ')
-    const match = incidents.find(i =>
-      !used.has(i.id) && i.scope === 'infrastructure'
-      && (i.affected_targets?.includes(first.target) || i.title.endsWith(` ${first.target}`)))
-    if (match) used.add(match.id)
+    // The incident for the same far end, and any raised for its own paths.
+    const matches = incidents.filter(i => !used.has(i.id) && (
+      (i.scope === 'infrastructure' && (i.affected_targets?.includes(target) || i.title.endsWith(` ${target}`)))
+      || (outbound.length > 0 && /^agent_(paths|target)_/.test(i.id) && i.affected_agents?.length === 1 && i.affected_agents[0] === target)))
+    matches.forEach(i => used.add(i.id))
+    const match = matches.find(i => i.scope === 'infrastructure') ?? matches[0]
+
+    let title = `${target} is failing for most agents`
+    let cause = `${types} from ${agents.length} of ${total} agents gets little or nothing through. With this many agents affected the fault is at ${target} or just in front of it, so it is not counted against each agent.`
+    if (inbound.length && outbound.length) {
+      title = `${target} is failing in both directions`
+      cause = `${types} gets little or nothing through between ${target} and ${agents.length} of ${total} agents, whichever end tests. The fault is at ${target} or its own connection, so it is not counted against each agent.`
+    } else if (outbound.length) {
+      title = `${target} cannot reach most of what it tests`
+      cause = `${types} from ${target} to ${agents.length} of ${total} agents gets little or nothing through. The fault is at ${target} or its own connection.`
+    }
     rows.push({
-      key: `fault-${key}`,
+      key: `fault-${target}`,
       severity: 'critical',
-      title: first.role === 'destination'
-        ? `${first.target} is failing for most agents`
-        : `${first.target} cannot reach most of what it tests`,
-      cause: first.role === 'destination'
-        ? `${types} from ${agents.length} of ${total} agents gets little or nothing through. With this many agents affected the fault is at ${first.target} or just in front of it, so it is not counted against each agent.`
-        : `${types} from ${first.target} to ${agents.length} of ${total} agents gets little or nothing through. The fault is at ${first.target} or its own connection.`,
+      title,
+      cause,
       affected: agents.length,
       outOf: total,
       agents,
-      targets: [first.target],
+      targets: [target],
       evidence: match?.evidence || [],
       steps: match?.recommendations || [],
     })
