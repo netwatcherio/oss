@@ -34,7 +34,7 @@ This guide covers deploying NetWatcher OSS for both development and production e
 
 ### Prerequisites
 - Docker & Docker Compose
-- Go 1.23+
+- Go 1.26+
 - Node.js 22+
 
 ### 1. Start Databases

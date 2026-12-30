@@ -1,42 +1,115 @@
-name: "Scheduled Security Scan"
+name: "Security Audit"
+
+# Dependency and vulnerability audits for the controller (Go) and the
+# panel and landing page (npm). Runs on every pull request and push so a
+# vulnerable package is caught before it merges, and weekly so advisories
+# published after a merge still surface.
+#
+# The agent lives in its own repository (a submodule here) and is not
+# covered by this workflow.
 
 on:
+  push:
+    branches: ["master", "main"]
+  pull_request:
+    branches: ["master", "main"]
   schedule:
-    # Run weekly on Sundays at 3:00 AM UTC
+    # Weekly on Sundays at 3:00 AM UTC
     - cron: '0 3 * * 0'
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  dependency-review:
-    name: Dependency Audit
+  # Go: fails only on vulnerabilities the controller's code can actually
+  # reach, so an advisory in an unused corner of a module does not block.
+  govulncheck:
+    name: Controller - Go vulnerability check
     runs-on: ubuntu-latest
-    
+    defaults:
+      run:
+        working-directory: controller
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Go dependency audit
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version-file: controller/go.mod
           cache-dependency-path: controller/go.sum
 
-      - name: Go vulnerability check
-        working-directory: controller
+      - name: Verify module checksums
+        run: go mod verify
+
+      - name: govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...
 
-      # Node dependency audit
+  # npm: what ships to users must be free of high and critical advisories.
+  # Build and test tooling is held to critical only, and its full report is
+  # printed without failing the job.
+  npm-audit:
+    name: ${{ matrix.name }} - npm audit
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Panel
+            directory: panel
+          - name: Landing page
+            directory: landingpage
+    defaults:
+      run:
+        working-directory: ${{ matrix.directory }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
-          cache-dependency-path: panel/package-lock.json
+          cache-dependency-path: ${{ matrix.directory }}/package-lock.json
 
-      - name: NPM audit
-        working-directory: panel
-        run: npm audit --audit-level=high
-        continue-on-error: true
+      - name: Install without running package scripts
+        run: npm ci --ignore-scripts
+
+      - name: Verify registry signatures and provenance
+        run: npm audit signatures
+
+      - name: Audit shipped dependencies (high and above)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Audit all dependencies (critical)
+        run: npm audit --audit-level=critical
+
+      - name: Full report (informational)
+        if: always()
+        run: npm audit || true
+
+  # Pull requests: block a change that introduces a dependency with a known
+  # high or critical vulnerability, in any manifest GitHub understands.
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high

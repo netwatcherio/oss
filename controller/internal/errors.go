@@ -2,7 +2,7 @@ package internal
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"github.com/sirupsen/logrus"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"os"
@@ -29,7 +29,7 @@ func (e ErrorFormat) String() string {
 func (e ErrorFormat) ToError() error {
 	e.Print()
 	// todo send logs over to loki??!??
-	return fmt.Errorf(e.String())
+	return errors.New(e.String())
 }
 
 func (e ErrorFormat) Print() {

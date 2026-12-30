@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Go 1.23+
+- Go 1.26+
 - Node.js 22+
 - PostgreSQL 17+
 - ClickHouse 24+
@@ -366,6 +366,26 @@ curl http://localhost:8123/ping
   }
 }
 ```
+
+---
+
+## Security Audits
+
+The `Security Audit` workflow (`.github/workflows/security.yml`) runs on every pull request, on pushes to `master`, and weekly. Run the same checks locally before pushing a dependency change:
+
+```bash
+# Controller: fails on vulnerabilities the code can reach
+cd controller && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+# Panel and landing page
+cd panel && npm audit --omit=dev --audit-level=high   # what ships: high and above
+cd panel && npm audit --audit-level=critical          # build and test tooling: critical
+cd panel && npm audit signatures                      # registry signatures and provenance
+```
+
+Pull requests are also checked by GitHub's dependency review, which blocks a newly added package with a known high or critical vulnerability. Dependabot (`.github/dependabot.yml`) opens weekly update pull requests for Go modules, npm packages, Docker base images and GitHub Actions.
+
+The agent is a separate repository and is not covered by these checks.
 
 ---
 
