@@ -262,8 +262,12 @@ func panelProbeData(api fiber.Router, pg *gorm.DB, ch *sql.DB) {
 	// GET /workspaces/:id/probe-data/latest
 	// Latest row by type + reporting agent (and optional probe_id)
 	// Query: type=<PING|MTR|...>, agentId=<uint>, probeId=<uint?>
+	// With probeIds=… it answers for many probes at once: see latestBatch.
 	// ------------------------------------------
 	base.Get("/latest", func(c *fiber.Ctx) error {
+		if c.Query("probeIds") != "" {
+			return latestBatch(c, pg, ch)
+		}
 		typ := c.Query("type")
 		if typ == "" {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "type is required"})
@@ -801,4 +805,51 @@ func findProbesByTargetAgents(ctxCtx context.Context, pg *gorm.DB, agentIDs []ui
 		return nil, err
 	}
 	return out, nil
+}
+
+// latestBatch answers GET /workspaces/:id/probe-data/latest?probeIds=…&types=…:
+// the newest row per (type, probe, reporting agent) for many probes in one
+// query. hours=<lookback> defaults to 168. Probes outside the workspace are
+// dropped. It shares the /latest path so that a controller without it answers
+// 400 ("type is required") and the panel falls back to single lookups.
+func latestBatch(c *fiber.Ctx, pg *gorm.DB, ch *sql.DB) error {
+	var ids []uint
+	for _, part := range strings.Split(c.Query("probeIds"), ",") {
+		if part = strings.TrimSpace(part); part == "" {
+			continue
+		}
+		// IDs are 32-bit in practice; parsing at that size keeps the
+		// conversion to uint from truncating on a 32-bit build.
+		id, err := strconv.ParseUint(part, 10, 32)
+		if err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "probeIds must be a comma-separated list of uints"})
+		}
+		ids = append(ids, uint(id))
+	}
+	var types []string
+	for _, part := range strings.Split(c.Query("types"), ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			types = append(types, part)
+		}
+	}
+	if len(ids) == 0 || len(types) == 0 {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "probeIds and types are required"})
+	}
+	wsID, err := strconv.ParseUint(c.Params("id"), 10, 32)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "invalid workspace id"})
+	}
+	ids, err = probe.WorkspaceProbeIDs(c.UserContext(), pg, uint(wsID), uniqueUint(ids))
+	if err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	window := probe.ClampLatestWindow(time.Duration(intOrDefault(c.Query("hours"), 0)) * time.Hour)
+	rows, err := probe.LatestByProbes(c.UserContext(), ch, ids, types, time.Now().UTC().Add(-window))
+	if err != nil {
+		if errors.Is(err, probe.ErrBadInput) {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(fiber.Map{"data": rows})
 }

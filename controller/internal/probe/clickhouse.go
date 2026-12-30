@@ -463,6 +463,23 @@ func GetLatestByTypeAndAgent(
 		clauses = append(clauses, fmt.Sprintf("probe_id = %d", *probeID))
 	}
 
+	// Most lookups are for something that reported recently, so look in the
+	// last two days first: that reads one or two partitions instead of all
+	// of them. Only a miss pays for the full search.
+	recent := append(append([]string{}, clauses...),
+		"created_at >= "+chQuoteTime(time.Now().UTC().Add(-latestRecentWindow)))
+	r, err := scanLatestRow(ctx, db, recent)
+	if err != nil || r != nil {
+		return r, err
+	}
+	return scanLatestRow(ctx, db, clauses)
+}
+
+// latestRecentWindow is how far back GetLatestByTypeAndAgent looks before
+// falling back to a search with no time bound.
+const latestRecentWindow = 48 * time.Hour
+
+func scanLatestRow(ctx context.Context, db *sql.DB, clauses []string) (*ProbeData, error) {
 	q := `
 SELECT
     created_at, received_at, type, probe_id, agent_id, probe_agent_id,
