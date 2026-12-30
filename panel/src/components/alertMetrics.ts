@@ -83,3 +83,42 @@ export function describeCondition(metric: string | undefined, operator: string |
   const unit = !m?.unit ? '' : m.unit === '%' ? '%' : ` ${m.unit}`
   return `${label} ${OPERATOR_SIGN[operator ?? ''] ?? operator ?? ''} ${threshold ?? ''}${unit}`.trim()
 }
+
+/**
+ * What a rule on this metric can be narrowed to. Path metrics come from one
+ * probe's results, so they can be limited to an agent or a single probe.
+ * Agent metrics describe the agent itself. Workspace metrics come from the
+ * analysis of the whole workspace and cannot be narrowed.
+ */
+export type AlertScopeKind = 'path' | 'agent' | 'workspace'
+
+const AGENT_METRICS = ['offline', 'cpu_usage', 'memory_usage']
+
+export function metricScope(metric: string): AlertScopeKind {
+  if (AGENT_METRICS.includes(metric)) return 'agent'
+  if (alertMetric(metric)?.category === 'analysis') return 'workspace'
+  return 'path'
+}
+
+/** Which part of the workspace a rule covers, for the rule list. */
+export function describeScope(
+  rule: { metric: string; agent_id?: number | null; probe_id?: number | null },
+  agentName: (id: number) => string | undefined,
+  probeName: (id: number) => string | undefined,
+): string {
+  const kind = metricScope(rule.metric)
+  const agent = rule.agent_id ? agentName(rule.agent_id) ?? `agent #${rule.agent_id}` : ''
+  if (kind === 'path' && rule.probe_id) {
+    const probe = probeName(rule.probe_id) ?? `probe #${rule.probe_id}`
+    return agent ? `${probe} on ${agent}` : probe
+  }
+  if (kind !== 'workspace' && agent) return agent
+  return kind === 'path' ? 'All probes' : kind === 'agent' ? 'All agents' : 'Whole workspace'
+}
+
+/** How long a cleared alert stays quiet before the rule may raise it again. */
+export function describeCooldown(minutes: number | undefined): string {
+  if (!minutes) return 'Re-alerts immediately'
+  if (minutes % 60 === 0) return `Re-alerts after ${minutes / 60} h`
+  return `Re-alerts after ${minutes} min`
+}

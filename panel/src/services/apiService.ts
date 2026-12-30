@@ -905,8 +905,13 @@ export interface AlertRule {
     notify_panel: boolean;
     notify_email: boolean;
     notify_webhook: boolean;
+    /** Email and webhook are also sent when the alert clears on its own. */
+    notify_resolved: boolean;
     webhook_url?: string;
-    webhook_secret?: string;
+    /** The signing secret itself is never returned; this says one is set. */
+    has_webhook_secret?: boolean;
+    /** Minutes a cleared alert stays quiet before it may be raised again. */
+    cooldown_minutes: number;
 }
 
 export interface AlertRuleInput {
@@ -928,8 +933,11 @@ export interface AlertRuleInput {
     notify_panel?: boolean;
     notify_email?: boolean;
     notify_webhook?: boolean;
+    notify_resolved?: boolean;
     webhook_url?: string;
+    /** Write-only. Empty on update keeps the stored secret. */
     webhook_secret?: string;
+    cooldown_minutes?: number;
 }
 
 export const AlertService = {

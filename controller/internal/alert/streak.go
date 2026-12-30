@@ -1,9 +1,6 @@
 package alert
 
-import (
-	"sync"
-	"time"
-)
+import "sync"
 
 // standardRuleStreak is the run length for results that arrive about once a
 // minute. See streakNeeded.
@@ -18,13 +15,7 @@ type streakKey struct {
 
 type streakState struct {
 	breach, clear int
-	needed        int
-	last          time.Time
 }
-
-// streakStaleAfter is how long a direction's last result still counts. A
-// direction that stopped reporting must not hold an alert open forever.
-const streakStaleAfter = 20 * time.Minute
 
 // The counters live in memory: a controller restart only delays the next
 // alert or resolution by a few samples.
@@ -66,8 +57,6 @@ func noteSample(k streakKey, breached bool, needed int) bool {
 		st = &streakState{}
 		streaks.m[k] = st
 	}
-	st.last = time.Now()
-	st.needed = needed
 	if breached {
 		st.breach++
 		st.clear = 0
@@ -76,18 +65,4 @@ func noteSample(k streakKey, breached bool, needed int) bool {
 	st.clear++
 	st.breach = 0
 	return st.clear >= needed
-}
-
-// otherReporterBreaching reports whether a different direction of the same
-// probe is currently over the limit for this rule, in which case a clean
-// result from this direction must not resolve the alert.
-func otherReporterBreaching(rule, probe, reporter uint) bool {
-	streaks.Lock()
-	defer streaks.Unlock()
-	for k, st := range streaks.m {
-		if k.rule == rule && k.probe == probe && k.reporter != reporter && st.breach >= st.needed && time.Since(st.last) < streakStaleAfter {
-			return true
-		}
-	}
-	return false
 }

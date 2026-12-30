@@ -97,17 +97,21 @@ func TestNoteSample_NeedsARun(t *testing.T) {
 	}
 }
 
-func TestOtherReporterBreaching(t *testing.T) {
-	fwd := streakKey{rule: 990002, probe: 5, reporter: 1}
-	rev := streakKey{rule: 990002, probe: 5, reporter: 2}
-	for i := 0; i < standardRuleStreak; i++ {
-		noteSample(rev, true, standardRuleStreak)
-		noteSample(fwd, false, standardRuleStreak)
+func TestDirectionSubject(t *testing.T) {
+	fwd := ProbeContext{ProbeID: 5, AgentID: 1, ReporterAgentID: 1}
+	rev := ProbeContext{ProbeID: 5, AgentID: 1, ReporterAgentID: 2}
+	unknown := ProbeContext{ProbeID: 5, AgentID: 1}
+	if got := directionSubject(fwd); got != "path:5:1" {
+		t.Errorf("forward = %q", got)
 	}
-	if !otherReporterBreaching(990002, 5, 1) {
-		t.Fatal("the return direction is over the limit; the forward direction must not resolve the alert")
+	if got := directionSubject(rev); got != "path:5:2" {
+		t.Errorf("return = %q", got)
 	}
-	if otherReporterBreaching(990002, 5, 2) {
-		t.Fatal("a direction is not its own other direction")
+	// A caller that does not know the reporter means the owner's direction.
+	if got := directionSubject(unknown); got != "path:5:1" {
+		t.Errorf("unknown reporter = %q", got)
+	}
+	if isReturnPath(fwd) || isReturnPath(unknown) || !isReturnPath(rev) {
+		t.Error("isReturnPath misjudged a direction")
 	}
 }
