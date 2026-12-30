@@ -366,6 +366,15 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
 }
 
+/* Each card is its own layer (the blur and the hover lift both make one),
+   so a hint that opens out of a card would be painted over by the cards
+   after it. Lift whichever card is in use above its neighbours. */
+.stat-item:hover,
+.stat-item:focus-within {
+  position: relative;
+  z-index: 5;
+}
+
 /* Progress Ring Styles */
 .progress-ring-container {
   position: relative;
