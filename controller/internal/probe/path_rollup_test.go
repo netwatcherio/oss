@@ -229,3 +229,48 @@ func TestSummaryAndMeshAgreeOnAgents(t *testing.T) {
 		}
 	}
 }
+
+// Two hubs still traceroute an agent that has gone offline and get the odd
+// reply from the router in front of it. That is the offline agent's trouble in
+// both views: the hubs keep their scores, and neither workspace score reads as
+// a fault among the agents that are up.
+func TestOfflineAgentIsScoredTheSameInSummaryAndMesh(t *testing.T) {
+	agents := rollupFleet()
+	gone := agents[3]
+	gone.LastSeenAt = time.Now().Add(-time.Hour)
+	agents[3] = gone
+	list := fleetList(agents)
+
+	traffic := map[string]trafficStats{
+		"1:10.0.0.2:5000": {AvgRTT: 18, Count: 40, TargetAgent: 2},
+		"2:10.0.0.1:5000": {AvgRTT: 18, Count: 40, TargetAgent: 1},
+	}
+	mtr := map[string]mtrStats{
+		"1:10.0.0.3": {AvgLatency: 22, PacketLoss: 75, Count: 4, Reached: 4, TargetAgent: 3},
+		"2:10.0.0.3": {AvgLatency: 22, PacketLoss: 80, Count: 4, Reached: 4, TargetAgent: 3},
+	}
+
+	paths := sortedPaths(rollupPaths(agents, agentAddressIndex(agents, nil), nil, mtr, traffic))
+	summaries, faults, _, _ := summarizeAgents(list, agents, paths, nil)
+	workspace := scoreWorkspace(summaries, faults)
+	mesh := buildHealthMesh(list, nil, mtr, traffic)
+
+	for _, h := range []HealthVector{workspace, mesh.OverallHealth} {
+		if h.OverallHealth != workspaceTroubledCap || h.LimitedBy != "offline" {
+			t.Errorf("want %.0f held by an offline agent, got %.0f limited by %q (%s)", workspaceTroubledCap, h.OverallHealth, h.LimitedBy, h.Summary)
+		}
+	}
+	node := map[uint]HealthVector{}
+	for _, n := range mesh.Nodes {
+		node[n.AgentID] = n.Health
+	}
+	for _, s := range summaries {
+		if s.Health.OverallHealth != node[s.AgentID].OverallHealth || s.Health.Grade != node[s.AgentID].Grade {
+			t.Errorf("%s: summary %.1f (%s), mesh %.1f (%s)", s.AgentName, s.Health.OverallHealth, s.Health.Grade,
+				node[s.AgentID].OverallHealth, node[s.AgentID].Grade)
+		}
+		if s.AgentID != 3 && s.Health.OverallHealth < 90 {
+			t.Errorf("%s is pulled down by the offline agent: %.0f (%s)", s.AgentName, s.Health.OverallHealth, s.Health.Summary)
+		}
+	}
+}

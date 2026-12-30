@@ -236,7 +236,7 @@ func TestBuildHealthMeshEmptyWorkspace(t *testing.T) {
 func meshFleet(n int) []agentInfo {
 	out := make([]agentInfo, n)
 	for i := range out {
-		out[i] = agentInfo{ID: uint(i + 1), Name: fmt.Sprintf("a%d", i+1)}
+		out[i] = agentInfo{ID: uint(i + 1), Name: fmt.Sprintf("a%d", i+1), LastSeenAt: time.Now()}
 	}
 	return out
 }

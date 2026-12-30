@@ -320,11 +320,17 @@ func summaryEntry(p *pathRollup, agentByID map[uint]agentInfo, inbound bool) Pro
 	return e
 }
 
-// chargeOfflineFarEnd takes a path that stopped being answered off its own
-// agent's score when the far end is an agent that is offline: the outage is
-// that agent's, and it is already scored as offline.
+// chargeOfflineFarEnd takes a path in trouble off its own agent's score when
+// the far end is an agent that is offline: the trouble is that agent's, and it
+// is already scored as offline. That holds whether the path stopped being
+// answered or still gets the odd reply from the router in front of it.
 func chargeOfflineFarEnd(e ProbeHealthEntry, agents map[uint]agentInfo, targetAgent uint) ProbeHealthEntry {
-	if e.Outage == nil || e.Outage.Kind != outageUnanswered || targetAgent == 0 {
+	if targetAgent == 0 {
+		return e
+	}
+	unanswered := e.Outage != nil && e.Outage.Kind == outageUnanswered
+	troubled := e.Health.Grade != "unknown" && e.Health.Grade != "" && e.Health.OverallHealth < troubledPathScore
+	if !unanswered && !troubled {
 		return e
 	}
 	far, ok := agents[targetAgent]
@@ -332,7 +338,11 @@ func chargeOfflineFarEnd(e ProbeHealthEntry, agents map[uint]agentInfo, targetAg
 		return e
 	}
 	e.SharedFault = true
-	e.Health.Summary = fmt.Sprintf("No replies for the last %s: %s is offline.", minutesPhrase(e.Outage.Minutes), far.Name)
+	if unanswered {
+		e.Health.Summary = fmt.Sprintf("No replies for the last %s: %s is offline.", minutesPhrase(e.Outage.Minutes), far.Name)
+	} else {
+		e.Health.Summary = strings.TrimSpace(e.Health.Summary + fmt.Sprintf(" %s is offline, so this counts against it alone.", far.Name))
+	}
 	return e
 }
 
