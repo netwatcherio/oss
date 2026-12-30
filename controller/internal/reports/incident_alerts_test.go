@@ -186,3 +186,30 @@ func TestRenderIncidentsPDF(t *testing.T) {
 		}
 	}
 }
+
+func TestSummaryIncidentRowAgreesWithTheSection(t *testing.T) {
+	ep := []VoiceEpisodeJSON{{Kind: "outage"}}
+	issues := []VoiceQualityIssueJSON{
+		{Severity: "critical", Episodes: ep, Ongoing: true},
+		{Severity: "warning", Episodes: ep},
+		{Severity: "info", Episodes: ep}, // not listed as an incident
+		{Severity: "critical"},           // a finding with no times
+	}
+	s := &WorkspaceSummary{IncidentCount: 3, PeriodIncidents: countPeriodIncidents(issues)}
+	if got, want := s.PeriodIncidents.Total, len(incidentsOf(issues)); got != want {
+		t.Fatalf("count = %d, section lists %d", got, want)
+	}
+	for _, c := range []struct {
+		s    *WorkspaceSummary
+		want [2]string
+	}{
+		{s, [2]string{"Incidents", "2 in this period, 1 still happening"}},
+		{&WorkspaceSummary{PeriodIncidents: &periodIncidentCount{Total: 4}}, [2]string{"Incidents", "4 in this period"}},
+		{&WorkspaceSummary{IncidentCount: 3, PeriodIncidents: &periodIncidentCount{}}, [2]string{"Incidents", "None in this period"}},
+		{&WorkspaceSummary{IncidentCount: 3}, [2]string{"Open findings", "3 in the latest check"}},
+	} {
+		if got := incidentSummaryRow(c.s); got != c.want {
+			t.Errorf("row = %q, want %q", got, c.want)
+		}
+	}
+}

@@ -28,19 +28,60 @@ func NewGenerator(db *gorm.DB, ch *sql.DB) *Generator {
 }
 
 type WorkspaceSummary struct {
-	Name            string
-	ReportPeriod    string
-	GeneratedAt     time.Time
-	OverallHealth   float64
-	Grade           string
-	AgentCount      int
-	OnlineAgents    int
-	ProbeCount      int
-	IncidentCount   int
+	Name          string
+	ReportPeriod  string
+	GeneratedAt   time.Time
+	OverallHealth float64
+	Grade         string
+	AgentCount    int
+	OnlineAgents  int
+	ProbeCount    int
+	// IncidentCount is how many findings the latest background analysis
+	// had open. It is a snapshot of now, not a count over the period.
+	IncidentCount int
+	// PeriodIncidents is the incidents found inside the report period, the
+	// same ones the incidents section lists. Nil when they could not be
+	// worked out, or the workspace has no path probes to find them in.
+	PeriodIncidents *periodIncidentCount
 	LatencyScore    float64
 	PacketLossScore float64
 	RouteStability  float64
 	MOSScore        float64
+}
+
+// periodIncidentCount counts a report period's incidents.
+type periodIncidentCount struct {
+	Total   int
+	Ongoing int
+}
+
+func countPeriodIncidents(issues []VoiceQualityIssueJSON) *periodIncidentCount {
+	c := &periodIncidentCount{}
+	for _, i := range incidentsOf(issues) {
+		c.Total++
+		if i.Ongoing {
+			c.Ongoing++
+		}
+	}
+	return c
+}
+
+// incidentSummaryRow is the executive summary's line about incidents. With
+// the period's incidents known it counts those, so it agrees with the
+// section below it. Without them it falls back to the latest analysis and
+// says that is what it is counting.
+func incidentSummaryRow(s *WorkspaceSummary) [2]string {
+	if p := s.PeriodIncidents; p != nil {
+		switch {
+		case p.Total == 0:
+			return [2]string{"Incidents", "None in this period"}
+		case p.Ongoing == 0:
+			return [2]string{"Incidents", fmt.Sprintf("%d in this period", p.Total)}
+		default:
+			return [2]string{"Incidents", fmt.Sprintf("%d in this period, %d still happening", p.Total, p.Ongoing)}
+		}
+	}
+	return [2]string{"Open findings", fmt.Sprintf("%d in the latest check", s.IncidentCount)}
 }
 
 type ProbeDetailSummary struct {
@@ -269,21 +310,28 @@ func (g *Generator) generateWorkspaceSummaryPDF(ctx context.Context, config *Rep
 		log.Warnf("[reports] failed to fetch probe metrics: %v", err)
 	}
 
-	g.renderCoverPage(pdf, summary)
-	g.renderExecutiveSummary(pdf, summary)
-
 	days := configJSON.TimeRangeDays
 	if days <= 0 {
 		days = 7
 	}
 	to := time.Now().UTC()
 	from := to.Add(-time.Duration(days) * 24 * time.Hour)
+	// Worked out before the executive summary so that its incident count
+	// and the incidents section come from the same list.
+	var incidents *reportIncidents
 	if data, err := BuildWorkspaceReportData(ctx, g.db, g.ch, config.WorkspaceID, from, to); err != nil {
 		log.Warnf("[reports] failed to compute incidents for workspace %d: %v", config.WorkspaceID, err)
 	} else if data.Meta.ViewMode != "empty" {
 		// A workspace with no path probes has nothing to find incidents
 		// in; saying "none found" there would read as a clean bill.
-		renderIncidents(pdf, reportIncidents{From: from, To: to, Incidents: data.Issues, Alerts: data.Alerts})
+		incidents = &reportIncidents{From: from, To: to, Incidents: data.Issues, Alerts: data.Alerts}
+		summary.PeriodIncidents = countPeriodIncidents(data.Issues)
+	}
+
+	g.renderCoverPage(pdf, summary)
+	g.renderExecutiveSummary(pdf, summary)
+	if incidents != nil {
+		renderIncidents(pdf, *incidents)
 	}
 
 	g.renderAgentStatus(pdf, agents)
@@ -1877,7 +1925,7 @@ func (g *Generator) renderExecutiveSummary(pdf *gofpdf.Fpdf, summary *WorkspaceS
 		{"Overall Health", fmt.Sprintf("%.1f%% (%s)", summary.OverallHealth, summary.Grade)},
 		{"Agents", fmt.Sprintf("%d / %d online", summary.OnlineAgents, summary.AgentCount)},
 		{"Probes", fmt.Sprintf("%d configured", summary.ProbeCount)},
-		{"Incidents", fmt.Sprintf("%d detected", summary.IncidentCount)},
+		incidentSummaryRow(summary),
 		{"Latency Score", fmt.Sprintf("%.1f / 100", summary.LatencyScore)},
 		{"Packet Loss Score", fmt.Sprintf("%.1f / 100", summary.PacketLossScore)},
 		{"Route Stability", fmt.Sprintf("%.1f / 100", summary.RouteStability)},
