@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -91,30 +92,31 @@ func computeStats(vals []float64) (mean, stdDev, min, max float64, count int64) 
 	return mean, stdDev, min, max, count
 }
 
-func GetProbeBaseline(ctx context.Context, ch *sql.DB, probeID uint, metric Metric, windowDays int) (*BaselineStats, error) {
+// GetProbeBaseline computes baseline statistics for a probe's metric over
+// the window. An AGENT probe stores several result types under one probe ID,
+// so pass the type when it is known; without it the type of an arbitrary
+// stored row is used.
+func GetProbeBaseline(ctx context.Context, ch *sql.DB, probeID uint, metric Metric, windowDays int, resultType ...string) (*BaselineStats, error) {
 	if windowDays <= 0 {
 		windowDays = 7
 	}
 	from := time.Now().UTC().Add(-time.Duration(windowDays) * 24 * time.Hour)
 
 	var probeType string
-	var target string
-	var agentID uint64
-
-	row := ch.QueryRowContext(ctx, `
-		SELECT type, target, agent_id
-		FROM probe_data
-		WHERE probe_id = $1
-		LIMIT 1`,
-		probeID)
-	if err := row.Scan(&probeType, &target, &agentID); err != nil {
-		return nil, fmt.Errorf("failed to determine probe type: %w", err)
+	if len(resultType) > 0 {
+		probeType = resultType[0]
+	}
+	if probeType == "" {
+		row := ch.QueryRowContext(ctx, `SELECT type FROM probe_data WHERE probe_id = $1 LIMIT 1`, probeID)
+		if err := row.Scan(&probeType); err != nil {
+			return nil, fmt.Errorf("failed to determine probe type: %w", err)
+		}
 	}
 
 	var vals []float64
 	switch probeType {
 	case "PING":
-		vals = fetchPingMetric(ctx, ch, probeID, metric, from)
+		vals = fetchStandardMetric(ctx, ch, probeID, "PING", metric, from)
 	case "DNS":
 		vals = fetchDnsMetric(ctx, ch, probeID, metric, from)
 	case "HTTP":
@@ -124,7 +126,7 @@ func GetProbeBaseline(ctx context.Context, ch *sql.DB, probeID uint, metric Metr
 	case "SNMP":
 		vals = fetchSnmpMetric(ctx, ch, probeID, metric, from)
 	case "TRAFFICSIM":
-		vals = fetchTrafficSimMetric(ctx, ch, probeID, metric, from)
+		vals = fetchStandardMetric(ctx, ch, probeID, "TRAFFICSIM", metric, from)
 	case "MTR":
 		vals = fetchMtrMetric(ctx, ch, probeID, metric, from)
 	case "SYSINFO":
@@ -160,52 +162,6 @@ func getOrZero(pcts map[float64]float64, p float64) float64 {
 		return v
 	}
 	return 0
-}
-
-type pingPayload struct {
-	AvgRTT     int64   `json:"avg_rtt"`
-	MinRTT     int64   `json:"min_rtt"`
-	MaxRTT     int64   `json:"max_rtt"`
-	PacketLoss float64 `json:"packet_loss"`
-}
-
-func fetchPingMetric(ctx context.Context, ch *sql.DB, probeID uint, metric Metric, from time.Time) []float64 {
-	q := fmt.Sprintf(`
-		SELECT payload_raw
-		FROM probe_data
-		WHERE probe_id = %d
-		  AND type = 'PING'
-		  AND created_at >= %s
-		LIMIT 10000`, probeID, chQuoteTime(from))
-
-	rows, err := ch.QueryContext(ctx, q)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-
-	var vals []float64
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			continue
-		}
-		var p pingPayload
-		if err := json.Unmarshal([]byte(raw), &p); err != nil {
-			continue
-		}
-		switch metric {
-		case MetricLatency:
-			if p.AvgRTT > 0 {
-				vals = append(vals, float64(p.AvgRTT)/1e6)
-			}
-		case MetricPacketLoss:
-			if p.PacketLoss >= 0 {
-				vals = append(vals, p.PacketLoss)
-			}
-		}
-	}
-	return vals
 }
 
 type dnsPayload struct {
@@ -379,41 +335,6 @@ type trafficPayload struct {
 	AverageRTT float64 `json:"averageRTT"`
 }
 
-func fetchTrafficSimMetric(ctx context.Context, ch *sql.DB, probeID uint, metric Metric, from time.Time) []float64 {
-	q := fmt.Sprintf(`
-		SELECT payload_raw
-		FROM probe_data
-		WHERE probe_id = %d
-		  AND type = 'TRAFFICSIM'
-		  AND created_at >= %s
-		LIMIT 10000`, probeID, chQuoteTime(from))
-
-	rows, err := ch.QueryContext(ctx, q)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-
-	var vals []float64
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			continue
-		}
-		var p trafficPayload
-		if err := json.Unmarshal([]byte(raw), &p); err != nil {
-			continue
-		}
-		switch metric {
-		case MetricLatency:
-			if p.AverageRTT > 0 {
-				vals = append(vals, p.AverageRTT)
-			}
-		}
-	}
-	return vals
-}
-
 type mtrHop struct {
 	Avg string `json:"avg"`
 }
@@ -514,14 +435,148 @@ func fetchSysinfoMetric(ctx context.Context, ch *sql.DB, probeID uint, metric Me
 	return vals
 }
 
+// fetchStandardMetric reads a PING or TRAFFICSIM metric with the same field
+// mapping the live evaluation uses, so a baseline and the value compared
+// against it are always the same quantity in the same unit.
+func fetchStandardMetric(ctx context.Context, ch *sql.DB, probeID uint, probeType string, metric Metric, from time.Time) []float64 {
+	q := fmt.Sprintf(`
+		SELECT payload_raw
+		FROM probe_data
+		WHERE type = '%s'
+		  AND probe_id = %d
+		  AND created_at >= %s
+		ORDER BY created_at DESC
+		LIMIT 20000`, probeType, probeID, chQuoteTime(from))
+
+	rows, err := ch.QueryContext(ctx, q)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+
+	var vals []float64
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			continue
+		}
+		var payload map[string]any
+		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+			continue
+		}
+		if v := standardMetricValue(payload, metric, probeType); v != nil {
+			vals = append(vals, *v)
+		}
+	}
+	return vals
+}
+
+// baselineMinSamples is how many results a baseline needs before a limit is
+// derived from it. Below that the rule's fixed threshold applies.
+const baselineMinSamples = 30
+
+// baselineCacheTTL: a 7-day baseline does not move in fifteen minutes, and
+// recomputing it for every result means reading thousands of rows a minute
+// for each rule and probe.
+const baselineCacheTTL = 15 * time.Minute
+
+type baselineCacheKey struct {
+	probe  uint
+	kind   string
+	metric Metric
+	days   int
+}
+
+type baselineCacheEntry struct {
+	stats *BaselineStats
+	at    time.Time
+}
+
+var (
+	baselineCacheMu sync.Mutex
+	baselineCache   = map[baselineCacheKey]baselineCacheEntry{}
+)
+
+func cachedBaseline(ctx context.Context, ch *sql.DB, probeID uint, probeType string, metric Metric, days int) (*BaselineStats, error) {
+	k := baselineCacheKey{probeID, probeType, metric, days}
+	baselineCacheMu.Lock()
+	e, ok := baselineCache[k]
+	baselineCacheMu.Unlock()
+	if ok && time.Since(e.at) < baselineCacheTTL {
+		return e.stats, nil
+	}
+	stats, err := GetProbeBaseline(ctx, ch, probeID, metric, days, probeType)
+	if err != nil {
+		return nil, err
+	}
+	baselineCacheMu.Lock()
+	if len(baselineCache) > 20000 {
+		baselineCache = map[baselineCacheKey]baselineCacheEntry{}
+	}
+	baselineCache[k] = baselineCacheEntry{stats, time.Now()}
+	baselineCacheMu.Unlock()
+	return stats, nil
+}
+
+// effectiveThreshold returns the limit to compare a result against. For a
+// static rule that is the rule's threshold. For a baseline rule it is derived
+// from the probe's own history, and returned a second time as applied so the
+// alert can record the limit that was actually used.
+func effectiveThreshold(ctx context.Context, ch *sql.DB, rule *AlertRule, pctx ProbeContext) (threshold float64, applied *float64) {
+	if rule.ThresholdType == "" || rule.ThresholdType == ThresholdTypeStatic || ch == nil {
+		return rule.Threshold, nil
+	}
+	stats, err := cachedBaseline(ctx, ch, pctx.ProbeID, pctx.ProbeType, rule.Metric, rule.BaselineWindowDays)
+	if err != nil || stats == nil || stats.Count < baselineMinSamples {
+		return rule.Threshold, nil
+	}
+	t := ComputeDynamicThreshold(stats, rule)
+	// A percentile of a flat history equals the history: p95 of "always 0%
+	// loss" is 0, which any loss at all would exceed. Keep a margin.
+	margin := baselineMargin(rule.Metric, stats.Mean)
+	if rule.Operator == OperatorLT || rule.Operator == OperatorLTE {
+		t = math.Min(t, stats.Mean-margin)
+	} else {
+		t = math.Max(t, stats.Mean+margin)
+	}
+	return t, &t
+}
+
+// baselineMargin is the least a result must differ from the baseline mean to
+// count as abnormal. A very steady path has a standard deviation near zero,
+// and without a floor a 0.3 ms wobble on a 10 ms path would be "3 sigma".
+func baselineMargin(m Metric, mean float64) float64 {
+	rel := 0.2 * math.Abs(mean)
+	var abs float64
+	switch m {
+	case MetricPacketLoss, MetricEndHopLoss, MetricWorstHopLoss:
+		abs = 1 // percentage points
+	case MetricMOS:
+		return math.Max(0.2, 0.05*math.Abs(mean))
+	case MetricJitter:
+		abs = 2 // ms
+	default:
+		abs = 5 // ms
+	}
+	return math.Max(rel, abs)
+}
+
 func ComputeDynamicThreshold(stats *BaselineStats, rule *AlertRule) float64 {
 	switch rule.ThresholdType {
 	case ThresholdTypeDynamicStddev:
 		multiplier := rule.StddevMultiplier
-		if rule.Severity == SeverityCritical {
+		if rule.Severity == SeverityCritical && rule.StddevMultiplierCrit > 0 {
 			multiplier = rule.StddevMultiplierCrit
 		}
-		return stats.Mean + (stats.StdDev * multiplier)
+		if multiplier <= 0 {
+			multiplier = 2
+		}
+		spread := math.Max(stats.StdDev*multiplier, baselineMargin(rule.Metric, stats.Mean))
+		// "Below" rules (call quality) are abnormal on the low side.
+		if rule.Operator == OperatorLT || rule.Operator == OperatorLTE {
+			return stats.Mean - spread
+		}
+		return stats.Mean + spread
 
 	case ThresholdTypeDynamicPercentile:
 		percentile := rule.Percentile

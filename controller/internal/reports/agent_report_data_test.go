@@ -206,3 +206,37 @@ func TestToVoicePairSummaryJSONRoundTrip(t *testing.T) {
 // stubCompileTimeReferences keeps gorm imported so the test file
 // builds in isolation; the package doesn't otherwise reference it.
 var _ = (*gorm.DB)(nil)
+
+func TestVerdictTitleLeadsWithIncidents(t *testing.T) {
+	ep := []probe.VoiceEpisode{{Kind: probe.EpisodeOutage}}
+	good := &probe.VoiceQualitySummary{OverallGrade: "good"}
+	if got := verdictTitle(good); got != "Good — suitable for business voice" {
+		t.Fatalf("clean window title = %q", got)
+	}
+	good.Issues = []probe.VoiceQualityIssue{{Category: probe.EpisodeLoss, Severity: "warning", Episodes: ep}}
+	if got := verdictTitle(good); got != "Good on average, with 1 incident in this window" {
+		t.Fatalf("past incident title = %q", got)
+	}
+	good.Issues = append(good.Issues, probe.VoiceQualityIssue{Category: probe.EpisodeOutage, Severity: "critical", Ongoing: true, Episodes: ep})
+	if got := verdictTitle(good); got != "A monitored path has stopped reporting" {
+		t.Fatalf("ongoing outage title = %q", got)
+	}
+	// A single-bucket blip is not an incident worth a headline.
+	blip := &probe.VoiceQualitySummary{OverallGrade: "excellent", Issues: []probe.VoiceQualityIssue{{Severity: "info", Episodes: ep}}}
+	if got := verdictTitle(blip); got != "Excellent — enterprise-grade voice quality" {
+		t.Fatalf("blip title = %q", got)
+	}
+}
+
+func TestDedupeIncidents(t *testing.T) {
+	ep := []probe.VoiceEpisode{{Kind: probe.EpisodeOutage}}
+	in := []probe.VoiceQualityIssue{
+		{ID: "outage-return-7", TargetAgentName: "B → A", Episodes: ep},
+		{ID: "outage-return-7", TargetAgentName: "B → A", Episodes: ep}, // same path seen from the other agent
+		{ID: "", Title: "window average finding"},
+		{ID: "", Title: "window average finding"}, // not an incident: left alone
+	}
+	if got := dedupeIncidents(in); len(got) != 3 {
+		t.Fatalf("got %d issues, want 3", len(got))
+	}
+}

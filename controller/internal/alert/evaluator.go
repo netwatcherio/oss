@@ -5,20 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 )
-
-// ProbeDataPayload represents the parsed payload from PING/TRAFFICSIM probe data
-type ProbeDataPayload struct {
-	Latency    float64 `json:"latency"`
-	AvgLatency float64 `json:"avgLatency"`
-	PacketLoss float64 `json:"packetLoss"`
-	Jitter     float64 `json:"jitter"`
-	AverageRTT float64 `json:"averageRTT"`
-}
 
 // ProbeContext provides contextual information about the probe being evaluated
 type ProbeContext struct {
@@ -45,6 +37,9 @@ type EvaluationResult struct {
 	Metric        string
 	Message       string
 	IsRouteChange bool
+	// Threshold is the limit that was applied when it is not the rule's
+	// stored one (a baseline-derived limit).
+	Threshold *float64
 }
 
 // EvaluateProbeData checks probe data against alert rules and creates alerts if thresholds are exceeded
@@ -65,6 +60,11 @@ func EvaluateProbeData(ctx context.Context, db *gorm.DB, ch *sql.DB, pctx ProbeC
 	// Parse payload based on probe type
 	var result *EvaluationResult
 	for _, rule := range rules {
+		// A rule scoped to an agent covers that agent's own probes and the
+		// return paths other agents report toward it, and nothing else.
+		if rule.AgentID != nil && *rule.AgentID != pctx.AgentID && *rule.AgentID != pctx.ReporterAgentID {
+			continue
+		}
 		switch pctx.ProbeType {
 		case "MTR":
 			result = evaluateMtrRule(ctx, db, &rule, pctx, payloadJSON)
@@ -92,6 +92,19 @@ func EvaluateProbeData(ctx context.Context, db *gorm.DB, ch *sql.DB, pctx ProbeC
 			continue
 		}
 
+		// One bad sample is noise: require a run of them before firing, and
+		// a run of clean ones before resolving. Each direction of a two-way
+		// probe keeps its own run.
+		if needed := streakNeeded(pctx.ProbeType, rule.Metric == MetricRouteChange); needed > 1 {
+			ready := noteSample(streakKey{rule.ID, pctx.ProbeID, pctx.ReporterAgentID}, result.Triggered, needed)
+			if !ready {
+				continue
+			}
+			if !result.Triggered && otherReporterBreaching(rule.ID, pctx.ProbeID, pctx.ReporterAgentID) {
+				continue // the other direction of this probe is still over the limit
+			}
+		}
+
 		if result.Triggered {
 			// Check cooldown - skip if we're in the quiet period after last alert
 			if isInCooldown(ctx, db, &rule, pctx.ProbeID) {
@@ -99,14 +112,15 @@ func EvaluateProbeData(ctx context.Context, db *gorm.DB, ch *sql.DB, pctx ProbeC
 				continue
 			}
 
-			// Check if there's already an active alert for this rule
+			// One open alert per rule and probe. A workspace-wide rule covers
+			// many probes, and an open alert on one must not silence the rest.
 			var existing Alert
 			err := db.WithContext(ctx).
-				Where("alert_rule_id = ? AND status = ?", rule.ID, StatusActive).
+				Where("alert_rule_id = ? AND probe_id = ? AND status IN ?", rule.ID, pctx.ProbeID, openStatuses).
 				First(&existing).Error
 
 			if err == nil {
-				// Active alert already exists, skip
+				// An open alert (active or acknowledged) already covers this
 				continue
 			}
 
@@ -118,6 +132,7 @@ func EvaluateProbeData(ctx context.Context, db *gorm.DB, ch *sql.DB, pctx ProbeC
 				ProbeTarget: pctx.ProbeTarget,
 				AgentID:     pctx.AgentID,
 				AgentName:   pctx.AgentName,
+				Threshold:   result.Threshold,
 			}
 
 			alertInstance, err := CreateAlert(ctx, db, &rule, result.Value, result.Message, actx)
@@ -127,7 +142,7 @@ func EvaluateProbeData(ctx context.Context, db *gorm.DB, ch *sql.DB, pctx ProbeC
 			}
 
 			// Dispatch notifications
-			go DispatchNotifications(ctx, db, &rule, alertInstance)
+			go DispatchNotifications(context.WithoutCancel(ctx), db, &rule, alertInstance)
 
 			log.Infof("Alert triggered: rule=%d, probe=%d (%s), metric=%s, value=%.2f",
 				rule.ID, pctx.ProbeID, pctx.ProbeType, result.Metric, result.Value)
@@ -135,7 +150,7 @@ func EvaluateProbeData(ctx context.Context, db *gorm.DB, ch *sql.DB, pctx ProbeC
 			// Check if we should auto-resolve an active alert
 			var activeAlert Alert
 			err := db.WithContext(ctx).
-				Where("alert_rule_id = ? AND probe_id = ? AND status = ?", rule.ID, pctx.ProbeID, StatusActive).
+				Where("alert_rule_id = ? AND probe_id = ? AND status IN ?", rule.ID, pctx.ProbeID, openStatuses).
 				First(&activeAlert).Error
 
 			if err == nil {
@@ -154,106 +169,60 @@ func EvaluateProbeData(ctx context.Context, db *gorm.DB, ch *sql.DB, pctx ProbeC
 
 // evaluateStandardRule evaluates PING/TRAFFICSIM rules with optional compound conditions
 func evaluateStandardRule(ctx context.Context, db *gorm.DB, ch *sql.DB, rule *AlertRule, pctx ProbeContext, payloadJSON []byte) *EvaluationResult {
-	var payload ProbeDataPayload
+	var payload map[string]any
 	if err := json.Unmarshal(payloadJSON, &payload); err != nil {
 		log.Warnf("alert.evaluateStandardRule: failed to parse payload: %v", err)
 		return nil
 	}
 
-	value1 := getMetricValue(&payload, rule.Metric, pctx.ProbeType)
+	value1 := standardMetricValue(payload, rule.Metric, pctx.ProbeType)
 	if value1 == nil {
 		return nil
 	}
 
-	threshold := rule.Threshold
-	if rule.ThresholdType != ThresholdTypeStatic && ch != nil {
-		stats, err := GetProbeBaseline(ctx, ch, pctx.ProbeID, rule.Metric, rule.BaselineWindowDays)
-		if err != nil {
-			log.Warnf("alert.evaluateStandardRule: failed to get baseline for probe %d metric %s: %v", pctx.ProbeID, rule.Metric, err)
-		} else if stats.Count > 0 {
-			threshold = ComputeDynamicThreshold(stats, rule)
-		}
+	threshold, applied := effectiveThreshold(ctx, ch, rule, pctx)
+
+	direction := ""
+	if pctx.ReporterAgentID != 0 && pctx.ReporterAgentID != pctx.AgentID {
+		direction = " on the return path"
+	}
+	describe := func(m Metric, v, limit float64) string {
+		return fmt.Sprintf("%s%s: %s (limit %s)", metricLabel(m), direction, formatMetric(m, v), formatMetric(m, limit))
 	}
 
 	cond1 := ShouldTrigger(rule.Operator, *value1, threshold)
 
-	// If no secondary condition, use primary result
-	if rule.Metric2 == nil {
-		if cond1 {
-			return &EvaluationResult{
-				Triggered: true,
-				Value:     *value1,
-				Metric:    string(rule.Metric),
-				Message:   fmt.Sprintf("%s exceeded threshold: %.2f (threshold: %.2f)", rule.Metric, *value1, threshold),
-			}
-		}
-		return &EvaluationResult{Triggered: false}
+	// A missing secondary condition, or one this result type cannot
+	// supply, leaves the primary condition to decide.
+	var value2 *float64
+	if rule.Metric2 != nil && rule.Operator2 != nil && rule.Threshold2 != nil {
+		value2 = standardMetricValue(payload, *rule.Metric2, pctx.ProbeType)
 	}
-
-	// Evaluate secondary condition
-	value2 := getMetricValue(&payload, *rule.Metric2, pctx.ProbeType)
 	if value2 == nil {
 		if cond1 {
-			return &EvaluationResult{
-				Triggered: true,
-				Value:     *value1,
-				Metric:    string(rule.Metric),
-				Message:   fmt.Sprintf("%s exceeded threshold: %.2f (threshold: %.2f)", rule.Metric, *value1, threshold),
-			}
+			return &EvaluationResult{Triggered: true, Value: *value1, Metric: string(rule.Metric), Message: describe(rule.Metric, *value1, threshold), Threshold: applied}
 		}
 		return &EvaluationResult{Triggered: false}
 	}
 	cond2 := ShouldTrigger(*rule.Operator2, *value2, *rule.Threshold2)
 
-	// Combine conditions based on logical operator
-	var triggered bool
-	var reportValue float64
-	var reportMetric Metric
-	var reportThreshold float64
-
-	switch rule.LogicalOp {
-	case LogicalOr:
-		triggered = cond1 || cond2
-		// Report the first failing condition
-		if cond1 {
-			reportValue = *value1
-			reportMetric = rule.Metric
-			reportThreshold = rule.Threshold
-		} else if cond2 {
-			reportValue = *value2
-			reportMetric = *rule.Metric2
-			reportThreshold = *rule.Threshold2
+	if rule.LogicalOp == LogicalOr {
+		switch {
+		case cond1:
+			return &EvaluationResult{Triggered: true, Value: *value1, Metric: string(rule.Metric), Message: describe(rule.Metric, *value1, threshold), Threshold: applied}
+		case cond2:
+			return &EvaluationResult{Triggered: true, Value: *value2, Metric: string(*rule.Metric2), Message: describe(*rule.Metric2, *value2, *rule.Threshold2)}
 		}
-	default: // AND (default)
-		triggered = cond1 && cond2
-		// Report whichever is worse (higher value typically worse for latency/loss)
-		if *value1 > *value2 {
-			reportValue = *value1
-			reportMetric = rule.Metric
-			reportThreshold = rule.Threshold
-		} else {
-			reportValue = *value2
-			reportMetric = *rule.Metric2
-			reportThreshold = *rule.Threshold2
-		}
+		return &EvaluationResult{Triggered: false}
 	}
-
-	if triggered {
-		var message string
-		if rule.LogicalOp == LogicalOr {
-			message = fmt.Sprintf("%s exceeded threshold: %.2f (threshold: %.2f)", reportMetric, reportValue, reportThreshold)
-		} else {
-			message = fmt.Sprintf("Compound condition met: %s=%.2f AND %s=%.2f",
-				rule.Metric, *value1, *rule.Metric2, *value2)
-		}
+	if cond1 && cond2 {
 		return &EvaluationResult{
 			Triggered: true,
-			Value:     reportValue,
-			Metric:    string(reportMetric),
-			Message:   message,
+			Value:     *value1,
+			Metric:    string(rule.Metric),
+			Message:   describe(rule.Metric, *value1, threshold) + "; " + describe(*rule.Metric2, *value2, *rule.Threshold2),
 		}
 	}
-
 	return &EvaluationResult{Triggered: false}
 }
 
@@ -307,7 +276,9 @@ func evaluateRouteChange(ctx context.Context, db *gorm.DB, pctx ProbeContext, mt
 	// didn't tell us who reported the row, in which case we fall back to
 	// the old probe-only behaviour for compatibility.
 	if pctx.ReporterAgentID != 0 && pctx.ReporterAgentID != pctx.AgentID {
-		return &EvaluationResult{Triggered: false}
+		// Not applicable, rather than "unchanged": a clean verdict here
+		// would resolve the alert the forward direction raised.
+		return nil
 	}
 
 	currentFP := GetRouteFingerprint(mtr)
@@ -328,6 +299,14 @@ func evaluateRouteChange(ctx context.Context, db *gorm.DB, pctx ProbeContext, mt
 
 	// Compare routes
 	if CompareRoutes(baseline.Fingerprint, currentFP) {
+		// A route that changed and then stayed changed is the route now.
+		// Adopt it, so the alert resolves and the next change is caught.
+		if routeSettled(pctx.ProbeID, currentFP, time.Now()) {
+			if err := SetRouteBaseline(ctx, db, pctx.ProbeID, currentFP, currentPath, len(mtr.Report.Hops)); err == nil {
+				log.Infof("Route baseline for probe %d moved to the route held for %s: %s", pctx.ProbeID, routeSettleAfter, currentPath)
+				return &EvaluationResult{Triggered: false}
+			}
+		}
 		return &EvaluationResult{
 			Triggered:     true,
 			Value:         1, // Binary: 1 = changed
@@ -337,7 +316,45 @@ func evaluateRouteChange(ctx context.Context, db *gorm.DB, pctx ProbeContext, mt
 		}
 	}
 
+	forgetRouteCandidate(pctx.ProbeID)
 	return &EvaluationResult{Triggered: false}
+}
+
+// routeSettleAfter is how long a changed route must hold, unbroken, before
+// it replaces the baseline.
+const routeSettleAfter = 6 * time.Hour
+
+type routeCandidate struct {
+	fingerprint string
+	since       time.Time
+}
+
+var (
+	routeCandidatesMu sync.Mutex
+	routeCandidates   = map[uint]routeCandidate{}
+)
+
+// routeSettled records the non-baseline route a probe is on and reports
+// whether it has been on that same route for routeSettleAfter.
+func routeSettled(probeID uint, fingerprint string, now time.Time) bool {
+	routeCandidatesMu.Lock()
+	defer routeCandidatesMu.Unlock()
+	c, ok := routeCandidates[probeID]
+	if !ok || c.fingerprint != fingerprint {
+		routeCandidates[probeID] = routeCandidate{fingerprint, now}
+		return false
+	}
+	if now.Sub(c.since) >= routeSettleAfter {
+		delete(routeCandidates, probeID)
+		return true
+	}
+	return false
+}
+
+func forgetRouteCandidate(probeID uint) {
+	routeCandidatesMu.Lock()
+	delete(routeCandidates, probeID)
+	routeCandidatesMu.Unlock()
 }
 
 // isMtrMetric checks if a metric is MTR-specific
@@ -350,29 +367,90 @@ func isMtrMetric(m Metric) bool {
 	}
 }
 
-// getMetricValue extracts the relevant metric value from the PING/TRAFFICSIM payload
-func getMetricValue(payload *ProbeDataPayload, metric Metric, probeType string) *float64 {
-	switch metric {
-	case MetricPacketLoss:
-		if probeType == "PING" || probeType == "TRAFFICSIM" {
-			return &payload.PacketLoss
-		}
-	case MetricLatency:
-		if probeType == "PING" {
-			if payload.Latency > 0 {
-				return &payload.Latency
+// standardMetricValue reads a rule metric out of a PING or TRAFFICSIM
+// result, in the units the rule threshold uses (percent, milliseconds,
+// MOS points). Returns nil when the result type does not carry the metric.
+//
+// The keys are the ones agents actually send: PING reports snake_case
+// fields with round-trip times in nanoseconds, simulated traffic reports
+// camelCase fields in milliseconds. The older camelCase names are still
+// accepted.
+func standardMetricValue(payload map[string]any, metric Metric, probeType string) *float64 {
+	num := func(keys ...string) (float64, bool) {
+		for _, k := range keys {
+			if v, ok := payload[k].(float64); ok {
+				return v, true
 			}
-			return &payload.AvgLatency
 		}
-		if probeType == "TRAFFICSIM" {
-			return &payload.AverageRTT
+		return 0, false
+	}
+	ptr := func(v float64, ok bool) *float64 {
+		if !ok {
+			return nil
 		}
-	case MetricJitter:
-		if probeType == "PING" || probeType == "TRAFFICSIM" {
-			return &payload.Jitter
+		return &v
+	}
+	nsToMs := func(v float64, ok bool) (float64, bool) { return v / 1e6, ok }
+
+	switch probeType {
+	case "PING":
+		switch metric {
+		case MetricPacketLoss:
+			return ptr(num("packet_loss", "packetLoss"))
+		case MetricLatency:
+			if v, ok := num("avg_rtt"); ok {
+				return ptr(nsToMs(v, ok))
+			}
+			return ptr(num("latency", "avgLatency"))
+		case MetricJitter:
+			if v, ok := num("std_dev_rtt"); ok {
+				return ptr(nsToMs(v, ok))
+			}
+			return ptr(num("jitter"))
+		}
+	case "TRAFFICSIM":
+		switch metric {
+		case MetricPacketLoss:
+			return ptr(num("lossPercentage", "packetLoss"))
+		case MetricLatency:
+			return ptr(num("averageRTT"))
+		case MetricJitter:
+			return ptr(num("jitterAvg", "jitter"))
+		case MetricMOS:
+			// Only voice-mode cycles carry a score; 0 means "not measured".
+			if v, ok := num("mos", "MOS"); ok && v > 0 {
+				return &v
+			}
 		}
 	}
 	return nil
+}
+
+// metricLabel and formatMetric make alert messages readable.
+func metricLabel(m Metric) string {
+	switch m {
+	case MetricPacketLoss:
+		return "Packet loss"
+	case MetricLatency:
+		return "Round-trip time"
+	case MetricJitter:
+		return "Jitter"
+	case MetricMOS:
+		return "Call quality (MOS)"
+	}
+	return string(m)
+}
+
+func formatMetric(m Metric, v float64) string {
+	switch m {
+	case MetricPacketLoss:
+		return fmt.Sprintf("%.1f%%", v)
+	case MetricLatency, MetricJitter:
+		return fmt.Sprintf("%.1f ms", v)
+	case MetricMOS:
+		return fmt.Sprintf("%.2f", v)
+	}
+	return fmt.Sprintf("%.2f", v)
 }
 
 // isInCooldown checks if the rule is in its quiet period after firing

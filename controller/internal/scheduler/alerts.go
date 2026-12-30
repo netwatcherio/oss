@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"strconv"
 	"time"
@@ -33,13 +34,15 @@ func LoadAlertSchedulerConfig() *AlertSchedulerConfig {
 // AlertScheduler handles periodic alert evaluations
 type AlertScheduler struct {
 	db     *gorm.DB
+	ch     *sql.DB
 	config *AlertSchedulerConfig
 }
 
 // NewAlertScheduler creates a new alert scheduler
-func NewAlertScheduler(db *gorm.DB, config *AlertSchedulerConfig) *AlertScheduler {
+func NewAlertScheduler(db *gorm.DB, ch *sql.DB, config *AlertSchedulerConfig) *AlertScheduler {
 	return &AlertScheduler{
 		db:     db,
+		ch:     ch,
 		config: config,
 	}
 }
@@ -70,5 +73,10 @@ func (s *AlertScheduler) Start(ctx context.Context) {
 func (s *AlertScheduler) runOfflineCheck(ctx context.Context) {
 	if err := alert.EvaluateAgentOffline(ctx, s.db); err != nil {
 		log.Errorf("Alert offline check failed: %v", err)
+	}
+	// Silence leaves no result to evaluate, so paths that stopped reporting
+	// are found here, on the same timer.
+	if err := alert.EvaluatePathSilence(ctx, s.db, s.ch); err != nil {
+		log.Errorf("Alert path-silence check failed: %v", err)
 	}
 }

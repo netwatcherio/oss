@@ -7,13 +7,19 @@
 import { computed } from 'vue'
 import type { MosGrade, VoiceCommonFailure, VoiceReportData } from './types'
 import VoiceReportHeader from './VoiceReportHeader.vue'
+import VoiceReportIncidents from './VoiceReportIncidents.vue'
+import { splitIssues } from './incidents'
 
 const props = defineProps<{
   data: VoiceReportData
 }>()
 
 const heatmap = computed(() => props.data.heatmap ?? [])
-const topIssues = computed(() => props.data.top_issues ?? [])
+// Incidents get their own section; this table keeps the findings about
+// the window as a whole.
+const topIssues = computed(() => splitIssues(props.data.top_issues).findings)
+const incidentCount = computed(() => props.data.summary.incident_count ?? 0)
+const ongoingCount = computed(() => props.data.summary.ongoing_count ?? 0)
 const allIssues = computed(() => props.data.issues ?? [])
 const commonFailures = computed<VoiceCommonFailure[]>(() => props.data.common_failures ?? [])
 
@@ -84,6 +90,9 @@ function severityChipClass(severity: string): string {
         <h2>Workspace voice quality summary</h2>
         <p>
           {{ heatmap.length }} agents · {{ criticalCount }} critical / {{ warningCount }} warning issues across the workspace.
+          <template v-if="incidentCount > 0">
+            {{ incidentCount }} incident{{ incidentCount === 1 ? '' : 's' }} in this window<template v-if="ongoingCount > 0">, {{ ongoingCount }} happening now</template>.
+          </template>
         </p>
       </div>
       <div class="vr-grade-chip">
@@ -95,6 +104,8 @@ function severityChipClass(severity: string): string {
         <span>Critical</span>
       </div>
     </div>
+
+    <VoiceReportIncidents :issues="splitIssues(data.issues).incidents" :window-from="data.meta.window_from" :window-to="data.meta.window_to" :limit="10" hide-alerts compact />
 
     <div class="vr-section">
       <div class="vr-section-title">Agent Voice Quality Heatmap</div>

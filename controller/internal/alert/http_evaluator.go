@@ -78,21 +78,23 @@ func evaluateHttpRule(ctx context.Context, db *gorm.DB, ch *sql.DB, rule *AlertR
 		return nil
 	}
 
+	// A request that never got a response has no status and no timings to
+	// compare. It is a failure under any HTTP rule, not a pass.
+	if payload.Error != "" && payload.StatusCode == 0 {
+		msg := payload.Error
+		if len(msg) > 200 {
+			msg = msg[:200] + "..."
+		}
+		return &EvaluationResult{Triggered: true, Value: 0, Metric: string(rule.Metric), Message: "HTTP request failed: " + msg}
+	}
+
 	metrics := ExtractHTTPMetrics(payload)
 	value := GetHTTPMetricValue(metrics, rule.Metric)
 	if value == nil {
 		return nil
 	}
 
-	threshold := rule.Threshold
-	if rule.ThresholdType != ThresholdTypeStatic && ch != nil {
-		stats, err := GetProbeBaseline(ctx, ch, pctx.ProbeID, rule.Metric, rule.BaselineWindowDays)
-		if err != nil {
-			log.Warnf("alert.evaluateHttpRule: failed to get baseline for probe %d metric %s: %v", pctx.ProbeID, rule.Metric, err)
-		} else if stats.Count > 0 {
-			threshold = ComputeDynamicThreshold(stats, rule)
-		}
-	}
+	threshold, _ := effectiveThreshold(ctx, ch, rule, pctx)
 
 	triggered := ShouldTrigger(rule.Operator, *value, threshold)
 

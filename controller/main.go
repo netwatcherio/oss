@@ -137,7 +137,7 @@ func main() {
 
 	// ---- Alert Scheduler ----
 	alertConfig := scheduler.LoadAlertSchedulerConfig()
-	alertScheduler := scheduler.NewAlertScheduler(db, alertConfig)
+	alertScheduler := scheduler.NewAlertScheduler(db, ch, alertConfig)
 	go alertScheduler.Start(cleanupCtx)
 
 	// ---- AI Analysis Loop ----

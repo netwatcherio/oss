@@ -14,6 +14,13 @@ import (
 // before ClickHouse is asked again.
 const netInfoMissRetry = 5 * time.Minute
 
+// A cached report older than netInfoRecheckAge is looked up again in
+// ClickHouse, at most once per netInfoRecheckEvery per agent.
+const (
+	netInfoRecheckAge   = 10 * time.Minute
+	netInfoRecheckEvery = time.Minute
+)
+
 // errNoNetInfo means the agent has never reported NETINFO.
 var errNoNetInfo = errors.New("no netinfo payload found")
 
@@ -24,7 +31,7 @@ type netInfoEntry struct {
 	publicIP  string
 	geo       *GeoInfo  // nil if the agent reported no location
 	createdAt time.Time // agent-side timestamp of the NETINFO report
-	checkedAt time.Time // when a miss was recorded (found == false)
+	checkedAt time.Time // when ClickHouse was last asked (a miss, or a re-check of an old report)
 }
 
 // netInfoCache holds each agent's latest NETINFO in memory.
@@ -54,7 +61,7 @@ func rememberNetInfo(agentID uint, publicIP string, geo *GeoInfo, createdAt time
 		cp := *geo
 		g = &cp
 	}
-	netInfoCache.m[agentID] = netInfoEntry{found: true, publicIP: publicIP, geo: g, createdAt: createdAt}
+	netInfoCache.m[agentID] = netInfoEntry{found: true, publicIP: publicIP, geo: g, createdAt: createdAt, checkedAt: netInfoCache.m[agentID].checkedAt}
 }
 
 func cachedNetInfo(agentID uint) (netInfoEntry, bool) {
@@ -62,6 +69,16 @@ func cachedNetInfo(agentID uint) (netInfoEntry, bool) {
 	defer netInfoCache.RUnlock()
 	e, ok := netInfoCache.m[agentID]
 	return e, ok
+}
+
+// markNetInfoChecked records that an old cached report was just re-checked.
+func markNetInfoChecked(agentID uint) {
+	netInfoCache.Lock()
+	defer netInfoCache.Unlock()
+	if cur, ok := netInfoCache.m[agentID]; ok && cur.found {
+		cur.checkedAt = time.Now()
+		netInfoCache.m[agentID] = cur
+	}
 }
 
 func rememberNetInfoMiss(agentID uint) {
@@ -76,20 +93,36 @@ func rememberNetInfoMiss(agentID uint) {
 // latestNetInfo returns the agent's latest NETINFO public address, from the
 // cache when possible.
 func latestNetInfo(ctx context.Context, ch *sql.DB, agentID uint) (netInfoEntry, error) {
+	stale, haveStale := netInfoEntry{}, false
 	if e, ok := cachedNetInfo(agentID); ok {
 		if e.found {
-			return e, nil
-		}
-		if time.Since(e.checkedAt) < netInfoMissRetry {
+			if time.Since(e.createdAt) < netInfoRecheckAge || time.Since(e.checkedAt) < netInfoRecheckEvery {
+				return e, nil
+			}
+			// The cached report is old. Ingest refreshes the cache only on
+			// the controller instance the agent is connected to, so another
+			// instance would otherwise keep serving its first lookup forever
+			// and eventually reject it as too stale.
+			stale, haveStale = e, true
+		} else if time.Since(e.checkedAt) < netInfoMissRetry {
 			return e, fmt.Errorf("%w for agent %d", errNoNetInfo, agentID)
 		}
 	}
 
 	rec, err := GetLatestNetInfoForAgent(ctx, ch, uint64(agentID), nil)
+	if haveStale {
+		markNetInfoChecked(agentID)
+	}
 	if err != nil {
+		if haveStale {
+			return stale, nil
+		}
 		return netInfoEntry{}, err
 	}
 	if rec == nil || rec.Payload == nil {
+		if haveStale {
+			return stale, nil
+		}
 		rememberNetInfoMiss(agentID)
 		return netInfoEntry{}, fmt.Errorf("%w for agent %d", errNoNetInfo, agentID)
 	}
@@ -99,6 +132,9 @@ func latestNetInfo(ctx context.Context, ch *sql.DB, agentID uint) (netInfoEntry,
 
 	var p netInfoPayload
 	if err := json.Unmarshal(rec.Payload, &p); err != nil {
+		if haveStale {
+			return stale, nil
+		}
 		return netInfoEntry{}, err
 	}
 	rememberNetInfo(agentID, p.PublicAddress, p.Geo, rec.CreatedAt)

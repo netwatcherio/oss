@@ -29,6 +29,10 @@ const (
 	MetricLatency    Metric = "latency"
 	MetricJitter     Metric = "jitter"
 	MetricOffline    Metric = "offline" // Agent offline (minutes since last seen)
+	MetricMOS        Metric = "mos"     // Simulated-traffic call quality score (1-5, lower is worse)
+	// MetricPathSilent: minutes since a path that was reporting last sent a
+	// result. Checked on a timer, since silence produces no result to check.
+	MetricPathSilent Metric = "path_silent"
 	// MTR-specific metrics
 	MetricEndHopLoss    Metric = "end_hop_loss"    // Final destination packet loss %
 	MetricEndHopLatency Metric = "end_hop_latency" // Final destination avg latency (ms)
@@ -170,6 +174,11 @@ type Alert struct {
 	Severity  Severity `gorm:"type:VARCHAR(16)" json:"severity"`
 	Status    Status   `gorm:"type:VARCHAR(16);default:'active';index" json:"status"`
 	Message   string   `gorm:"size:512" json:"message,omitempty"`
+
+	// SubjectKey names what the alert is about when a rule can have several
+	// open at once that a probe ID alone cannot tell apart: one direction of
+	// a path ("path:12:7"), an agent ("agent:7"), an analysis finding.
+	SubjectKey string `gorm:"size:160;index" json:"subject_key,omitempty"`
 
 	TriggeredAt    time.Time  `gorm:"index" json:"triggered_at"`
 	ResolvedAt     *time.Time `json:"resolved_at,omitempty"`
@@ -487,6 +496,10 @@ type AlertContext struct {
 	ProbeTarget string
 	AgentID     uint
 	AgentName   string
+	SubjectKey  string
+	// Threshold overrides the rule's stored threshold on the alert when the
+	// limit that was actually applied differs (dynamic baselines, interval floors).
+	Threshold *float64
 }
 
 // CreateAlert creates a new alert instance with optional contextual information
@@ -519,6 +532,13 @@ func CreateAlert(ctx context.Context, db *gorm.DB, rule *AlertRule, value float6
 		alert.ProbeName = actx.ProbeName
 		alert.ProbeTarget = actx.ProbeTarget
 		alert.AgentName = actx.AgentName
+		alert.SubjectKey = actx.SubjectKey
+		if actx.Threshold != nil {
+			alert.Threshold = *actx.Threshold
+		}
+	}
+	if len(alert.Message) > 512 {
+		alert.Message = alert.Message[:509] + "..."
 	}
 
 	if err := db.WithContext(ctx).Create(alert).Error; err != nil {

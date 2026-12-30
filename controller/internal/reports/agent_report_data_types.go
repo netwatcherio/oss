@@ -32,6 +32,25 @@ type VoiceReportDataJSON struct {
 	TopIssues         []VoiceQualityIssueJSON      `json:"top_issues,omitempty"`
 	Issues            []VoiceQualityIssueJSON      `json:"issues,omitempty"`
 	CommonFailures    []VoiceCommonFailureJSON     `json:"common_failures,omitempty"`
+	// Alerts are the alert-rule firings recorded for this agent and its
+	// probes during the window, newest first.
+	Alerts []VoiceReportAlertJSON `json:"alerts,omitempty"`
+}
+
+// VoiceReportAlertJSON is one alert that fired during the report window.
+type VoiceReportAlertJSON struct {
+	ID          uint    `json:"id"`
+	TriggeredAt string  `json:"triggered_at"`
+	ResolvedAt  string  `json:"resolved_at,omitempty"`
+	Status      string  `json:"status"`
+	Severity    string  `json:"severity"`
+	Metric      string  `json:"metric"`
+	Value       float64 `json:"value"`
+	Threshold   float64 `json:"threshold"`
+	Message     string  `json:"message,omitempty"`
+	ProbeID     uint    `json:"probe_id,omitempty"`
+	ProbeType   string  `json:"probe_type,omitempty"`
+	ProbeTarget string  `json:"probe_target,omitempty"`
 }
 
 // VoiceCommonFailureJSON is one row in the workspace "common
@@ -72,6 +91,10 @@ type VoiceReportMetaJSON struct {
 	Workspace   *VoiceReportWorkspaceRefJSON `json:"workspace,omitempty"`
 	Test        *VoiceReportTestJSON         `json:"test,omitempty"`
 	Window      string                       `json:"window,omitempty"`
+	// WindowFrom and WindowTo are the report window as RFC3339 times,
+	// for clients that place events on a timeline.
+	WindowFrom string `json:"window_from,omitempty"`
+	WindowTo   string `json:"window_to,omitempty"`
 }
 
 // VoiceReportAgentRefJSON is the minimal agent reference embedded
@@ -119,6 +142,14 @@ type VoiceReportSummaryJSON struct {
 	Grade        string  `json:"grade"`
 	VerdictTitle string  `json:"verdict_title"`
 	VerdictText  string  `json:"verdict_text"`
+	// IncidentCount is how many incident findings (silences, loss,
+	// jitter or latency episodes) the window contains; OngoingCount is
+	// how many of them were still happening when the report was built.
+	IncidentCount int `json:"incident_count"`
+	OngoingCount  int `json:"ongoing_count"`
+	// ConfiguredProbes is how many voice probes are set up on or toward
+	// the agent, with or without results.
+	ConfiguredProbes int `json:"configured_probes,omitempty"`
 }
 
 // VoiceReportMetricsJSON is the latency/jitter/packet rollup.
@@ -247,6 +278,9 @@ type VoicePathMetricsJSON struct {
 	TotalBursts            int      `json:"total_bursts,omitempty"`
 	TotalPackets           int      `json:"total_packets,omitempty"`
 	LostPackets            int      `json:"lost_packets,omitempty"`
+	// CoveragePct is the share of the window, from this direction's
+	// first result, in which it reported. Absent when unknown.
+	CoveragePct *float64 `json:"coverage_pct,omitempty"`
 }
 
 // BaselineDeltaJSON is the per-pair baseline comparison.
@@ -304,6 +338,22 @@ type VoiceQualityIssueJSON struct {
 	HopEvidence     string   `json:"hop_evidence,omitempty"`
 	DurationBuckets int      `json:"duration_buckets,omitempty"`
 	TotalBuckets    int      `json:"total_buckets,omitempty"`
+	Ongoing         bool     `json:"ongoing,omitempty"`
+	// Episodes are the individual stretches of time behind an incident
+	// finding, oldest first.
+	Episodes []VoiceEpisodeJSON `json:"episodes,omitempty"`
+}
+
+// VoiceEpisodeJSON is one stretch of time in which a direction was
+// silent or over a threshold.
+type VoiceEpisodeJSON struct {
+	Kind     string  `json:"kind"`
+	Start    string  `json:"start"`
+	End      string  `json:"end"`
+	Ongoing  bool    `json:"ongoing,omitempty"`
+	Peak     float64 `json:"peak,omitempty"`
+	Avg      float64 `json:"avg,omitempty"`
+	Severity string  `json:"severity"`
 }
 
 // RouteSignalJSON is one MTR route change / routing signal.
@@ -374,10 +424,9 @@ func ToVoicePairSummaryJSON(p probe.VoicePairSummary) VoicePairSummaryJSON {
 		b := ToBaselineDeltaJSON(*p.Baseline)
 		out.Baseline = &b
 	}
-	if p.Trends != nil {
-		t := ToVoiceTrendsJSON(*p.Trends)
-		out.Trends = &t
-	}
+	// p.Trends (the bucketed history) is deliberately not serialized per
+	// pair: at 15-minute buckets it is hundreds of points per direction,
+	// and the panel draws its timeline from the issues' episodes.
 	for _, s := range p.RouteSignals {
 		out.RouteSignals = append(out.RouteSignals, ToRouteSignalJSON(s))
 	}
@@ -395,7 +444,15 @@ func ToVoiceQualityIssueJSONList(in []probe.VoiceQualityIssue) []VoiceQualityIss
 
 // ToVoiceQualityIssueJSON converts one probe issue to JSON.
 func ToVoiceQualityIssueJSON(i probe.VoiceQualityIssue) VoiceQualityIssueJSON {
+	var eps []VoiceEpisodeJSON
+	for _, e := range i.Episodes {
+		eps = append(eps, VoiceEpisodeJSON{
+			Kind: e.Kind, Start: e.Start.UTC().Format(time.RFC3339), End: e.End.UTC().Format(time.RFC3339),
+			Ongoing: e.Ongoing, Peak: e.Peak, Avg: e.Avg, Severity: e.Severity,
+		})
+	}
 	return VoiceQualityIssueJSON{
+		Ongoing: i.Ongoing, Episodes: eps,
 		ID: i.ID, Severity: i.Severity, Title: i.Title, Category: i.Category,
 		AffectedPath: string(i.AffectedPath), TargetAgentName: i.TargetAgentName,
 		SuspectedCause: i.SuspectedCause, Evidence: i.Evidence, TimePattern: i.TimePattern,
@@ -468,6 +525,7 @@ func ToVoicePathMetricsJSON(p probe.VoicePathMetrics) VoicePathMetricsJSON {
 		MosContributingFactors: p.MosContributors, CongestionLevel: string(p.CongestionLevel),
 		MaxConsecutiveLoss: p.MaxConsecutiveLoss, TotalBursts: p.TotalBursts,
 		TotalPackets: p.TotalPackets, LostPackets: p.LostPackets,
+		CoveragePct: p.CoveragePct,
 	}
 }
 

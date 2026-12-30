@@ -164,14 +164,24 @@ func BuildAgentReportData(ctx context.Context, db *gorm.DB, ch *sqlDB, opts Agen
 		out.Summary.MOS = 0
 		out.Summary.RFactor = 0
 		out.Summary.Grade = "unknown"
-		out.Summary.VerdictTitle = "No voice data in this window"
-		out.Summary.VerdictText = fmt.Sprintf(
-			"Agent %s has no voice-quality probes with data in the %s window. "+
-				"This typically means no TrafficSim / bidirectional PING probes have produced "+
-				"samples yet — wait for the next cycle or check the probe configuration.",
-			summary.AgentName, opts.From.Format("2006-01-02"),
-		)
+		out.Issues = nil
+		window := fmt.Sprintf("%s to %s", opts.From.UTC().Format("Jan 2 15:04"), opts.To.UTC().Format("Jan 2 15:04 UTC"))
+		if summary.ConfiguredProbes == 0 {
+			out.Summary.VerdictTitle = "No voice probes are set up"
+			out.Summary.VerdictText = fmt.Sprintf(
+				"Agent %s has no enabled agent, simulated-traffic, ping or traceroute probes, and no other agent tests toward it. "+
+					"Add an agent probe to measure call quality on a path.", summary.AgentName)
+		} else {
+			out.Summary.VerdictTitle = "No results in this window"
+			out.Summary.VerdictText = fmt.Sprintf(
+				"%d probe(s) are set up for agent %s, but none of them returned results from %s. "+
+					"The agent or its targets were offline for the whole window, or the probes were only just created. "+
+					"Try a longer window to see the last results.",
+				summary.ConfiguredProbes, summary.AgentName, window)
+		}
 	}
+
+	out.Alerts = fetchReportAlerts(ctx, db, opts.AgentID, opts.ProbeID, opts.From, opts.To)
 
 	return out, nil
 }
@@ -195,7 +205,9 @@ func BuildWorkspaceReportData(ctx context.Context, db *gorm.DB, ch *sqlDB, works
 				ID:   workspaceID,
 				Name: workspaceName(ctx, db, workspaceID),
 			},
-			Window: fmt.Sprintf("%s – %s", from.Format("2006-01-02 15:04 MST"), to.Format("2006-01-02 15:04 MST")),
+			Window:     fmt.Sprintf("%s – %s", from.Format("2006-01-02 15:04 MST"), to.Format("2006-01-02 15:04 MST")),
+			WindowFrom: from.UTC().Format(time.RFC3339),
+			WindowTo:   to.UTC().Format(time.RFC3339),
 		},
 		Summary: VoiceReportSummaryJSON{
 			MOS:          0,
@@ -271,9 +283,14 @@ func BuildWorkspaceReportData(ctx context.Context, db *gorm.DB, ch *sqlDB, works
 
 	// Top issues: critical first, then warning, then info; limit to 25
 	// for the on-screen view (PDF can include all).
+	allIssues = dedupeIncidents(allIssues)
 	sort.SliceStable(allIssues, func(i, j int) bool {
+		if allIssues[i].Ongoing != allIssues[j].Ongoing {
+			return allIssues[i].Ongoing // what is happening now leads
+		}
 		return severityRank(allIssues[i].Severity) > severityRank(allIssues[j].Severity)
 	})
+	out.Summary.IncidentCount, out.Summary.OngoingCount = countIncidents(allIssues)
 	topIssues := allIssues
 	if len(topIssues) > 25 {
 		topIssues = topIssues[:25]
@@ -458,6 +475,14 @@ func aggregateCommonFailures(allIssues []probe.VoiceQualityIssue, pairs []probe.
 // category token.
 func commonFailureTitle(category string) string {
 	switch category {
+	case probe.EpisodeOutage:
+		return "Paths that stopped reporting"
+	case probe.EpisodeLoss:
+		return "Stretches of packet loss"
+	case probe.EpisodeJitter:
+		return "Stretches of high jitter"
+	case probe.EpisodeLatency:
+		return "Stretches slower than normal"
 	case "jitter_spike":
 		return "Jitter spikes across multiple paths"
 	case "packet_loss":
@@ -512,7 +537,9 @@ func buildReportMeta(opts AgentReportDataOpts, summary *probe.VoiceQualitySummar
 			ID:   summary.AgentID,
 			Name: summary.AgentName,
 		},
-		Window: fmt.Sprintf("%s to %s", opts.From.Format("2006-01-02"), opts.To.Format("2006-01-02")),
+		Window:     fmt.Sprintf("%s to %s", opts.From.Format("2006-01-02"), opts.To.Format("2006-01-02")),
+		WindowFrom: opts.From.UTC().Format(time.RFC3339),
+		WindowTo:   opts.To.UTC().Format(time.RFC3339),
 	}
 	if len(summary.Pairs) > 0 && summary.Pairs[0].Target.Name != "" {
 		t := summary.Pairs[0].Target
@@ -528,13 +555,103 @@ func buildReportMeta(opts AgentReportDataOpts, summary *probe.VoiceQualitySummar
 // buildReportSummary translates the agent voice quality rollup into
 // the flat `summary` block the template expects.
 func buildReportSummary(vq *probe.VoiceQualitySummary) VoiceReportSummaryJSON {
+	incidents, ongoing := countIncidents(vq.Issues)
 	return VoiceReportSummaryJSON{
-		MOS:          vq.OverallMos,
-		RFactor:      (vq.OverallMos - 1) * 25,
-		Grade:        vq.OverallGrade,
-		VerdictTitle: verdictTitle(vq),
-		VerdictText:  verdictText(vq),
+		MOS:              vq.OverallMos,
+		RFactor:          (vq.OverallMos - 1) * 25,
+		Grade:            vq.OverallGrade,
+		VerdictTitle:     verdictTitle(vq),
+		VerdictText:      verdictText(vq),
+		IncidentCount:    incidents,
+		OngoingCount:     ongoing,
+		ConfiguredProbes: vq.ConfiguredProbes,
 	}
+}
+
+// dedupeIncidents drops repeated incident findings. In a workspace rollup
+// the same path is seen from both ends (as one agent's return path and as
+// the other agent's inbound path), and its incidents must count once.
+func dedupeIncidents(issues []probe.VoiceQualityIssue) []probe.VoiceQualityIssue {
+	seen := make(map[string]bool)
+	out := issues[:0:0]
+	for _, i := range issues {
+		if len(i.Episodes) > 0 && i.ID != "" {
+			key := i.ID + "|" + i.TargetAgentName
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+		}
+		out = append(out, i)
+	}
+	return out
+}
+
+// countIncidents counts the incident findings (those backed by episodes)
+// that are worth leading with, and how many are still happening.
+func countIncidents(issues []probe.VoiceQualityIssue) (incidents, ongoing int) {
+	for _, i := range issues {
+		if len(i.Episodes) == 0 || i.Severity == "info" {
+			continue
+		}
+		incidents++
+		if i.Ongoing {
+			ongoing++
+		}
+	}
+	return incidents, ongoing
+}
+
+// fetchReportAlerts returns the alerts recorded for the agent (or one of
+// its probes) that fired inside the window or were still open during it.
+// Best-effort: a failed lookup leaves the section out of the report.
+func fetchReportAlerts(ctx context.Context, db *gorm.DB, agentID, probeID uint, from, to time.Time) []VoiceReportAlertJSON {
+	if db == nil || agentID == 0 {
+		return nil
+	}
+	type row struct {
+		ID          uint
+		TriggeredAt time.Time
+		ResolvedAt  *time.Time
+		Status      string
+		Severity    string
+		Metric      string
+		Value       float64
+		Threshold   float64
+		Message     string
+		ProbeID     *uint
+		ProbeType   string
+		ProbeTarget string
+	}
+	q := db.WithContext(ctx).Table("alerts").
+		Where("deleted_at IS NULL AND triggered_at < ?", to).
+		Where("(triggered_at >= ? OR resolved_at >= ? OR status <> ?)", from, from, "resolved")
+	if probeID != 0 {
+		q = q.Where("probe_id = ?", probeID)
+	} else {
+		q = q.Where("(agent_id = ? OR probe_id IN (SELECT id FROM probes WHERE agent_id = ?))", agentID, agentID)
+	}
+	var rows []row
+	if err := q.Order("triggered_at DESC").Limit(50).Scan(&rows).Error; err != nil {
+		return nil
+	}
+	out := make([]VoiceReportAlertJSON, 0, len(rows))
+	for _, r := range rows {
+		a := VoiceReportAlertJSON{
+			ID: r.ID, TriggeredAt: r.TriggeredAt.UTC().Format(time.RFC3339),
+			Status: r.Status, Severity: r.Severity, Metric: r.Metric,
+			Value: r.Value, Threshold: r.Threshold, Message: r.Message,
+			ProbeType: r.ProbeType, ProbeTarget: r.ProbeTarget,
+		}
+		if r.ResolvedAt != nil {
+			a.ResolvedAt = r.ResolvedAt.UTC().Format(time.RFC3339)
+		}
+		if r.ProbeID != nil {
+			a.ProbeID = *r.ProbeID
+		}
+		out = append(out, a)
+	}
+	return out
 }
 
 // buildReportMetrics translates a VoicePathMetrics into the per-pair
@@ -661,6 +778,24 @@ func buildReportTraceroute(ctx context.Context, ch *sqlDB, reporterID uint, path
 // helper functions
 
 func verdictTitle(vq *probe.VoiceQualitySummary) string {
+	// The grade is an average over the window. Incidents inside it change
+	// what the reader should take away, so they come first.
+	incidents, ongoing := countIncidents(vq.Issues)
+	switch {
+	case ongoing > 0:
+		for _, i := range vq.Issues {
+			if i.Ongoing && i.Category == probe.EpisodeOutage {
+				return "A monitored path has stopped reporting"
+			}
+		}
+		return "A problem is happening now"
+	case incidents > 0 && (vq.OverallGrade == "excellent" || vq.OverallGrade == "good"):
+		noun := "incidents"
+		if incidents == 1 {
+			noun = "incident"
+		}
+		return fmt.Sprintf("Good on average, with %d %s in this window", incidents, noun)
+	}
 	switch vq.OverallGrade {
 	case "excellent":
 		return "Excellent — enterprise-grade voice quality"

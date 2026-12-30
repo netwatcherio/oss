@@ -48,34 +48,11 @@ func ComputeAgentVoiceQuality(ctx context.Context, db *gorm.DB, ch *sql.DB, agen
 	// Get baseline (7 days before the analysis window)
 	baselineFrom := from.Add(-7 * 24 * time.Hour)
 
-	// Get owned probes (forward path)
-	probes, err := ListForAgent(ctx, db, ch, agentID)
+	// Owned probes (forward path), read from the database rather than the
+	// runtime expansion: see voiceProbesForAgent.
+	trafficSimProbes, agentProbes, err := voiceProbesForAgent(ctx, db, agentID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list probes for agent %d: %w", agentID, err)
-	}
-
-	// Separate TRAFFICSIM and AGENT probes (both are voice-relevant).
-	// AGENT probes include PING / MTR / TRAFFICSIM child expansions; when
-	// TRAFFICSIM data is missing we fall back to fetching PING-derived
-	// voice metrics so agents with no VoIP server still produce a
-	// meaningful report (rather than the empty-data fallback that
-	// rendered MOS=4.5 "excellent" with no pairs).
-	var trafficSimProbes []Probe
-	var agentProbes []Probe
-	for _, p := range probes {
-		if p.ID == 0 {
-			continue // Skip virtual probes
-		}
-		switch p.Type {
-		case TypeTrafficSim:
-			trafficSimProbes = append(trafficSimProbes, p)
-		case TypeAgent, TypePing, TypeMTR:
-			// MTR matters here: AGENT probes always expand an MTR
-			// child (PING is opt-in, TRAFFICSIM needs a server on the
-			// target), so for server-less targets the MTR child is
-			// often the only probe carrying per-cycle data.
-			agentProbes = append(agentProbes, p)
-		}
 	}
 
 	// Find return path probes (reverse AGENT probes from other agents
@@ -462,8 +439,6 @@ func ComputeAgentVoiceQuality(ctx context.Context, db *gorm.DB, ch *sql.DB, agen
 		timePattern = patterns
 	}
 
-	recommendation := buildVoiceQualityRecommendation(issues, worstForward, worstReturn)
-
 	probeList := make([]VoicePathMetrics, 0, len(forwardMetrics))
 	for _, m := range forwardMetrics {
 		probeList = append(probeList, *m)
@@ -477,6 +452,24 @@ func ComputeAgentVoiceQuality(ctx context.Context, db *gorm.DB, ch *sql.DB, agen
 	// any) attached. Pair-level issues are taken from perProbeIssues;
 	// for the typical single-pair case this is just one entry.
 	pairs := buildVoicePairSummaries(forwardMetrics, reverseMetrics, perProbeIssues, baselineByProbeID, reverseBaselineByProbeID, voiceProbes, agentObj, agentID, thresholds, pairNameByAgentID)
+
+	// What happened inside the window: silences and threshold crossings
+	// that the window averages above smooth away. These lead the issue
+	// list and the summary sentence.
+	incidents := applyVoiceIncidents(ctx, ch, pairs, from, to, thresholds)
+	issues = append(incidents, issues...)
+	recommendation := incidentRecommendation(incidents)
+	if recommendation == "" {
+		recommendation = buildVoiceQualityRecommendation(issues, worstForward, worstReturn)
+	}
+
+	configured := make(map[uint]bool)
+	for _, p := range voiceProbes {
+		configured[p.ID] = true
+	}
+	for _, j := range rapJobs {
+		configured[j.probe.ID] = true
+	}
 
 	// Pull workspace-level incidents for context. We re-use the helper
 	// from analysis.go that returns the full WorkspaceAnalysis and
@@ -505,6 +498,7 @@ func ComputeAgentVoiceQuality(ctx context.Context, db *gorm.DB, ch *sql.DB, agen
 		AggregateForward:   aggForward,
 		AggregateReturn:    aggReturn,
 		Probes:             probeList,
+		ConfiguredProbes:   len(configured),
 		Pairs:              pairs,
 		Trends:             trends,
 		BaselineComparison: baselineComparison,
