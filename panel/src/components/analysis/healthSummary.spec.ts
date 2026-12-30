@@ -28,6 +28,11 @@ describe('agents by health', () => {
 })
 
 describe('foldIssues', () => {
+  it('reads a workspace with no faults or incidents, which the API sends as null', () => {
+    expect(foldIssues(null, null)).toEqual([])
+    expect(foldIssues([incident({ id: 'x', title: 'Degradation from a to b' })], null)).toHaveLength(1)
+  })
+
   it('turns one failing destination into one row and absorbs its incident', () => {
     const faults: SharedFault[] = [
       { target: 'hub', probe_type: 'TRAFFICSIM', role: 'destination', failing: 3, total: 4, agents: ['a', 'b', 'c'] },

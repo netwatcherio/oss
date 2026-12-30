@@ -119,6 +119,13 @@ func ComputeWorkspaceAnalysis(ctx context.Context, ch *sql.DB, pg *gorm.DB, work
 		}
 	}
 
+	// Empty lists go out as [], not null: the panel iterates them.
+	if incidents == nil {
+		incidents = []DetectedIncident{}
+	}
+	if sharedFaults == nil {
+		sharedFaults = []SharedFault{}
+	}
 	return &WorkspaceAnalysis{
 		WorkspaceID:   workspaceID,
 		OverallHealth: overallHealth,
@@ -210,6 +217,9 @@ func summarizeAgents(
 
 	for _, d := range drafts {
 		probeEntries := d.entries
+		if probeEntries == nil {
+			probeEntries = []ProbeHealthEntry{}
+		}
 
 		var agentHealth HealthVector
 		var dataGap bool

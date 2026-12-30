@@ -164,7 +164,7 @@ export interface WorkspaceAnalysis {
     status: StatusSummary
     incidents: DetectedIncident[]
     agents: AgentHealthSummary[]
-    shared_faults?: SharedFault[]
+    shared_faults?: SharedFault[] | null
     total_probes: number
     total_agents: number
     generated_at: string

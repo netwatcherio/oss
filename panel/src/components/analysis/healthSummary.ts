@@ -89,7 +89,10 @@ const PROBE_NAME: Record<string, string> = {
  * that are not reporting become one row; an agent's "health degraded" notice
  * is dropped because the agent list below already shows its score.
  */
-export function foldIssues(incidents: DetectedIncident[] = [], faults: SharedFault[] = []): IssueRow[] {
+export function foldIssues(incidentList?: DetectedIncident[] | null, faultList?: SharedFault[] | null): IssueRow[] {
+  // The API sends null, not [], for a list with nothing in it.
+  const incidents = incidentList ?? []
+  const faults = faultList ?? []
   const rows: IssueRow[] = []
   const used = new Set<string>()
 
@@ -100,7 +103,7 @@ export function foldIssues(incidents: DetectedIncident[] = [], faults: SharedFau
   for (const [target, group] of byTarget) {
     const inbound = group.filter(f => f.role === 'destination')
     const outbound = group.filter(f => f.role !== 'destination')
-    const agents = unique(group.flatMap(f => f.agents))
+    const agents = unique(group.flatMap(f => f.agents ?? []))
     const total = Math.max(...group.map(f => f.total))
     const types = unique(group.map(f => PROBE_NAME[f.probe_type] || f.probe_type)).join(' and ')
     // The incident for the same far end, and any raised for its own paths.
