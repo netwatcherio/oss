@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { primaryProbe } from '@/utils/probeGrouping';
+import { reversePathStatus, reverseLastRun, sampleText, sampleTitle, type ReversePathStats } from '@/utils/pathSamples';
 import { computed, ref } from 'vue';
 import type { Agent, Probe } from '@/types';
 import { useAgentStatus, type AgentStatusTier } from '@/composables/useAgentStatus';
@@ -48,6 +49,8 @@ interface Props {
    */
   reverseGroups?: ProbeGroup[];
   groupStats: Record<string, ProbeGroupStats>;
+  /** Latest results for each reverse group, both directions. */
+  reverseStats?: Record<string, ReversePathStats>;
   targetAgents: Record<number, Agent>;
   agentNames: Record<number, string>;
   workspaceId: string | number;
@@ -75,10 +78,6 @@ function getStatusIcon(status?: string): string {
     default: return 'bi-question-circle';
   }
 }
-
-const anyBidirectional = computed(() => {
-  return (props.reverseGroups ?? []).some(g => g.reverseOwner?.bidirectional);
-});
 
 // ── Detailed analysis modal ────────────────────────────────────────────
 // ProbeHealthPopup's footer "View Detailed Analysis" emits `view-detail` but
@@ -258,21 +257,20 @@ function closeDetail() {
     >
       <div class="section-header">
         <h5 class="section-title">
-          <i class="bi bi-link-45deg"></i>
-          Probes Targeting This Agent
+          <i class="bi bi-arrow-down-left-circle"></i>
+          Monitored by other agents
         </h5>
         <span class="badge bg-secondary">{{ reverseGroups?.length ?? 0 }}</span>
       </div>
       <p class="section-subtitle text-muted">
-        These probes are configured on other agents and target this one.
-        <span v-if="anyBidirectional">Bidirectional ones will run return-path tests against this agent automatically.</span>
-        <span v-else>None are bidirectional, so this agent is not running anything for them.</span>
+        Other agents test their path to this one. Inbound is their path here; return is this agent's path back. Edit these on the agent that runs them.
       </p>
       <div class="probes-grid">
         <div
           v-for="g in reverseGroups"
           :key="g.key"
-          class="probe-card reverse-probe-card"
+          class="probe-card"
+          :class="{'has-issues': reversePathStatus(reverseStats?.[g.key]) === 'critical'}"
         >
           <router-link
             v-if="g.reverseOwner"
@@ -280,42 +278,48 @@ function closeDetail() {
             class="probe-link"
           >
             <div class="probe-header">
-              <div class="probe-icon reverse-icon">
-                <i class="bi bi-link-45deg"></i>
+              <div class="probe-icon">
+                <i class="bi bi-robot"></i>
               </div>
               <div class="probe-status">
-                <i class="bi bi-box-arrow-up-right reverse-external"></i>
+                <i :class="`bi ${getStatusIcon(reversePathStatus(reverseStats?.[g.key]))} ${getStatusColor(reversePathStatus(reverseStats?.[g.key]))}`"></i>
               </div>
             </div>
 
             <div class="probe-content">
-              <h6 class="probe-title">
-                <span class="reverse-owner-label">Configured on</span>
-                <span class="reverse-owner-name">{{ g.reverseOwner.agentName }}</span>
-              </h6>
+              <h6 class="probe-title">{{ g.reverseOwner.agentName }}</h6>
 
               <div class="probe-types">
-                <span
-                  v-for="t in g.types"
-                  :key="t"
-                  class="probe-type-badge"
-                >
-                  {{ t }} ({{ g.perType[t].count }})
-                </span>
+                <span class="probe-type-badge">Runs on {{ g.reverseOwner.agentName }}</span>
+                <span class="probe-type-badge">{{ g.reverseOwner.bidirectional ? 'Both directions' : 'One way' }}</span>
               </div>
 
               <div class="probe-stats">
-                <div class="probe-stat">
-                  <i
-                    :class="g.reverseOwner.bidirectional ? 'bi bi-arrow-left-right' : 'bi bi-arrow-right'"
-                  ></i>
-                  <span v-if="g.reverseOwner.bidirectional">Bidirectional — return-path probes are auto-generated</span>
-                  <span v-else>One-way — this agent is not running return-path tests</span>
+                <div v-if="reverseStats?.[g.key]?.isLoading" class="probe-stat">
+                  <i class="bi bi-arrow-repeat spin-animation"></i>
+                  <span>Loading stats...</span>
                 </div>
+                <template v-else>
+                  <div class="probe-stat" :class="{ 'text-muted': !reverseStats?.[g.key]?.inbound }">
+                    <i class="bi bi-arrow-down-left"></i>
+                    <span v-if="reverseStats?.[g.key]?.inbound" :title="sampleTitle(reverseStats[g.key].inbound!)">Inbound: {{ sampleText(reverseStats[g.key].inbound!) }}</span>
+                    <span v-else>Inbound: no results yet</span>
+                  </div>
+                  <div class="probe-stat" :class="{ 'text-muted': !reverseStats?.[g.key]?.outbound }">
+                    <i class="bi bi-arrow-up-right"></i>
+                    <span v-if="reverseStats?.[g.key]?.outbound" :title="sampleTitle(reverseStats[g.key].outbound!)">Return: {{ sampleText(reverseStats[g.key].outbound!) }}</span>
+                    <span v-else-if="g.reverseOwner.bidirectional">Return: no results yet</span>
+                    <span v-else>Return: not tested</span>
+                  </div>
+                  <div class="probe-stat" v-if="reverseLastRun(reverseStats?.[g.key])">
+                    <i class="bi bi-clock"></i>
+                    <span>Last result {{ since(reverseLastRun(reverseStats?.[g.key])!, true) }}</span>
+                  </div>
+                </template>
               </div>
             </div>
 
-            <i class="bi bi-box-arrow-up-right probe-arrow reverse-arrow"></i>
+            <i class="bi bi-chevron-right probe-arrow"></i>
           </router-link>
         </div>
       </div>
@@ -398,46 +402,12 @@ function closeDetail() {
 /* --- Reverse probes section --- */
 .reverse-probes-section {
   margin-top: 1.5rem;
-  padding-top: 1.25rem;
-  border-top: 1px dashed var(--bs-border-color);
 }
 
 .reverse-probes-section .section-subtitle {
   font-size: 0.85rem;
-  margin-bottom: 0.75rem;
-}
-
-.reverse-probe-card {
-  border-style: dashed;
-  opacity: 0.95;
-}
-
-.reverse-icon {
-  background: var(--bs-info-bg-subtle);
-  color: var(--bs-info);
-}
-
-.reverse-arrow {
-  color: var(--bs-info);
-}
-
-.reverse-external {
-  font-size: 0.9rem;
-  color: var(--bs-info);
-}
-
-.reverse-owner-label {
-  display: block;
-  font-size: 0.7rem;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--bs-secondary);
-}
-
-.reverse-owner-name {
-  display: block;
-  color: var(--bs-body-color);
+  margin: 0.75rem 0 0;
+  padding: 0 1.25rem;
 }
 
 /* --- Detailed analysis modal (mirrors Probe.vue) --- */

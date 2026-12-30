@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { trafficSample, pingSample, reversePathStatus, type ReversePathStats } from '@/utils/pathSamples';
 import {onMounted, onUnmounted, reactive, computed, ref, watch} from "vue";
 import type { HealthVector } from "@/components/analysis/types";
 import type {
@@ -367,10 +368,35 @@ const targetChips = computed(() => state.targetGroups.map(g => {
     latency: st?.hasData && st.avgResponseTime !== undefined ? `${Math.round(st.avgResponseTime)} ms` : '',
     to: `/workspaces/${state.workspace.id}/agents/${state.agent.id}/probes/${primaryProbe(g.probes)?.id || ''}`,
   };
-}).sort((a, b) => severityOf(b.status) - severityOf(a.status)));
+}));
+
+// Paths other agents test toward this one count too: they are part of how
+// this agent is doing, and the controller's score already includes them. An
+// agent this one also tests is left out, since that path is counted above.
+const inboundChips = computed(() => {
+  const owned = new Set(state.targetGroups.filter(g => g.kind === 'agent').map(g => Number(g.id)));
+  return state.reverseGroups
+    .filter(g => g.reverseOwner && !owned.has(g.reverseOwner.agentId))
+    .map(g => {
+      const st = state.reverseStats[g.key];
+      const path = reversePathStatus(st);
+      const status: LinkStatus = path === 'warning' ? 'degraded' : path;
+      const rtt = st?.inbound?.rtt ?? st?.outbound?.rtt;
+      return {
+        key: g.key,
+        label: g.reverseOwner!.agentName,
+        status,
+        latency: rtt !== undefined ? `${Math.round(rtt)} ms` : '',
+        to: `/workspaces/${g.reverseOwner!.workspaceId}/agents/${g.reverseOwner!.agentId}/probes/${primaryProbe(g.probes)?.id || ''}`,
+      };
+    });
+});
+
+const allChips = computed(() =>
+  [...targetChips.value, ...inboundChips.value].sort((a, b) => severityOf(b.status) - severityOf(a.status)));
 
 const targetVerdict = computed(() => {
-  const chips = targetChips.value;
+  const chips = allChips.value;
   const name = state.agent.name || 'This agent';
   if (!isOnline.value && state.agent.initialized) {
     return {
@@ -547,6 +573,35 @@ async function fetchTrafficSimStat(workspaceId: string, agentId: string, probe: 
   return combineTrafficSimDirections(probe.id, directions);
 }
 
+// Latest results for probes other agents run toward this one. Both directions
+// are stored under the owner's probe ID: the owner reports its tests toward
+// this agent, and this agent reports the return path.
+async function loadReverseStats(groups: ProbeGroupByTarget[], thisAgentId: string) {
+  for (const g of groups) state.reverseStats[g.key] = { isLoading: true };
+  await Promise.all(groups.map(async (g) => {
+    const owner = g.reverseOwner;
+    const probe = primaryProbe(g.probes);
+    if (!owner || !probe) { state.reverseStats[g.key] = {}; return; }
+    const read = async (reporterId: number | string) => {
+      for (const type of ['TRAFFICSIM', 'PING'] as const) {
+        try {
+          const latest = await ProbeDataService.latest(String(owner.workspaceId), { type, agentId: String(reporterId), probeId: probe.id });
+          const sample = latest?.payload
+            ? (type === 'TRAFFICSIM' ? trafficSample(latest.payload, latest.created_at) : pingSample(latest.payload, latest.created_at))
+            : null;
+          if (sample) return sample;
+        } catch { /* nothing of this type from this agent yet */ }
+      }
+      return null;
+    };
+    const [inbound, outbound] = await Promise.all([
+      read(owner.agentId),
+      owner.bidirectional ? read(thisAgentId) : Promise.resolve(null),
+    ]);
+    state.reverseStats[g.key] = { inbound, outbound };
+  }));
+}
+
 // Fetch real probe statistics using the latest endpoint. AGENT probes prefer
 // TrafficSim stats (forward + return path); PING is the fallback when no
 // TrafficSim data exists (target has no server, probe type is PING, etc.).
@@ -721,6 +776,7 @@ let state = reactive({
 
   // Group stats
   groupStats: {} as Record<string, ProbeGroupStats>,
+  reverseStats: {} as Record<string, ReversePathStats>,
   pingStats: [] as PingStats[],
   loadingPingStats: true,
 
@@ -1098,6 +1154,7 @@ onMounted(async () => {
   ProbeService.listReverse(workspaceID, agentID)
       .then((rvList) => {
         state.reverseGroups = groupReverseProbesByOwner(rvList || []);
+        void loadReverseStats(state.reverseGroups, agentID);
       })
       .catch(err => {
         console.warn('Failed to load reverse probes:', err);
@@ -1149,8 +1206,8 @@ onMounted(async () => {
       :detail="targetVerdict.detail"
       :context="`Measured from ${state.agent.name}${state.agent.location ? ' · ' + state.agent.location : ''}`"
     >
-      <ul v-if="targetChips.length" class="target-chips" aria-label="Monitored targets">
-        <li v-for="c in targetChips" :key="c.key">
+      <ul v-if="allChips.length" class="target-chips" aria-label="Monitored paths">
+        <li v-for="c in allChips" :key="c.key">
           <router-link :to="c.to" class="target-chip" :class="`target-chip--${c.status}`">
             <i class="bi" :class="STATUS_ICON[c.status]" aria-hidden="true"></i>
             <span class="target-chip__name">{{ c.label }}</span>
@@ -1215,6 +1272,7 @@ onMounted(async () => {
         :total-probes="totalProbesCount"
         :target-groups="state.targetGroups"
         :reverse-groups="state.reverseGroups"
+        :reverse-stats="state.reverseStats"
         :group-stats="state.groupStats"
         :target-agents="state.targetAgents"
         :agent-names="state.agentNames"
