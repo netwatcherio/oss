@@ -232,6 +232,14 @@ func buildHealthMeshWith(
 			}
 		}
 
+		// Trouble on a path toward an agent that is not reporting belongs to
+		// that agent, whether or not the path has gone fully quiet: what still
+		// answers at its address is usually the router in front of it.
+		if faultAt == "" && !online(pk.dst) && online(pk.src) && h.Grade != "unknown" && h.OverallHealth < troubledPathScore {
+			faultAt = "destination"
+			h.Summary = strings.TrimSpace(h.Summary + fmt.Sprintf(" %s is offline, so this counts against it alone.", agentByID[pk.dst].Name))
+		}
+
 		types := p.testTypes()
 		breakdown := make([]MeshProbeBreakdown, 0, len(types))
 		for _, t := range types {
@@ -271,6 +279,7 @@ func buildHealthMeshWith(
 	nodes := make([]AgentMeshNode, 0, len(agents))
 	var scores []float64
 	troubledNodes := 0
+	offlineNodes := map[uint]bool{}
 	for _, a := range agents {
 		n := AgentMeshNode{
 			AgentID:   a.ID,
@@ -288,7 +297,15 @@ func buildHealthMeshWith(
 		}
 		n.LinkCount = n.OutCount + n.InCount
 		n.Health = scoreMeshNode(a.ID, links)
-		if n.Health.Grade != "unknown" {
+		if !n.IsOnline && n.LinkCount > 0 {
+			// Scored as the health summary scores it: offline, and counted
+			// beside the mesh score instead of averaged into it.
+			n.Health = HealthVector{
+				RouteStability: 100, MosScore: 1.0, OverallHealth: 0, Grade: gradeFromScore(0), LimitedBy: "offline",
+				Summary: "The agent is offline, so nothing is being measured from it.",
+			}
+			offlineNodes[a.ID] = true
+		} else if n.Health.Grade != "unknown" {
 			scores = append(scores, n.Health.OverallHealth)
 			if n.Health.OverallHealth < 55 {
 				troubledNodes++
@@ -302,7 +319,7 @@ func buildHealthMeshWith(
 		Nodes:         nodes,
 		Links:         links,
 		Faults:        faults,
-		OverallHealth: scoreMesh(scores, troubledNodes, links, faults),
+		OverallHealth: scoreMesh(scores, troubledNodes, links, faults, offlineNodes),
 		GeneratedAt:   time.Now().UTC(),
 	}
 }
@@ -508,49 +525,77 @@ func scoreMeshNode(id uint, links []AgentMeshLink) HealthVector {
 	return h
 }
 
-// scoreMesh is the mesh-wide score: the average of the scored agents, held
-// down while any agent needs attention and further while one is at fault for
-// most of its paths.
-func scoreMesh(scores []float64, troubledNodes int, links []AgentMeshLink, faults []MeshFault) HealthVector {
+// scoreMesh is the mesh-wide score: the average of the agents that are
+// reporting, held down while any of them needs attention and further while
+// one is at fault for most of its paths. An agent that is not reporting is
+// counted beside the score, as in the health summary: its paths are its own
+// outage and say nothing about the agents that are up.
+func scoreMesh(scores []float64, troubledNodes int, links []AgentMeshLink, faults []MeshFault, offline map[uint]bool) HealthVector {
 	h := HealthVector{Grade: "unknown", RouteStability: 100, MosScore: 1.0, Summary: "No agent in this workspace tests another agent yet."}
 	if len(scores) == 0 {
-		if len(links) > 0 {
+		switch {
+		case len(offline) > 0:
+			h.Summary = "No agent that tests another agent is reporting."
+		case len(links) > 0:
 			h.Summary = "No path between agents has enough data to score."
 		}
 		return h
 	}
-	troubledLinks := 0
+	troubledLinks, offlineLinks := 0, 0
 	for i := range links {
-		if links[i].Health.OverallHealth < 55 {
+		l := &links[i]
+		if offline[l.SourceAgentID] || offline[l.TargetAgentID] {
+			offlineLinks++
+			continue
+		}
+		if l.Health.OverallHealth < 55 {
 			troubledLinks++
 		}
 	}
+	live := len(links) - offlineLinks
 	h.OverallHealth = clampScore(avg(scores))
 	switch {
+	case live == 0:
+		h.Summary = "Every path between agents has an offline agent at one end."
 	case troubledLinks == 0:
-		h.Summary = fmt.Sprintf("All %d paths between agents are fair or better.", len(links))
+		h.Summary = fmt.Sprintf("All %d paths between reporting agents are fair or better.", live)
 	case troubledLinks == 1:
-		h.Summary = fmt.Sprintf("1 of %d paths between agents needs attention.", len(links))
+		h.Summary = fmt.Sprintf("1 of %d paths between reporting agents needs attention.", live)
 	default:
-		h.Summary = fmt.Sprintf("%d of %d paths between agents need attention.", troubledLinks, len(links))
+		h.Summary = fmt.Sprintf("%d of %d paths between reporting agents need attention.", troubledLinks, live)
 	}
-	if troubledNodes > 0 && h.OverallHealth > workspaceTroubledCap {
+	if (troubledNodes > 0 || len(offline) > 0) && h.OverallHealth > workspaceTroubledCap {
 		h.OverallHealth = workspaceTroubledCap
 		h.LimitedBy = "worst_agent"
+		if troubledNodes == 0 {
+			h.LimitedBy = "offline"
+		}
 	}
-	if len(faults) > 0 {
-		f := faults[0]
+	var atFault []MeshFault
+	for _, f := range faults {
+		if !offline[f.AgentID] {
+			atFault = append(atFault, f)
+		}
+	}
+	if len(atFault) > 0 {
+		f := atFault[0]
 		h.Summary += fmt.Sprintf(" %s is at fault for %d of the %d paths it shares.", f.AgentName, f.Failing, f.Total)
 		switch {
-		case len(faults) == 2:
-			h.Summary += fmt.Sprintf(" So is %s.", faults[1].AgentName)
-		case len(faults) > 2:
-			h.Summary += fmt.Sprintf(" So are %d other agents.", len(faults)-1)
+		case len(atFault) == 2:
+			h.Summary += fmt.Sprintf(" So is %s.", atFault[1].AgentName)
+		case len(atFault) > 2:
+			h.Summary += fmt.Sprintf(" So are %d other agents.", len(atFault)-1)
 		}
 		if h.OverallHealth > workspaceSharedFaultCap {
 			h.OverallHealth = workspaceSharedFaultCap
 			h.LimitedBy = "agent_fault"
 		}
+	}
+	switch n := len(offline); {
+	case n == 1:
+		h.Summary += fmt.Sprintf(" 1 agent is not reporting and is not scored; its %d paths count against it alone.", offlineLinks)
+	case n > 1:
+		h.Summary += fmt.Sprintf(" %d agents are not reporting and are not scored; their %d paths count against them alone.", n, offlineLinks)
 	}
 	h.Grade = gradeFromScore(h.OverallHealth)
 	return h

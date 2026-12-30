@@ -126,6 +126,13 @@ When the far end is an agent that is offline, the outage is that agent's:
 - In the health mesh, paths to and from an offline agent score 0 and are charged
   to it alone. Its peers keep the score their other paths earn.
 
+The same holds for a path toward an offline agent that is in trouble (under 55)
+without having gone fully quiet. A traceroute toward its address often still
+gets the odd reply from the router in front of it; that is not the tester's
+problem. In both views the offline agent scores 0, is counted beside the
+workspace score instead of averaged into it, and holds that score at 89
+(`limited_by: offline`). It does not count as an agent at fault.
+
 The probe page applies the same check to the period on screen
 (`findOutage` in `panel/src/utils/metricGuide.ts`): the verdict reads "No results
 from *agent* since 11:10" or "*target* stopped responding at 11:10", and the
@@ -214,8 +221,9 @@ points there, and is marked `fault_at`:
 
 With only two agents, or when both ends fail broadly, the path counts against
 both. The mesh lists each agent at fault in `faults`, split by direction. The
-mesh score is the average of its agents, held at 89 while any agent is poor
-or worse and at 54 while an agent is at fault (`limited_by: agent_fault`).
+mesh score is the average of its reporting agents, held at 89 while any agent
+is poor, worse or not reporting, and at 54 while a reporting agent is at fault
+(`limited_by: agent_fault`).
 
 The view shows the score and its reason, the agents at fault, a ring with one
 band per path, each agent with the paths it tests and the paths that test it,
