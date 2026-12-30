@@ -1,0 +1,57 @@
+# Keeps dependencies current. Minor and patch updates arrive as one grouped
+# pull request per area each week; major versions come one at a time so each
+# can be reviewed on its own.
+#
+# The agent is a separate repository (a submodule here) and needs its own
+# Dependabot configuration there.
+
+version: 2
+
+updates:
+  - package-ecosystem: gomod
+    directory: /controller
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      go-minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: npm
+    directory: /panel
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      panel-minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: npm
+    directory: /landingpage
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    groups:
+      landingpage-minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: docker
+    directories:
+      - /controller
+      - /panel
+      - /landingpage
+    schedule:
+      interval: weekly
+      day: monday
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]

@@ -67,7 +67,7 @@ graph TB
 
 | Attribute | Details |
 |-----------|---------|
-| **Language** | Go 1.21+ |
+| **Language** | Go 1.26+ |
 | **Framework** | [Iris](https://github.com/kataras/iris) |
 | **Databases** | PostgreSQL (GORM) + ClickHouse |
 | **Location** | `/controller/` |
