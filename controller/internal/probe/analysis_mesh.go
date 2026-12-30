@@ -120,7 +120,8 @@ func ComputeWorkspaceHealthMesh(ctx context.Context, ch *sql.DB, pg *gorm.DB, wo
 	}
 	runBounded(ctx, len(fetches), len(fetches), func(i int) { fetches[i]() })
 
-	mesh := buildHealthMesh(agents, pingMetrics, mtrMetrics, trafficMetrics)
+	netInfo := netInfoForAgents(ctx, ch, agentIDs, time.Now().UTC().Add(-agentGeoLookback))
+	mesh := buildHealthMeshWith(agents, netInfo, pingMetrics, mtrMetrics, trafficMetrics)
 	mesh.WorkspaceID = workspaceID
 	return mesh, nil
 }
@@ -129,30 +130,6 @@ func ComputeWorkspaceHealthMesh(ctx context.Context, ch *sql.DB, pg *gorm.DB, wo
 type meshPairKey struct {
 	src uint
 	dst uint
-}
-
-// meshTypeAccum accumulates sample-weighted metrics for one probe type
-// within one pair. Metrics are never blended across probe types — each
-// type keeps its own fidelity.
-type meshTypeAccum struct {
-	latencySum float64 // Σ latency × samples
-	lossSum    float64
-	jitterSum  float64
-	samples    int
-}
-
-// meshPairAccum holds the per-probe-type buckets for one pair.
-type meshPairAccum struct {
-	byType map[string]*meshTypeAccum
-}
-
-func (a *meshTypeAccum) metrics() ProbeMetrics {
-	return ProbeMetrics{
-		AvgLatency:  a.latencySum / float64(a.samples),
-		PacketLoss:  a.lossSum / float64(a.samples),
-		JitterAvg:   a.jitterSum / float64(a.samples),
-		SampleCount: a.samples,
-	}
 }
 
 // MTR influence tuning. MTR loss/jitter never enters the base score
@@ -196,144 +173,39 @@ func buildHealthMesh(
 	mtrMetrics map[string]mtrStats,
 	trafficMetrics map[string]trafficStats,
 ) *WorkspaceHealthMesh {
+	return buildHealthMeshWith(agents, nil, pingMetrics, mtrMetrics, trafficMetrics)
+}
+
+// buildHealthMeshWith also takes the agents' latest NETINFO, so a probe that
+// names an agent's address is read as a path to that agent.
+func buildHealthMeshWith(
+	agents []agentInfo,
+	netInfo map[uint]*netInfoPayload,
+	pingMetrics map[string]pingStats,
+	mtrMetrics map[string]mtrStats,
+	trafficMetrics map[string]trafficStats,
+) *WorkspaceHealthMesh {
 	agentByID := make(map[uint]agentInfo, len(agents))
 	for _, a := range agents {
 		agentByID[a.ID] = a
 	}
 
-	pairs := make(map[meshPairKey]*meshPairAccum)
-	accumulate := func(key string, targetAgent uint, probeType string, latency, loss, jitter float64, samples int) {
-		if samples <= 0 {
-			return
-		}
-		i := strings.IndexByte(key, ':')
-		if i <= 0 {
-			return
-		}
-		var srcID uint64
-		if _, err := fmt.Sscanf(key[:i], "%d", &srcID); err != nil {
-			return
-		}
-		src := uint(srcID)
-		if _, ok := agentByID[src]; !ok {
-			return
-		}
-		if _, ok := agentByID[targetAgent]; !ok || targetAgent == 0 || targetAgent == src {
-			return
-		}
-		pk := meshPairKey{src: src, dst: targetAgent}
-		acc, ok := pairs[pk]
-		if !ok {
-			acc = &meshPairAccum{byType: make(map[string]*meshTypeAccum)}
-			pairs[pk] = acc
-		}
-		ta, ok := acc.byType[probeType]
-		if !ok {
-			ta = &meshTypeAccum{}
-			acc.byType[probeType] = ta
-		}
-		w := float64(samples)
-		ta.latencySum += latency * w
-		ta.lossSum += loss * w
-		ta.jitterSum += jitter * w
-		ta.samples += samples
-	}
-
-	// How each pair's results end, per probe type.
-	outages := make(map[meshPairKey]map[string]*PathOutage)
-	noteOutage := func(key string, targetAgent uint, probeType string, o *PathOutage) {
-		if o == nil {
-			return
-		}
-		var srcID uint64
-		if i := strings.IndexByte(key, ':'); i > 0 {
-			fmt.Sscanf(key[:i], "%d", &srcID)
-		}
-		pk := meshPairKey{src: uint(srcID), dst: targetAgent}
-		if outages[pk] == nil {
-			outages[pk] = make(map[string]*PathOutage)
-		}
-		outages[pk][probeType] = o
-	}
+	paths := rollupPaths(agentByID, agentAddressIndex(agentByID, netInfo), pingMetrics, mtrMetrics, trafficMetrics)
 	online := func(id uint) bool { return time.Since(agentByID[id].LastSeenAt) < time.Minute }
-
-	for key, s := range pingMetrics {
-		accumulate(key, s.TargetAgent, "PING", s.AvgLatency, s.PacketLoss, 0, s.Count)
-		noteOutage(key, s.TargetAgent, "PING", s.Outage)
-	}
-	// Pairs whose traceroutes never arrived, with how many were tried.
-	deadEndTraces := make(map[meshPairKey]int)
-	for key, s := range mtrMetrics {
-		accumulate(key, s.TargetAgent, "MTR", s.AvgLatency, s.PacketLoss, s.Jitter, s.Count)
-		// Only read when traceroute is the pair's sole test, so there is no
-		// other test to weigh it against.
-		noteOutage(key, s.TargetAgent, "MTR", s.Outage)
-		if s.Count > 0 && s.Reached == 0 {
-			var srcID uint64
-			if i := strings.IndexByte(key, ':'); i > 0 {
-				fmt.Sscanf(key[:i], "%d", &srcID)
-			}
-			deadEndTraces[meshPairKey{src: uint(srcID), dst: s.TargetAgent}] += s.Count
-		}
-	}
-	for key, s := range trafficMetrics {
-		accumulate(key, s.TargetAgent, "TRAFFICSIM", s.AvgRTT, s.PacketLoss, 0, s.Count)
-		noteOutage(key, s.TargetAgent, "TRAFFICSIM", s.Outage)
-	}
 
 	// Links: one per directed pair, worst health first so the chord
 	// renderer can paint problem ribbons on top.
-	links := make([]AgentMeshLink, 0, len(pairs))
-	for pk, acc := range pairs {
-		// Base source priority: TRAFFICSIM is the highest-fidelity signal
-		// (real UDP flow with loss/jitter), PING is the fallback base,
-		// MTR is only the base when it's the sole signal — otherwise it
-		// influences the score via a bounded penalty below.
-		baseSource := ""
-		for _, candidate := range []string{"TRAFFICSIM", "PING", "MTR"} {
-			if _, ok := acc.byType[candidate]; ok {
-				baseSource = candidate
-				break
-			}
+	links := make([]AgentMeshLink, 0, len(paths))
+	for _, p := range sortedPaths(paths) {
+		if p.Key.agent == 0 || p.Base == "" {
+			continue // not a path between two agents
 		}
-		if baseSource == "" {
-			continue
-		}
-
-		m := acc.byType[baseSource].metrics()
-		deadEnd := deadEndTraces[pk]
-		var h HealthVector
-		if baseSource == "MTR" {
-			// Traceroute is the only witness, so whether it arrived matters.
-			in := healthInput{Metrics: m, RouteStability: noRouteData}
-			if deadEnd > 0 {
-				in.Metrics = ProbeMetrics{}
-				in.Trace = &traceReach{Traces: deadEnd}
-			}
-			h = scoreHealth(in)
-		} else {
-			h = computeHealthVector(m, noRouteData)
-		}
-
-		// MTR influence: bounded penalty on top of the base score when
-		// MTR isn't itself the base. Keeps noisy last-hop MTR loss out
-		// of the score while still letting sustained path problems show.
-		var penalty float64
-		// A traceroute that dead-ends while the base test gets through only
-		// shows the target ignoring traceroute probes: no penalty.
-		if baseSource != "MTR" && deadEnd == 0 {
-			if mtr, ok := acc.byType["MTR"]; ok {
-				penalty = mtrInfluencePenalty(mtr.metrics())
-			}
-		}
-		if penalty > 0 {
-			h.OverallHealth = clampScore(h.OverallHealth - penalty)
-			h.Grade = gradeFromScore(h.OverallHealth)
-		}
+		pk := meshPairKey{src: p.Key.src, dst: p.Key.agent}
+		h := p.Health
 
 		// How the period ends outranks its average: a path that stopped
 		// answering, or whose agent stopped reporting, is not working now.
-		outage := outages[pk][baseSource]
+		outage := p.Outage
 		faultAt := ""
 		if outage != nil {
 			switch outage.Kind {
@@ -360,19 +232,11 @@ func buildHealthMesh(
 			}
 		}
 
-		types := make([]string, 0, len(acc.byType))
-		breakdown := make([]MeshProbeBreakdown, 0, len(acc.byType))
-		totalSamples := 0
-		for t, ta := range acc.byType {
-			types = append(types, t)
-			breakdown = append(breakdown, MeshProbeBreakdown{Type: t, Metrics: ta.metrics()})
-			totalSamples += ta.samples
+		types := p.testTypes()
+		breakdown := make([]MeshProbeBreakdown, 0, len(types))
+		for _, t := range types {
+			breakdown = append(breakdown, MeshProbeBreakdown{Type: t, Metrics: p.Tests[t].Metrics})
 		}
-		sort.Strings(types)
-		sort.Slice(breakdown, func(i, j int) bool { return breakdown[i].Type < breakdown[j].Type })
-		// Total samples across every probe type on this path — used for
-		// ribbon width and node weighting.
-		m.SampleCount = totalSamples
 
 		links = append(links, AgentMeshLink{
 			SourceAgentID:   pk.src,
@@ -380,13 +244,15 @@ func buildHealthMesh(
 			TargetAgentID:   pk.dst,
 			TargetAgentName: agentByID[pk.dst].Name,
 			Health:          h,
-			Metrics:         m,
-			ProbeTypes:      types,
-			BaseSource:      baseSource,
-			MtrPenalty:      penalty,
-			ProbeMetrics:    breakdown,
-			FaultAt:         faultAt,
-			Outage:          outage,
+			// SampleCount is the total across every probe type on this path,
+			// used for ribbon width and node weighting.
+			Metrics:      p.Metrics,
+			ProbeTypes:   types,
+			BaseSource:   p.Base,
+			MtrPenalty:   p.MtrPenalty,
+			ProbeMetrics: breakdown,
+			FaultAt:      faultAt,
+			Outage:       outage,
 		})
 	}
 

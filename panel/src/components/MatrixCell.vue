@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { computed } from 'vue'
-import type { ConnectivityMatrixEntry } from '@/types'
-import { severityOf, STATUS_ICON, STATUS_LABEL, type LinkStatus } from '@/utils/status'
+import type { ConnectivityMatrixEntry, ProbeStatusSummary } from '@/types'
+import { fmtLatency, fmtLossPct, severityOf, STATUS_ICON, STATUS_LABEL, testLabel, type LinkStatus } from '@/utils/status'
 import HistoryStrip from './HistoryStrip.vue'
 
 const props = defineProps<{
@@ -10,8 +10,9 @@ const props = defineProps<{
   compact?: boolean
 }>()
 
-// The worst-status probe drives the at-a-glance readout and cell tint.
-// Prefer the backend-computed summary fields; fall back to deriving them.
+// The cell reads the path as a whole: the controller scores it once, on the
+// most trustworthy test, and every view shows that verdict. Older controllers
+// send no verdict, so fall back to the worst test.
 const worstProbe = computed(() => {
   const probes = props.entry?.probe_status
   if (!probes || probes.length === 0) return null
@@ -25,15 +26,28 @@ const cellStatus = computed<LinkStatus>(() =>
   (props.entry?.worst_status ?? worstProbe.value?.status ?? 'unknown') as LinkStatus
 )
 
-const latency = computed(() => Math.round(props.entry?.best_latency ?? worstProbe.value?.avg_latency ?? 0))
-const loss = computed(() => Math.round(props.entry?.worst_loss ?? worstProbe.value?.packet_loss ?? 0))
+const latency = computed(() => fmtLatency(props.entry?.best_latency ?? worstProbe.value?.avg_latency))
+const loss = computed(() => fmtLossPct(props.entry?.worst_loss ?? worstProbe.value?.packet_loss))
+
+/** A test that reads worse than the path, and does not decide the cell. */
+function isAside(probe: ProbeStatusSummary): boolean {
+  return severityOf(probe.status) > severityOf(cellStatus.value) || (probe.status === 'blocked' && !!probe.note)
+}
+
+function probeTitle(probe: ProbeStatusSummary): string {
+  const line = `${testLabel(probe.type)}: ${STATUS_LABEL[probe.status as LinkStatus] ?? probe.status} · ${fmtLatency(probe.avg_latency)} · ${fmtLossPct(probe.packet_loss)} loss`
+  return probe.note ? `${line}\n${probe.note}` : line
+}
+
+const verdict = computed(() => {
+  const e = props.entry
+  if (!e?.grade || e.grade === 'unknown' || e.score == null) return STATUS_LABEL[cellStatus.value]
+  return `${Math.round(e.score)} out of 100, ${e.grade}`
+})
 
 const summaryTitle = computed(() => {
   if (!props.entry) return ''
-  const lines = props.entry.probe_status.map(p =>
-    `${p.type}: ${p.status} · ${p.avg_latency?.toFixed(1) ?? 0}ms · ${p.packet_loss?.toFixed(1) ?? 0}% loss`
-  )
-  return `${props.entry.source_agent_name} → ${props.entry.target_name}\n${lines.join('\n')}`
+  return [`${props.entry.source_agent_name} → ${props.entry.target_name}: ${verdict.value}`, ...props.entry.probe_status.map(probeTitle)].join('\n')
 })
 
 function getProbeAbbrev(type: string): string {
@@ -53,7 +67,7 @@ function getProbeAbbrev(type: string): string {
     class="swatch"
     :class="`s-${cellStatus}`"
     :title="summaryTitle"
-    :aria-label="`${STATUS_LABEL[cellStatus]}, ${latency} milliseconds, ${loss} percent loss`"
+    :aria-label="`${verdict}, ${latency}, ${loss} loss`"
   >
     <i v-if="severityOf(cellStatus) >= 2" class="bi" :class="STATUS_ICON[cellStatus]"></i>
   </div>
@@ -69,17 +83,17 @@ function getProbeAbbrev(type: string): string {
         v-for="probe in entry.probe_status"
         :key="probe.type"
         class="status-bubble"
-        :class="`bubble-${probe.status}`"
-        :title="`${probe.type}: ${STATUS_LABEL[probe.status as LinkStatus] ?? probe.status} · ${probe.avg_latency?.toFixed(1) || 0}ms · ${probe.packet_loss?.toFixed(1) || 0}% loss`"
+        :class="[`bubble-${probe.status}`, { aside: isAside(probe) }]"
+        :title="probeTitle(probe)"
       >
         {{ getProbeAbbrev(probe.type) }}
       </span>
     </div>
     <div class="cell-metrics nw-num" :class="`metric-${cellStatus}`">
       <i v-if="severityOf(cellStatus) >= 2" class="bi" :class="STATUS_ICON[cellStatus]"></i>
-      <span>{{ latency }}ms</span>
+      <span>{{ latency }}</span>
       <span class="sep">·</span>
-      <span>{{ loss }}%</span>
+      <span>{{ loss }}</span>
     </div>
     <HistoryStrip v-if="entry.history?.length" :history="entry.history" size="cell" class="cell-history" />
   </div>
@@ -134,6 +148,16 @@ function getProbeAbbrev(type: string): string {
 .bubble-critical { background: var(--nw-status-critical); }
 .bubble-blocked  { background: var(--nw-status-blocked); }
 .bubble-unknown  { background: var(--nw-status-unknown); }
+
+/* A test that reads worse than the path as a whole: outlined, not filled, so
+   it cannot be mistaken for the cell's verdict. */
+.status-bubble.aside {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.bubble-degraded.aside { color: var(--nw-status-degraded-fg); }
+.bubble-critical.aside { color: var(--nw-status-critical-fg); }
+.bubble-blocked.aside  { color: var(--nw-status-blocked-fg); }
 
 /* At-a-glance metric line: latency · loss of the worst probe */
 .cell-metrics {

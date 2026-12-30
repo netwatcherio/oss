@@ -179,11 +179,21 @@ type ProbeAnalysis struct {
 
 // ProbeHealthEntry is a lightweight probe summary for workspace health
 type ProbeHealthEntry struct {
-	ProbeID   uint         `json:"probe_id"`
-	Target    string       `json:"target"`
-	ProbeType string       `json:"probe_type"`
-	Health    HealthVector `json:"health"`
-	Metrics   ProbeMetrics `json:"metrics"`
+	ProbeID uint `json:"probe_id"`
+	// Target is the far end by name: the agent's name, or the destination as
+	// the probe names it. Inbound paths read "from <agent>".
+	Target string `json:"target"`
+	// ProbeType is the test the score is built on, with " (inbound)" added
+	// for a path another agent tests toward this one.
+	ProbeType string `json:"probe_type"`
+	// Direction is "outbound" or "inbound"; empty for host metrics.
+	Direction string `json:"direction,omitempty"`
+	// Tests lists every probe type measured on the path.
+	Tests []string `json:"tests,omitempty"`
+	// TargetAgentID is the agent at the other end, when there is one.
+	TargetAgentID uint         `json:"target_agent_id,omitempty"`
+	Health        HealthVector `json:"health"`
+	Metrics       ProbeMetrics `json:"metrics"`
 	// SharedFault marks a path that fails because the far end is failing for
 	// most agents. It is left out of this agent's score.
 	SharedFault bool `json:"shared_fault,omitempty"`
@@ -244,7 +254,11 @@ type WorkspaceAnalysis struct {
 
 // scoreLatency converts avg latency (ms) into 0-100 score
 func scoreLatency(avgMs, p95Ms, jitterMs float64) float64 {
-	// Composite: 50% avg, 30% p95, 20% jitter
+	// Composite: 50% avg, 30% p95, 20% jitter. Rollups carry no p95: the
+	// average stands in for it, so a missing figure is not scored as perfect.
+	if p95Ms <= 0 {
+		p95Ms = avgMs
+	}
 	avgScore := latencyToScore(avgMs)
 	p95Score := latencyToScore(p95Ms)
 	jitterScore := jitterToScore(jitterMs)

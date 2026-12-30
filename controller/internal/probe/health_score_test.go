@@ -207,48 +207,48 @@ func TestReachabilitySignal(t *testing.T) {
 }
 
 func TestMatrixDeadEndTraceroute(t *testing.T) {
-	entry := func(statuses map[string]string) map[string]*ConnectivityMatrixEntry {
-		e := &ConnectivityMatrixEntry{}
-		for _, typ := range []string{"PING", "MTR", "TRAFFICSIM"} {
-			if s, ok := statuses[typ]; ok {
-				e.ProbeStatus = append(e.ProbeStatus, ProbeStatusSummary{Type: typ, Status: s})
-			}
+	agents := map[uint]agentInfo{1: {ID: 1, Name: "a1"}}
+	cell := func(ping map[string]pingStats, mtr mtrStats) *ConnectivityMatrixEntry {
+		t.Helper()
+		paths := rollupPaths(agents, nil, ping, map[string]mtrStats{"1:8.8.8.8": mtr}, nil)
+		_, entries := buildMatrixEntries(paths, agents)
+		e := entries["1:8.8.8.8"]
+		if e == nil {
+			t.Fatalf("no cell was built")
 		}
-		return map[string]*ConnectivityMatrixEntry{"1:8.8.8.8": e}
+		return e
 	}
-	mtrOf := func(m map[string]*ConnectivityMatrixEntry) ProbeStatusSummary {
-		for _, ps := range m["1:8.8.8.8"].ProbeStatus {
+	mtrOf := func(e *ConnectivityMatrixEntry) ProbeStatusSummary {
+		for _, ps := range e.ProbeStatus {
 			if ps.Type == "MTR" {
 				return ps
 			}
 		}
 		return ProbeStatusSummary{}
 	}
-	dead := map[string]bool{"1:8.8.8.8": true}
+	dead := mtrStats{PacketLoss: 100, Count: 6}
+	healthyPing := map[string]pingStats{"1:8.8.8.8": {AvgLatency: 12, Count: 60}}
 
-	confirmed := entry(map[string]string{"PING": "healthy", "MTR": "critical"})
-	markUnansweredTraceroutes(confirmed, dead)
-	summarizeEntry(confirmed["1:8.8.8.8"])
-	if mtrOf(confirmed).Status != "blocked" || confirmed["1:8.8.8.8"].WorstStatus != "healthy" {
-		t.Errorf("ping healthy + dead-end MTR: mtr=%q worst=%q", mtrOf(confirmed).Status, confirmed["1:8.8.8.8"].WorstStatus)
+	confirmed := cell(healthyPing, dead)
+	if mtrOf(confirmed).Status != "blocked" || confirmed.WorstStatus != "healthy" {
+		t.Errorf("ping healthy + dead-end MTR: mtr=%q worst=%q", mtrOf(confirmed).Status, confirmed.WorstStatus)
 	}
 
-	alone := entry(map[string]string{"MTR": "critical"})
-	markUnansweredTraceroutes(alone, dead)
-	if mtrOf(alone).Status != "critical" || mtrOf(alone).Note == "" {
-		t.Errorf("dead-end MTR alone should stay critical with a note: %+v", mtrOf(alone))
+	alone := cell(nil, dead)
+	if alone.WorstStatus != "degraded" || mtrOf(alone).Note == "" {
+		t.Errorf("dead-end MTR alone is unconfirmed, and should say so: worst=%q %+v", alone.WorstStatus, mtrOf(alone))
 	}
 
-	bothDown := entry(map[string]string{"PING": "critical", "MTR": "critical"})
-	markUnansweredTraceroutes(bothDown, dead)
-	if mtrOf(bothDown).Status != "critical" {
-		t.Errorf("ping failing too: MTR must stay critical, got %q", mtrOf(bothDown).Status)
+	bothDown := cell(map[string]pingStats{"1:8.8.8.8": {PacketLoss: 100, Count: 60}}, dead)
+	if bothDown.WorstStatus != "critical" {
+		t.Errorf("ping failing too: the cell must be critical, got %q", bothDown.WorstStatus)
 	}
 
-	untouched := entry(map[string]string{"PING": "healthy", "MTR": "critical"})
-	markUnansweredTraceroutes(untouched, map[string]bool{})
-	if mtrOf(untouched).Status != "critical" {
-		t.Errorf("a trace that arrives with real loss must not be excused")
+	// Loss at the traceroute's last hop while ping gets through: the cell is
+	// healthy, and the traceroute says why it does not decide it.
+	lossy := cell(healthyPing, mtrStats{AvgLatency: 14, PacketLoss: 80, Count: 4, Reached: 4})
+	if lossy.WorstStatus != "healthy" || mtrOf(lossy).Status != "critical" || mtrOf(lossy).Note == "" {
+		t.Errorf("last-hop loss beside a clean ping: worst=%q mtr=%+v", lossy.WorstStatus, mtrOf(lossy))
 	}
 }
 

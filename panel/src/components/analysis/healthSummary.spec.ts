@@ -44,6 +44,21 @@ describe('foldIssues', () => {
     expect(rows[0]!.steps).toEqual(['check'])
   })
 
+  it('shows a far end that fails both ways as one row, with the incidents about it', () => {
+    const faults: SharedFault[] = [
+      { target: 'shop', probe_type: 'TRAFFICSIM', role: 'destination', failing: 3, total: 3, agents: ['a', 'b', 'c'] },
+      { target: 'shop', probe_type: 'TRAFFICSIM', role: 'source', failing: 3, total: 3, agents: ['a', 'b', 'c'] },
+    ]
+    const rows = foldIssues([
+      incident({ id: 'shared_target_agent_8', title: 'Shared degradation to shop', scope: 'infrastructure', severity: 'critical', affected_targets: ['shop'], evidence: ['seen'] }),
+      incident({ id: 'agent_paths_shop', title: 'Degradation from shop to 3 destinations', severity: 'critical', affected_agents: ['shop'] }),
+      incident({ id: 'agent_target_a_dns', title: 'Degradation from a to dns', severity: 'warning', affected_agents: ['a'] }),
+    ], faults)
+    expect(rows.map(r => r.title)).toEqual(['shop is failing in both directions', 'Degradation from a to dns'])
+    expect(rows[0]!.evidence).toEqual(['seen'])
+    expect([rows[0]!.affected, rows[0]!.outOf]).toEqual([3, 3])
+  })
+
   it('folds offline agents into one row and drops per-agent grade notices', () => {
     const rows = foldIssues([
       incident({ id: '1', title: 'x is offline', severity: 'critical', affected_agents: ['x'] }),

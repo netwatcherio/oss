@@ -6,21 +6,25 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 )
 
 // ── Cross-Agent Correlation & Incident Detection ──
 
-// detectIncidents correlates metrics across agents to find infrastructure-wide vs agent-specific issues
+// detectIncidents correlates path scores across agents to tell a far end that
+// several agents have trouble reaching from trouble only one agent sees.
+//
+// It reads the same scored paths as the health summary, the mesh and the
+// matrix, so an incident is never raised for a path those views call healthy:
+// loss reported only by a traceroute's last hop, while ping or simulated
+// traffic get through, is not an incident.
 func detectIncidents(
 	agents []AgentHealthSummary,
-	pingMetrics map[string]pingStats,
-	mtrMetrics map[string]mtrStats,
-	trafficMetrics map[string]trafficStats,
+	paths []*pathRollup,
 	agentByID map[uint]agentInfo,
 	lookbackMinutes int,
-	agentIPToID map[string]uint,
 ) []DetectedIncident {
 	var incidents []DetectedIncident
 
@@ -33,134 +37,176 @@ func detectIncidents(
 		return math.Min(1.0, float64(affected)/float64(totalAgents)*1.5+0.2)
 	}
 
-	// 1. Shared-target correlation: find targets seen by multiple agents with degradation
-	type targetIssue struct {
-		target        string
+	// 1. Group the troubled paths by far end.
+	type farEnd struct {
+		id, name      string
+		testers       map[uint]bool
 		agentNames    []string
 		probeTypes    map[string]bool
 		latencyValues []float64
 		lossValues    []float64
+		failing       bool
 	}
-	targetMap := make(map[string]*targetIssue)
-
-	// Analyze PING metrics across agents
-	for key, stats := range pingMetrics {
-		target := extractTarget(key)
-		if stats.PacketLoss > 1 || stats.AvgLatency > 100 {
-			agentName := resolveAgentName(key, agentByID)
-			if targetMap[target] == nil {
-				targetMap[target] = &targetIssue{target: target, probeTypes: map[string]bool{}}
-			}
-			ti := targetMap[target]
-			ti.agentNames = append(ti.agentNames, agentName)
-			ti.probeTypes["PING"] = true
-			ti.latencyValues = append(ti.latencyValues, stats.AvgLatency)
-			ti.lossValues = append(ti.lossValues, stats.PacketLoss)
+	ends := make(map[string]*farEnd)
+	var order []string
+	for _, p := range paths {
+		h := p.settledHealth()
+		status := statusFromHealth(h)
+		if status == "unknown" {
+			continue
+		}
+		id := p.Key.dest
+		if p.Key.agent > 0 {
+			id = fmt.Sprintf("agent_%d", p.Key.agent)
+		}
+		fe := ends[id]
+		if fe == nil {
+			fe = &farEnd{id: id, name: p.Key.destName(agentByID), testers: map[uint]bool{}, probeTypes: map[string]bool{}}
+			ends[id] = fe
+			order = append(order, id)
+		}
+		fe.testers[p.Key.src] = true
+		if status == "healthy" {
+			continue
+		}
+		fe.agentNames = append(fe.agentNames, agentByID[p.Key.src].Name)
+		fe.probeTypes[p.Base] = true
+		fe.latencyValues = append(fe.latencyValues, p.Metrics.AvgLatency)
+		fe.lossValues = append(fe.lossValues, p.Metrics.PacketLoss)
+		if status == "critical" {
+			fe.failing = true
 		}
 	}
+	sort.Strings(order)
 
-	// Analyze MTR metrics across agents
-	for key, stats := range mtrMetrics {
-		target := extractTarget(key)
-		if stats.PacketLoss > 1 || stats.AvgLatency > 100 {
-			agentName := resolveAgentName(key, agentByID)
-			if targetMap[target] == nil {
-				targetMap[target] = &targetIssue{target: target, probeTypes: map[string]bool{}}
-			}
-			ti := targetMap[target]
-			ti.agentNames = append(ti.agentNames, agentName)
-			ti.probeTypes["MTR"] = true
-			ti.latencyValues = append(ti.latencyValues, stats.AvgLatency)
-			ti.lossValues = append(ti.lossValues, stats.PacketLoss)
+	solo := make(map[string][]*farEnd)
+	var soloOrder []string
+	for _, id := range order {
+		fe := ends[id]
+		uniqueAgents := uniqueStrings(fe.agentNames)
+		if len(uniqueAgents) == 0 {
+			continue
 		}
-	}
-
-	// Analyze TrafficSim metrics across agents
-	for key, stats := range trafficMetrics {
-		target := extractTarget(key)
-		if stats.PacketLoss > 1 || stats.AvgRTT > 100 {
-			agentName := resolveAgentName(key, agentByID)
-			if targetMap[target] == nil {
-				targetMap[target] = &targetIssue{target: target, probeTypes: map[string]bool{}}
-			}
-			ti := targetMap[target]
-			ti.agentNames = append(ti.agentNames, agentName)
-			ti.probeTypes["TRAFFICSIM"] = true
-			ti.latencyValues = append(ti.latencyValues, stats.AvgRTT)
-			ti.lossValues = append(ti.lossValues, stats.PacketLoss)
+		avgLat := avg(fe.latencyValues)
+		avgLoss := avg(fe.lossValues)
+		severity := "warning"
+		if fe.failing {
+			severity = "critical"
 		}
-	}
-
-	// Generate incidents from shared-target analysis
-	for target, ti := range targetMap {
-		uniqueAgents := uniqueStrings(ti.agentNames)
-		avgLat := avg(ti.latencyValues)
-		avgLoss := avg(ti.lossValues)
+		var probeTypeList []string
+		for pt := range fe.probeTypes {
+			probeTypeList = append(probeTypeList, testWord(pt))
+		}
+		sort.Strings(probeTypeList)
+		matchedCriteria := fmt.Sprintf("path score under %.0f (avg_loss: %.1f%%, avg_lat: %.1fms)", troubledPathScore, avgLoss, avgLat)
 
 		if len(uniqueAgents) >= 2 {
-			// Multiple agents see the same target degraded → infrastructure issue
-			severity := "warning"
-			if avgLoss > 5 || avgLat > 200 {
-				severity = "critical"
-			}
-
-			var probeTypeList []string
-			for pt := range ti.probeTypes {
-				probeTypeList = append(probeTypeList, pt)
-			}
-
-			cause := suggestCause(avgLat, avgLoss, len(uniqueAgents), len(agents), ti.probeTypes)
-			resolvedTarget := resolveTargetToName(stripPort(target), agentByID, agentIPToID)
-			matchedCriteria := fmt.Sprintf("packet_loss > 1%% OR latency > 100ms (avg_loss: %.1f%%, avg_lat: %.1fms)", avgLoss, avgLat)
+			// Several agents have trouble reaching the same far end.
+			cause := suggestCause(avgLat, avgLoss, len(uniqueAgents), len(agents), fe.probeTypes)
 			incidents = append(incidents, DetectedIncident{
-				ID:              fmt.Sprintf("shared_target_%s", sanitizeKey(target)),
-				Title:           fmt.Sprintf("Shared degradation to %s", resolvedTarget),
+				ID:              fmt.Sprintf("shared_target_%s", sanitizeKey(fe.id)),
+				Title:           fmt.Sprintf("Shared degradation to %s", fe.name),
 				Severity:        severity,
 				Scope:           "infrastructure",
 				SuggestedCause:  cause,
 				AffectedAgents:  uniqueAgents,
-				AffectedTargets: []string{resolvedTarget},
+				AffectedTargets: []string{fe.name},
 				Evidence: []string{
-					fmt.Sprintf("%d agents affected: %s", len(uniqueAgents), strings.Join(uniqueAgents, ", ")),
-					fmt.Sprintf("Avg latency: %.1fms, Avg loss: %.1f%%", avgLat, avgLoss),
-					fmt.Sprintf("Detected via: %s", strings.Join(probeTypeList, ", ")),
+					fmt.Sprintf("%d of the %d agents testing it are affected: %s", len(uniqueAgents), len(fe.testers), strings.Join(uniqueAgents, ", ")),
+					fmt.Sprintf("Average latency %.1f ms, average loss %.1f%%", avgLat, avgLoss),
+					fmt.Sprintf("Measured with %s", strings.Join(probeTypeList, ", ")),
 				},
 				Recommendations: suggestRemediation(cause, severity),
 				Confidence:      confScale(len(uniqueAgents)),
 				LookbackMinutes: lookbackMinutes,
 				MatchedCriteria: matchedCriteria,
 			})
-		} else if len(uniqueAgents) == 1 && (avgLoss > 3 || avgLat > 200) {
-			// Only one agent sees degradation to this target → agent-specific or local ISP
-			severity := "warning"
-			if avgLoss > 10 || avgLat > 400 {
+			continue
+		}
+
+		// Only one agent has trouble on this path. Held back until every far
+		// end is read: an agent with trouble on several paths is one incident.
+		solo[uniqueAgents[0]] = append(solo[uniqueAgents[0]], fe)
+		if len(solo[uniqueAgents[0]]) == 1 {
+			soloOrder = append(soloOrder, uniqueAgents[0])
+		}
+	}
+
+	for _, agentName := range soloOrder {
+		group := solo[agentName]
+		var lat, loss []float64
+		var targets, types []string
+		severity := "warning"
+		for _, fe := range group {
+			lat = append(lat, fe.latencyValues...)
+			loss = append(loss, fe.lossValues...)
+			targets = append(targets, fe.name)
+			for pt := range fe.probeTypes {
+				types = append(types, testWord(pt))
+			}
+			if fe.failing {
 				severity = "critical"
 			}
+		}
+		types = uniqueStrings(types)
+		sort.Strings(types)
+		avgLat, avgLoss := avg(lat), avg(loss)
+		matchedCriteria := fmt.Sprintf("path score under %.0f (avg_loss: %.1f%%, avg_lat: %.1fms)", troubledPathScore, avgLoss, avgLat)
+		figures := fmt.Sprintf("Average latency %.1f ms, average loss %.1f%%", avgLat, avgLoss)
+		measured := fmt.Sprintf("Measured with %s", strings.Join(types, ", "))
 
-			resolvedTarget := resolveTargetToName(stripPort(target), agentByID, agentIPToID)
-			matchedCriteria := fmt.Sprintf("packet_loss > 3%% OR latency > 200ms (avg_loss: %.1f%%, avg_lat: %.1fms)", avgLoss, avgLat)
+		if len(group) > 1 {
+			// Trouble on several of its paths points at the agent's own end.
 			incidents = append(incidents, DetectedIncident{
-				ID:              fmt.Sprintf("agent_target_%s_%s", sanitizeKey(uniqueAgents[0]), sanitizeKey(target)),
-				Title:           fmt.Sprintf("Degradation from %s to %s", uniqueAgents[0], resolvedTarget),
+				ID:              fmt.Sprintf("agent_paths_%s", sanitizeKey(agentName)),
+				Title:           fmt.Sprintf("Degradation from %s to %d destinations", agentName, len(group)),
 				Severity:        severity,
 				Scope:           "agent-specific",
-				SuggestedCause:  fmt.Sprintf("Likely local to %s — possible local ISP issue, network congestion, or routing problem specific to this path", uniqueAgents[0]),
-				AffectedAgents:  uniqueAgents,
-				AffectedTargets: []string{resolvedTarget},
+				SuggestedCause:  fmt.Sprintf("Likely local to %s: several of its paths are in trouble at once, which points at its own connection", agentName),
+				AffectedAgents:  []string{agentName},
+				AffectedTargets: targets,
 				Evidence: []string{
-					fmt.Sprintf("Only %s sees this issue (other agents to the same target are unaffected)", uniqueAgents[0]),
-					fmt.Sprintf("Avg latency: %.1fms, Avg loss: %.1f%%", avgLat, avgLoss),
+					fmt.Sprintf("%s has trouble reaching %s", agentName, strings.Join(targets, ", ")),
+					figures,
+					measured,
 				},
 				Recommendations: []string{
-					fmt.Sprintf("Check the local network at %s for interface errors or congestion", uniqueAgents[0]),
-					"Review MTR traces for the specific degraded hops",
-					"Compare with other probe destinations from this agent",
+					fmt.Sprintf("Check the local network at %s for interface errors or congestion", agentName),
+					"Check the agent's internet connection and its provider's status",
+					"Open one of the paths' traceroutes to see which hop the trouble starts at",
 				},
-				Confidence:      0.4,
+				Confidence:      0.6,
 				LookbackMinutes: lookbackMinutes,
 				MatchedCriteria: matchedCriteria,
 			})
+			continue
 		}
+
+		fe := group[0]
+		only := fmt.Sprintf("%s is the only agent testing %s, so the far end cannot be ruled out", agentName, fe.name)
+		cause := fmt.Sprintf("Either end could be at fault: nothing else tests %s to compare with", fe.name)
+		if len(fe.testers) > 1 {
+			only = fmt.Sprintf("Only %s is affected: the other %d testing %s get through", agentName, len(fe.testers)-1, fe.name)
+			cause = fmt.Sprintf("Likely local to %s: its own connection, or the route it takes to %s", agentName, fe.name)
+		}
+		incidents = append(incidents, DetectedIncident{
+			ID:              fmt.Sprintf("agent_target_%s_%s", sanitizeKey(agentName), sanitizeKey(fe.id)),
+			Title:           fmt.Sprintf("Degradation from %s to %s", agentName, fe.name),
+			Severity:        severity,
+			Scope:           "agent-specific",
+			SuggestedCause:  cause,
+			AffectedAgents:  []string{agentName},
+			AffectedTargets: []string{fe.name},
+			Evidence:        []string{only, figures, measured},
+			Recommendations: []string{
+				fmt.Sprintf("Check the local network at %s for interface errors or congestion", agentName),
+				"Open the path's traceroute to see which hop the trouble starts at",
+				"Compare with the other destinations this agent tests",
+			},
+			Confidence:      0.4,
+			LookbackMinutes: lookbackMinutes,
+			MatchedCriteria: matchedCriteria,
+		})
 	}
 
 	// 2. Agent-level correlation: detect agents offline or fully degraded
@@ -385,42 +431,14 @@ func uniqueStrings(in []string) []string {
 	return out
 }
 
-// resolveTargetToName checks if the target IP matches any agent and returns the agent name.
-// If no agent matches, the target string (which may already be a hostname after stripPort)
-// is returned unchanged — this preserves the original probe host for non-agent targets.
-func resolveTargetToName(target string, agentByID map[uint]agentInfo, agentIPToID map[string]uint) string {
-	if agentID, ok := agentIPToID[target]; ok {
-		if agent, ok := agentByID[agentID]; ok {
-			return agent.Name
-		}
+// metricTargetName names the far end of a metric key ("<srcAgentID>:<target>"):
+// the agent's name when it is an agent, else the destination as the probe
+// names it.
+func metricTargetName(key string, targetAgent uint, agentByID map[uint]agentInfo, addrs map[string]uint) string {
+	if pk, ok := resolvePathKey(key, targetAgent, agentByID, addrs); ok {
+		return pk.destName(agentByID)
 	}
-	return target
-}
-
-// buildAgentIPToIDMap builds a map from agent IP addresses to agent IDs.
-// It prefers the agent's manual PublicIPOverride (admin-supplied) and falls
-// back to the latest NETINFO-discovered PublicAddress so that targets
-// recorded in ClickHouse — which are usually the NAT'd public IP observed
-// during the probe, not the override — still resolve back to the agent
-// name in "Shared degradation" incident titles.
-func buildAgentIPToIDMap(agents []AgentHealthSummary, agentByID map[uint]agentInfo, netInfoByAgent map[uint]*netInfoPayload) map[string]uint {
-	agentIPToID := make(map[string]uint)
-	for _, agent := range agents {
-		if a, ok := agentByID[agent.AgentID]; ok {
-			if a.PublicIPOverride != "" {
-				agentIPToID[a.PublicIPOverride] = agent.AgentID
-			}
-		}
-		// Augment with the actual public IP observed in NETINFO. Don't
-		// overwrite an entry already populated by PublicIPOverride so the
-		// manual value stays authoritative when both are present.
-		if ni, ok := netInfoByAgent[agent.AgentID]; ok && ni != nil && ni.PublicAddress != "" {
-			if _, exists := agentIPToID[ni.PublicAddress]; !exists {
-				agentIPToID[ni.PublicAddress] = agent.AgentID
-			}
-		}
-	}
-	return agentIPToID
+	return stripPort(extractTarget(key))
 }
 
 func sanitizeKey(s string) string {
@@ -442,6 +460,7 @@ func detectTemporalChanges(
 	netInfoChanges []netInfoChange,
 	sysInfoMetrics map[string]sysInfoStats,
 	agentByID map[uint]agentInfo,
+	addrs map[string]uint,
 ) []DetectedIncident {
 	var incidents []DetectedIncident
 
@@ -452,7 +471,7 @@ func detectTemporalChanges(
 			continue
 		}
 		agentName := resolveAgentName(key, agentByID)
-		target := extractTarget(key)
+		target := metricTargetName(key, current.TargetAgent, agentByID, addrs)
 
 		// Latency increased by >2x baseline
 		if baseline.AvgLatency > 5 && current.AvgLatency > baseline.AvgLatency*2 {
@@ -462,12 +481,12 @@ func detectTemporalChanges(
 			}
 			incidents = append(incidents, DetectedIncident{
 				ID:              fmt.Sprintf("latency_regression_%s", sanitizeKey(key)),
-				Title:           fmt.Sprintf("Latency regression to %s from %s", stripPort(target), agentName),
+				Title:           fmt.Sprintf("Latency regression to %s from %s", target, agentName),
 				Severity:        severity,
 				Scope:           "target-specific",
 				SuggestedCause:  fmt.Sprintf("Latency increased from %.1fms (baseline) to %.1fms (now) — possible route change or congestion", baseline.AvgLatency, current.AvgLatency),
 				AffectedAgents:  []string{agentName},
-				AffectedTargets: []string{stripPort(target)},
+				AffectedTargets: []string{target},
 				Evidence: []string{
 					fmt.Sprintf("Baseline (7-day avg): %.1fms", baseline.AvgLatency),
 					fmt.Sprintf("Current: %.1fms (%.0f%% increase)", current.AvgLatency, ((current.AvgLatency-baseline.AvgLatency)/baseline.AvgLatency)*100),
@@ -483,12 +502,12 @@ func detectTemporalChanges(
 		if current.PacketLoss > 1 && baseline.PacketLoss < 0.5 {
 			incidents = append(incidents, DetectedIncident{
 				ID:              fmt.Sprintf("loss_regression_%s", sanitizeKey(key)),
-				Title:           fmt.Sprintf("New packet loss to %s from %s", stripPort(target), agentName),
+				Title:           fmt.Sprintf("New packet loss to %s from %s", target, agentName),
 				Severity:        "warning",
 				Scope:           "target-specific",
 				SuggestedCause:  fmt.Sprintf("Packet loss appeared: %.1f%% now vs %.1f%% baseline — possible link degradation", current.PacketLoss, baseline.PacketLoss),
 				AffectedAgents:  []string{agentName},
-				AffectedTargets: []string{stripPort(target)},
+				AffectedTargets: []string{target},
 				Evidence: []string{
 					fmt.Sprintf("Baseline (7-day avg): %.1f%% loss", baseline.PacketLoss),
 					fmt.Sprintf("Current: %.1f%% loss", current.PacketLoss),

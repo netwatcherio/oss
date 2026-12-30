@@ -513,9 +513,20 @@ export interface ConnectivityMatrixEntry {
     target_name: string;
     target_type: 'agent' | 'destination';
     probe_status: ProbeStatusSummary[];
+    /**
+     * The path's status, from the same score the health summary and the mesh
+     * give it. One test reading worse than the path does not decide it.
+     */
     worst_status?: 'healthy' | 'degraded' | 'critical' | 'blocked' | 'unknown';
+    /** Latency and loss of the test the score is built on */
     best_latency?: number;
     worst_loss?: number;
+    /** The path's health, 0 to 100, with its grade and the reason for it */
+    score?: number;
+    grade?: string;
+    summary?: string;
+    /** The test the score is built on: TRAFFICSIM, PING or MTR */
+    base_source?: string;
     /** Status per time bucket over the lookback window, oldest first (PING + TrafficSim) */
     history?: MatrixHistoryBucket[];
 }

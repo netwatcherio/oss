@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"strings"
+	"sync"
+	"time"
 
 	"netwatcher-controller/internal/alert"
 
@@ -40,12 +42,20 @@ func SaveRecordWithAlertEval(
 		return nil
 	}
 
-	// Build probe target string
+	// Build probe target string: an agent target by the agent's name, any
+	// other target as the probe names it.
 	var targetStr string
 	if len(probe.Targets) > 0 {
 		targets := make([]string, 0, len(probe.Targets))
 		for _, t := range probe.Targets {
-			if t.Target != "" {
+			switch {
+			case t.AgentID != nil && *t.AgentID != 0:
+				if name := alertAgentName(ctx, pg, *t.AgentID); name != "" {
+					targets = append(targets, name)
+				} else if t.Target != "" {
+					targets = append(targets, t.Target)
+				}
+			case t.Target != "":
 				targets = append(targets, t.Target)
 			}
 		}
@@ -88,4 +98,29 @@ func SaveRecordWithAlertEval(
 	}
 
 	return nil
+}
+
+// alertAgentNames remembers agent names briefly: this runs for every result an
+// agent reports, and a name rarely changes.
+var alertAgentNames sync.Map // uint -> alertAgentNameEntry
+
+type alertAgentNameEntry struct {
+	name string
+	at   time.Time
+}
+
+const alertAgentNameTTL = 5 * time.Minute
+
+func alertAgentName(ctx context.Context, pg *gorm.DB, id uint) string {
+	if v, ok := alertAgentNames.Load(id); ok {
+		if e := v.(alertAgentNameEntry); time.Since(e.at) < alertAgentNameTTL {
+			return e.name
+		}
+	}
+	var name string
+	if err := pg.WithContext(ctx).Table("agents").Select("name").Where("id = ?", id).Scan(&name).Error; err != nil {
+		return ""
+	}
+	alertAgentNames.Store(id, alertAgentNameEntry{name: name, at: time.Now()})
+	return name
 }

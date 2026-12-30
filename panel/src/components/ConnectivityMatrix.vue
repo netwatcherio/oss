@@ -6,7 +6,7 @@ import MatrixCell from './MatrixCell.vue'
 import HistoryStrip from './HistoryStrip.vue'
 import request from '@/services/request'
 import { entryStatus } from '@/utils/agentHealth'
-import { severityOf, isIssue, countFlaps, STATUSES, STATUS_LABEL, STATUS_ICON, type LinkStatus } from '@/utils/status'
+import { severityOf, isIssue, countFlaps, fmtLatency, fmtLossPct, testLabel, STATUSES, STATUS_LABEL, STATUS_ICON, type LinkStatus } from '@/utils/status'
 
 const props = defineProps<{
   workspaceId: number
@@ -468,6 +468,17 @@ function onGridLeave() {
   hoverCol.value = null
 }
 
+/** "97 out of 100, excellent": the same score the health summary and mesh give the path. */
+function verdictOf(entry: ConnectivityMatrixEntry): string {
+  if (!entry.grade || entry.grade === 'unknown' || entry.score == null) return ''
+  return `${Math.round(entry.score)} out of 100, ${entry.grade}`
+}
+
+function miniTitle(probe: ProbeStatusSummary, prefix = ''): string {
+  const line = `${prefix}${testLabel(probe.type)}: ${STATUS_LABEL[probe.status as LinkStatus] ?? probe.status} · ${fmtLatency(probe.avg_latency)} · ${fmtLossPct(probe.packet_loss)} loss`
+  return probe.note ? `${line}\n${probe.note}` : line
+}
+
 function clearFilters() {
   issuesOnly.value = false
   search.value = ''
@@ -754,6 +765,10 @@ usePolling(fetchMatrix, 30000)
           />
         </div>
         <div class="popover-body">
+          <div v-if="verdictOf(selectedCell.entry) || selectedCell.entry.summary" class="pop-verdict" :class="`verdict-${selectedCell.entry.worst_status ?? 'unknown'}`">
+            <strong v-if="verdictOf(selectedCell.entry)" class="nw-num">{{ verdictOf(selectedCell.entry) }}</strong>
+            <p v-if="selectedCell.entry.summary">{{ selectedCell.entry.summary }}</p>
+          </div>
           <div 
             v-for="probe in selectedCell.entry.probe_status" 
             :key="probe.type"
@@ -761,24 +776,25 @@ usePolling(fetchMatrix, 30000)
           >
             <div class="pop-probe-header">
               <span class="pop-probe-type" :class="'type-' + probe.type.toLowerCase()">
-                {{ probe.type }}
+                {{ testLabel(probe.type) }}
               </span>
+              <span v-if="probe.type === selectedCell.entry.base_source && selectedCell.entry.probe_status.length > 1" class="pop-probe-basis">scored on this</span>
               <span class="pop-probe-status" :class="'status-' + probe.status">
-                {{ probe.status }}
+                {{ STATUS_LABEL[probe.status as LinkStatus] ?? probe.status }}
               </span>
             </div>
             <div class="metrics">
-              <div class="metric">
+              <div class="metric" title="Average latency">
                 <i class="bi bi-clock"></i>
-                <span>{{ probe.avg_latency?.toFixed(2) || '0' }}ms</span>
+                <span>{{ fmtLatency(probe.avg_latency) }}</span>
               </div>
-              <div class="metric" :class="{ 'warning': probe.packet_loss > 5, 'critical': probe.packet_loss > 25 }">
+              <div class="metric" title="Packet loss" :class="{ 'warning': probe.status === 'degraded', 'critical': probe.status === 'critical' }">
                 <i class="bi bi-box-seam"></i>
-                <span>{{ probe.packet_loss?.toFixed(1) || '0' }}%</span>
+                <span>{{ fmtLossPct(probe.packet_loss) }} loss</span>
               </div>
-              <div v-if="probe.jitter && probe.jitter > 0" class="metric">
+              <div v-if="probe.jitter && probe.jitter > 0" class="metric" title="Jitter">
                 <i class="bi bi-activity"></i>
-                <span>{{ probe.jitter?.toFixed(2) }}ms</span>
+                <span>{{ probe.jitter?.toFixed(1) }} ms jitter</span>
               </div>
             </div>
             <p v-if="probe.note" class="pop-probe-note">{{ probe.note }}</p>
@@ -838,7 +854,7 @@ usePolling(fetchMatrix, 30000)
                   :key="probe.type"
                   class="mini-bubble"
                   :class="'status-' + probe.status"
-                  :title="`${probe.type}: ${probe.avg_latency?.toFixed(1)}ms, ${probe.packet_loss?.toFixed(1)}% loss`"
+                  :title="miniTitle(probe)"
                 >
                   {{ probe.type.charAt(0) }}
                 </span>
@@ -899,7 +915,7 @@ usePolling(fetchMatrix, 30000)
                   :key="probe.type"
                   class="mini-bubble"
                   :class="'status-' + probe.status"
-                  :title="`${probe.type}: ${probe.avg_latency?.toFixed(1)}ms, ${probe.packet_loss?.toFixed(1)}% loss`"
+                  :title="miniTitle(probe)"
                 >
                   {{ probe.type.charAt(0) }}
                 </span>
@@ -912,7 +928,7 @@ usePolling(fetchMatrix, 30000)
                   :key="probe.type"
                   class="mini-bubble"
                   :class="'status-' + probe.status"
-                  :title="`Return ${probe.type}: ${probe.avg_latency?.toFixed(1)}ms, ${probe.packet_loss?.toFixed(1)}% loss`"
+                  :title="miniTitle(probe, 'Return, ')"
                 >
                   {{ probe.type.charAt(0) }}
                 </span>
@@ -938,23 +954,23 @@ usePolling(fetchMatrix, 30000)
     <div class="matrix-legend" v-if="matrixData && matrixData.entries.length > 0">
       <div class="legend-item">
         <span class="legend-bubble status-healthy"></span>
-        <span>Healthy (&lt;5% loss, &lt;100ms)</span>
+        <span>Healthy (path scores 55 or more)</span>
       </div>
       <div class="legend-item">
         <span class="legend-bubble status-degraded"></span>
-        <span>Degraded (5-25% loss or 100-200ms)</span>
+        <span>Degraded (35 to 54)</span>
       </div>
       <div class="legend-item">
         <span class="legend-bubble status-critical"></span>
-        <span>Critical (&gt;25% loss or &gt;200ms)</span>
+        <span>Critical (under 35, or no replies)</span>
       </div>
       <div class="legend-item">
         <span class="legend-bubble status-unknown"></span>
-        <span>No Data</span>
+        <span>No data</span>
       </div>
       <div class="legend-item">
         <span class="legend-bubble status-blocked"></span>
-        <span>Blocked (ICMP firewall suspected)</span>
+        <span>Blocked (ping is filtered, traffic gets through)</span>
       </div>
       <div class="legend-item">
         <i class="bi bi-arrow-left-right legend-icon"></i>
@@ -962,7 +978,7 @@ usePolling(fetchMatrix, 30000)
       </div>
       <div v-if="viewMode === 'detailed'" class="legend-item">
         <span class="legend-probe">M P T</span>
-        <span>MTR · Ping · TrafficSim</span>
+        <span>Traceroute · Ping · Traffic test. An outlined letter reads worse than the path but does not decide it</span>
       </div>
     </div>
   </div>
@@ -1243,7 +1259,7 @@ usePolling(fetchMatrix, 30000)
 }
 
 .matrix-grid {
-  --row-head: 200px;
+  --row-head: 240px;
   --col: minmax(88px, 112px);
   --cell-h: 60px;
   display: grid;
@@ -1263,7 +1279,7 @@ usePolling(fetchMatrix, 30000)
   top: 0;
   background: var(--nw-surface-sunken);
   border-bottom: 1px solid var(--nw-border-strong);
-  min-height: 112px;
+  min-height: 168px;
 }
 
 .matrix-corner {
@@ -1312,7 +1328,7 @@ usePolling(fetchMatrix, 30000)
   display: flex;
   align-items: center;
   gap: 0.3rem;
-  max-height: 84px;
+  max-height: 140px;
   overflow: hidden;
   font-size: 0.74rem;
   font-weight: 500;
@@ -1393,8 +1409,8 @@ usePolling(fetchMatrix, 30000)
 
 .mode-compact .matrix-header-cell .issue-count { display: none; }
 .mode-compact .matrix-corner,
-.mode-compact .matrix-header-cell { min-height: 132px; }
-.mode-compact .header-content { max-height: 110px; }
+.mode-compact .matrix-header-cell { min-height: 168px; }
+.mode-compact .header-content { max-height: 146px; }
 
 /* Row headers */
 .matrix-row-header {
@@ -1667,7 +1683,7 @@ usePolling(fetchMatrix, 30000)
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
-  max-height: 280px;
+  max-height: 380px;
   overflow-y: auto;
 }
 
@@ -1676,6 +1692,25 @@ usePolling(fetchMatrix, 30000)
   padding: 0.75rem;
   border-radius: var(--nw-radius);
   border: 1px solid var(--nw-border);
+}
+
+.pop-verdict {
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--nw-radius);
+  background: var(--nw-status-unknown-soft);
+}
+.pop-verdict strong { display: block; font-size: 0.85rem; }
+.pop-verdict p { margin: 0.25rem 0 0; font-size: 0.74rem; line-height: 1.45; color: var(--nw-text-muted); }
+.pop-verdict.verdict-healthy  { background: var(--nw-status-healthy-soft); }
+.pop-verdict.verdict-degraded { background: var(--nw-status-degraded-soft); }
+.pop-verdict.verdict-critical { background: var(--nw-status-critical-soft); }
+.pop-verdict.verdict-blocked  { background: var(--nw-status-blocked-soft); }
+
+.pop-probe-basis {
+  margin-right: auto;
+  margin-left: 0.5rem;
+  font-size: 0.66rem;
+  color: var(--nw-text-muted);
 }
 
 .pop-probe-note {

@@ -36,7 +36,7 @@ func TestApplyHistory(t *testing.T) {
 		{AgentID: 1, Target: "203.0.113.2", Type: "PING", Bucket: 1, Latency: 0, Loss: 100, Count: 1},
 		{AgentID: 1, Target: "203.0.113.2", Type: "TRAFFICSIM", Bucket: 1, Latency: 30, Loss: 0, Count: 1},
 		// destination: degraded latency; bucket index past the end is clamped to the last bucket
-		{AgentID: 1, Target: "8.8.8.8", Type: "PING", Bucket: 3, Latency: 150, Loss: 0, Count: 1},
+		{AgentID: 1, Target: "8.8.8.8", Type: "PING", Bucket: 3, Latency: 450, Loss: 0, Count: 1},
 		// two raw rows in one bucket merge by sample weight: (10*3 + 50*1)/4 = 20ms
 		{AgentID: 1, Target: "8.8.8.8", Type: "PING", Bucket: 0, Latency: 10, Loss: 0, Count: 3},
 		{AgentID: 1, Target: "8.8.8.8:53", Type: "PING", Bucket: 0, Latency: 50, Loss: 0, Count: 1},
@@ -44,7 +44,7 @@ func TestApplyHistory(t *testing.T) {
 		{AgentID: 99, Target: "1.1.1.1", Type: "PING", Bucket: 0, Latency: 5, Count: 1},
 	}
 
-	applyHistory(rows, 3, agents, entries)
+	applyHistory(rows, 3, agents, agentAddressIndex(agents, nil), entries)
 
 	a2a := entries[0].History
 	if len(a2a) != 3 {

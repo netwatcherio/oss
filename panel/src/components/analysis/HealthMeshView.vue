@@ -151,7 +151,8 @@ usePolling(fetchMesh, 60000)
           <p class="verdict-summary">{{ counts.paths ? (health.summary || `${counts.paths} paths between ${counts.agents} agents.`) : `No paths between agents in the last ${lookbackLabel}.` }}</p>
           <p v-if="counts.paths" class="verdict-meta">
             {{ counts.paths }} {{ counts.paths === 1 ? 'path' : 'paths' }} between {{ counts.agents }} agents over the last {{ lookbackLabel }}.
-            Each agent is the average of its paths, limited by its worst. A path that fails because of one end counts against that end only.
+            This score covers the paths between agents only; the health summary also counts outside destinations.
+            Each path is scored the same way in both. Each agent is the average of its paths, limited by its worst, and a path that fails because of one end counts against that end only.
           </p>
         </div>
         <div class="lookback" role="group" aria-label="Time range">

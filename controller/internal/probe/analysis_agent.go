@@ -139,7 +139,7 @@ func ComputePerAgentAnalysis(ctx context.Context, db *gorm.DB, ch *sql.DB, agent
 		if worstProbe != nil && overall > worstHealth.OverallHealth+agentWorstPathHeadroom {
 			health.OverallHealth = clampScore(worstHealth.OverallHealth + agentWorstPathHeadroom)
 			health.LimitedBy = "worst_path"
-			health.Summary = fmt.Sprintf("Held down by its worst path, %s (%s, %.0f/100). %s", worstProbe.Target, worstProbe.ProbeType, worstHealth.OverallHealth, worstHealth.Summary)
+			health.Summary = fmt.Sprintf("Held down by its worst path, %s (%s, %.0f/100). %s", worstProbe.Target, testWord(worstProbe.ProbeType), worstHealth.OverallHealth, worstHealth.Summary)
 		}
 		health.Grade = gradeFromScore(health.OverallHealth)
 		if vq != nil {

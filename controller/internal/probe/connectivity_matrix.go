@@ -40,9 +40,19 @@ type ConnectivityMatrixEntry struct {
 	TargetName      string               `json:"target_name"`
 	TargetType      string               `json:"target_type"` // "agent" or "destination"
 	ProbeStatus     []ProbeStatusSummary `json:"probe_status"`
-	WorstStatus     string               `json:"worst_status"` // worst status across all probes
-	BestLatency     float64              `json:"best_latency"` // latency of the worst-status probe (ms)
-	WorstLoss       float64              `json:"worst_loss"`   // packet loss of the worst-status probe (%)
+	// WorstStatus is the path's status: the same score the health summary and
+	// the mesh give it, as healthy, degraded or critical. One test reading
+	// worse than the path as a whole (see ProbeStatusSummary.Note) does not
+	// decide it.
+	WorstStatus string  `json:"worst_status"`
+	BestLatency float64 `json:"best_latency"` // latency of the test the score is built on (ms)
+	WorstLoss   float64 `json:"worst_loss"`   // packet loss of that test (%)
+	// Score, Grade and Summary are the path's health as every other view
+	// reports it. BaseSource is the test the score is built on.
+	Score      float64 `json:"score"`
+	Grade      string  `json:"grade"`
+	Summary    string  `json:"summary,omitempty"`
+	BaseSource string  `json:"base_source,omitempty"`
 	// History is the cell's status over the lookback window, oldest first
 	// (PING + TrafficSim only). Omitted when no bucketed samples exist.
 	History []HistoryBucket `json:"history,omitempty"`
@@ -175,32 +185,10 @@ func GetWorkspaceConnectivityMatrix(ctx context.Context, ch *sql.DB, pg *gorm.DB
 		mtrMetrics = make(map[string]mtrStats)
 	}
 
-	// 5. Build the matrix entries
-	// Collect all unique targets
-	targetSet := make(map[string]TargetLabel)
-	entriesMap := make(map[string]*ConnectivityMatrixEntry) // key: "sourceID:targetID"
-
-	// Process PING data
-	processProbeMetrics(pingMetrics, "PING", agentByID, targetSet, entriesMap, func(key string) (float64, float64, float64, time.Time, uint) {
-		s := pingMetrics[key]
-		return s.AvgLatency, s.PacketLoss, 0, time.Now(), s.TargetAgent
-	})
-
-	// Process TrafficSim data (no jitter available in current struct)
-	processProbeMetrics(trafficMetrics, "TRAFFICSIM", agentByID, targetSet, entriesMap, func(key string) (float64, float64, float64, time.Time, uint) {
-		s := trafficMetrics[key]
-		return s.AvgRTT, s.PacketLoss, 0, time.Now(), s.TargetAgent
-	})
-
-	// Process MTR data
-	processProbeMetrics(mtrMetrics, "MTR", agentByID, targetSet, entriesMap, func(key string) (float64, float64, float64, time.Time, uint) {
-		s := mtrMetrics[key]
-		return s.AvgLatency, s.PacketLoss, s.Jitter, s.LastUpdated, s.TargetAgent
-	})
-
-	// Detect ICMP firewall blocking
-	detectICMPFirewallBlocking(entriesMap)
-	markUnansweredTraceroutes(entriesMap, deadEndTraceEntries(mtrMetrics, agentByID))
+	// 5. Build the matrix entries from the same scored paths the health
+	// summary and the mesh use.
+	paths := rollupPaths(agentByID, agentAddressIndex(agentByID, netInfo), pingMetrics, mtrMetrics, trafficMetrics)
+	targetSet, entriesMap := buildMatrixEntries(paths, agentByID)
 
 	// 6. Per-cell status history (best-effort: the matrix still renders without it)
 	historyBuckets, historyBucketSec := historyLayout(lookbackMinutes)
@@ -221,11 +209,7 @@ func GetWorkspaceConnectivityMatrix(ctx context.Context, ch *sql.DB, pg *gorm.DB
 		entries = append(entries, *e)
 	}
 
-	// Enrich entries with summary metrics and sort probe statuses for stable display
-	for i := range entries {
-		summarizeEntry(&entries[i])
-	}
-	applyHistory(historyRows, historyBuckets, agentByID, entries)
+	applyHistory(historyRows, historyBuckets, agentByID, agentAddressIndex(agentByID, netInfo), entries)
 
 	// Sort everything deterministically so the matrix layout is stable across refreshes
 	// Source agents: online first, then alphabetical by name
@@ -282,245 +266,109 @@ type mtrStats struct {
 	Outage *PathOutage
 }
 
-// processProbeMetrics is a generic function to process probe metrics into matrix entries
-func processProbeMetrics[T any](
-	metrics map[string]T,
-	probeType string,
-	agentByID map[uint]agentInfo,
-	targetSet map[string]TargetLabel,
-	entriesMap map[string]*ConnectivityMatrixEntry,
-	getMetrics func(key string) (latency, loss, jitter float64, lastUpdated time.Time, targetAgent uint),
-) {
-	for key := range metrics {
-		parts := strings.SplitN(key, ":", 2)
-		if len(parts) != 2 {
-			continue
-		}
-
-		var sourceAgentID uint
-		fmt.Sscanf(parts[0], "%d", &sourceAgentID)
-		target := stripPort(parts[1])
-
-		if target == "" {
-			continue
-		}
-
-		sourceAgent, ok := agentByID[sourceAgentID]
-		if !ok {
-			continue
-		}
-
-		// Get metrics including target agent info
-		latency, loss, jitter, lastUpdated, targetAgentID := getMetrics(key)
-
-		targetID, targetName, targetType := resolveMatrixTarget(target, targetAgentID, agentByID)
-
-		// Add to target set
-		if _, exists := targetSet[targetID]; !exists {
-			targetSet[targetID] = TargetLabel{
-				ID:   targetID,
-				Name: targetName,
-				Type: targetType,
-			}
-		}
-
-		// Determine status
-		status := calculateProbeStatus(latency, loss)
-
-		// Create or update entry
-		entryKey := fmt.Sprintf("%d:%s", sourceAgentID, targetID)
-		if entriesMap[entryKey] == nil {
-			entriesMap[entryKey] = &ConnectivityMatrixEntry{
-				SourceAgentID:   sourceAgentID,
-				SourceAgentName: sourceAgent.Name,
-				TargetID:        targetID,
-				TargetName:      targetName,
-				TargetType:      targetType,
-				ProbeStatus:     []ProbeStatusSummary{},
-			}
-		}
-
-		// Check if this probe type already exists
-		found := false
-		for i, ps := range entriesMap[entryKey].ProbeStatus {
-			if ps.Type == probeType {
-				// Update with averaged metrics
-				entriesMap[entryKey].ProbeStatus[i].AvgLatency = (ps.AvgLatency + latency) / 2
-				entriesMap[entryKey].ProbeStatus[i].PacketLoss = (ps.PacketLoss + loss) / 2
-				if jitter > 0 {
-					entriesMap[entryKey].ProbeStatus[i].Jitter = (ps.Jitter + jitter) / 2
-				}
-				entriesMap[entryKey].ProbeStatus[i].Status = calculateProbeStatus(
-					entriesMap[entryKey].ProbeStatus[i].AvgLatency,
-					entriesMap[entryKey].ProbeStatus[i].PacketLoss,
-				)
-				found = true
-				break
-			}
-		}
-
-		if !found {
-			entriesMap[entryKey].ProbeStatus = append(entriesMap[entryKey].ProbeStatus, ProbeStatusSummary{
-				Type:        probeType,
-				Status:      status,
-				AvgLatency:  sanitizeFloat(latency),
-				PacketLoss:  sanitizeFloat(loss),
-				Jitter:      sanitizeFloat(jitter),
-				LastUpdated: lastUpdated.Format(time.RFC3339),
-			})
-		}
-	}
-}
-
-// resolveMatrixTarget maps a raw probe target to its matrix column: an agent
-// column when the probe names a target agent (or the target is an agent's
-// public IP), otherwise a destination column keyed by the target itself.
-func resolveMatrixTarget(target string, targetAgentID uint, agentByID map[uint]agentInfo) (id, name, typ string) {
-	if targetAgentID > 0 {
-		if agent, exists := agentByID[targetAgentID]; exists {
-			return fmt.Sprintf("agent:%d", targetAgentID), agent.Name, "agent"
-		}
-	}
-	for _, agent := range agentByID {
-		if agent.PublicIPOverride != "" && agent.PublicIPOverride == target {
-			return fmt.Sprintf("agent:%d", agent.ID), agent.Name, "agent"
-		}
-	}
-	return target, target, "destination"
-}
-
 // probeTypeOrder defines the stable display order of probe bubbles
 var probeTypeOrder = map[string]int{"PING": 0, "MTR": 1, "TRAFFICSIM": 2}
 
 // statusSeverity ranks statuses so the worst can be selected (higher = worse)
 var statusSeverity = map[string]int{"healthy": 0, "unknown": 1, "blocked": 1, "degraded": 2, "critical": 3}
 
-// summarizeEntry computes the worst-status summary fields and orders probe statuses
-func summarizeEntry(e *ConnectivityMatrixEntry) {
-	if len(e.ProbeStatus) == 0 {
-		e.WorstStatus = "unknown"
-		return
-	}
-
-	var worst ProbeStatusSummary
-	picked := false
-	for _, ps := range e.ProbeStatus {
-		if ps.excused {
+// buildMatrixEntries turns scored paths into matrix cells, and the columns
+// those cells sit in.
+func buildMatrixEntries(paths map[pathKey]*pathRollup, agentByID map[uint]agentInfo) (map[string]TargetLabel, map[string]*ConnectivityMatrixEntry) {
+	targets := make(map[string]TargetLabel)
+	entries := make(map[string]*ConnectivityMatrixEntry)
+	for _, p := range sortedPaths(paths) {
+		if p.Base == "" {
 			continue
 		}
-		if !picked || statusSeverity[ps.Status] > statusSeverity[worst.Status] {
-			worst, picked = ps, true
+		targetID, targetType := p.Key.dest, "destination"
+		if p.Key.agent > 0 {
+			targetID, targetType = fmt.Sprintf("agent:%d", p.Key.agent), "agent"
 		}
-	}
-	if !picked {
-		worst = e.ProbeStatus[0]
-	}
-	e.WorstStatus = worst.Status
-	e.BestLatency = worst.AvgLatency
-	e.WorstLoss = worst.PacketLoss
+		name := p.Key.destName(agentByID)
+		if _, ok := targets[targetID]; !ok {
+			targets[targetID] = TargetLabel{ID: targetID, Name: name, Type: targetType}
+		}
 
-	sort.SliceStable(e.ProbeStatus, func(i, j int) bool {
-		return probeTypeOrder[e.ProbeStatus[i].Type] < probeTypeOrder[e.ProbeStatus[j].Type]
-	})
+		h := p.settledHealth()
+		status := statusFromHealth(h)
+		e := &ConnectivityMatrixEntry{
+			SourceAgentID:   p.Key.src,
+			SourceAgentName: agentByID[p.Key.src].Name,
+			TargetID:        targetID,
+			TargetName:      name,
+			TargetType:      targetType,
+			WorstStatus:     status,
+			BestLatency:     sanitizeFloat(p.Tests[p.Base].Metrics.AvgLatency),
+			WorstLoss:       sanitizeFloat(p.Tests[p.Base].Metrics.PacketLoss),
+			Score:           h.OverallHealth,
+			Grade:           h.Grade,
+			Summary:         h.Summary,
+			BaseSource:      p.Base,
+		}
+		if note := p.traceNote(); note != "" && status != "unknown" && p.Outage == nil {
+			e.Summary = strings.TrimSpace(e.Summary + " " + note)
+		}
+
+		for _, typ := range p.testTypes() {
+			t := p.Tests[typ]
+			ps := ProbeStatusSummary{
+				Type:        typ,
+				Status:      testStatus(t),
+				AvgLatency:  sanitizeFloat(t.Metrics.AvgLatency),
+				PacketLoss:  sanitizeFloat(t.Metrics.PacketLoss),
+				Jitter:      sanitizeFloat(t.Metrics.JitterAvg),
+				LastUpdated: time.Now().UTC().Format(time.RFC3339),
+			}
+			if !t.LastUpdated.IsZero() {
+				ps.LastUpdated = t.LastUpdated.Format(time.RFC3339)
+			}
+			switch {
+			case typ == p.Base:
+				if typ == "MTR" && p.DeadEnd > 0 {
+					ps.Note = "Traceroute never reaches the target. It may be down, or ignoring these probes."
+				}
+			case typ == "MTR" && p.DeadEnd > 0:
+				ps.Status, ps.excused = "blocked", true
+				ps.Note = "Traceroute does not reach the target, but other tests do: it is only ignoring traceroute probes."
+			case typ == "PING" && t.Metrics.PacketLoss >= totalLossPct && status == "healthy":
+				ps.Status, ps.excused = "blocked", true
+				ps.Note = "Ping gets no replies while simulated traffic gets through: something on the path is filtering ICMP."
+				e.WorstStatus = "blocked"
+			case statusSeverity[ps.Status] > statusSeverity[status]:
+				ps.excused = true
+				ps.Note = fmt.Sprintf("Reads worse than the path as a whole: %s gets through, and the path is scored on that.", testWord(p.Base))
+				if typ == "MTR" {
+					ps.Note = fmt.Sprintf("Loss at the traceroute's last hop only: %s gets through, so the far end is most likely rationing its replies.", testWord(p.Base))
+				}
+			}
+			e.ProbeStatus = append(e.ProbeStatus, ps)
+		}
+		sort.SliceStable(e.ProbeStatus, func(i, j int) bool {
+			return probeTypeOrder[e.ProbeStatus[i].Type] < probeTypeOrder[e.ProbeStatus[j].Type]
+		})
+		entries[fmt.Sprintf("%d:%s", p.Key.src, targetID)] = e
+	}
+	return targets, entries
 }
 
-// calculateProbeStatus determines health status based on latency and packet loss
+// testStatus is one test's own status, scored on its own figures.
+func testStatus(t *pathTest) string {
+	if t.Type == "MTR" {
+		in := healthInput{Metrics: t.Metrics, RouteStability: noRouteData, Trace: &traceReach{Traces: t.Traces, Reached: t.Reached}}
+		if t.Traces > 0 && t.Reached == 0 {
+			in.Metrics = ProbeMetrics{}
+		}
+		return statusFromHealth(scoreHealth(in))
+	}
+	return statusFromHealth(computeHealthVector(t.Metrics, noRouteData))
+}
+
+// calculateProbeStatus is the status of a latency and loss reading, from the
+// same score every path is graded with.
 func calculateProbeStatus(latency, packetLoss float64) string {
 	if math.IsNaN(latency) || math.IsNaN(packetLoss) {
 		return "unknown"
 	}
-
-	// Critical: >25% loss or >200ms latency
-	if packetLoss > 25 || latency > 200 {
-		return "critical"
-	}
-
-	// Degraded: 5-25% loss or 100-200ms latency
-	if packetLoss >= 5 || latency >= 100 {
-		return "degraded"
-	}
-
-	// Healthy: <5% loss and <100ms latency
-	return "healthy"
-}
-
-// detectICMPFirewallBlocking checks if ICMP is likely blocked by a firewall.
-// When both PING and MTR are critical but TRAFFICSIM is healthy, it suggests
-// ICMP is being filtered rather than the target being unreachable.
-func detectICMPFirewallBlocking(entriesMap map[string]*ConnectivityMatrixEntry) {
-	for _, entry := range entriesMap {
-		var pingStatus, mtrStatus, trafficStatus *string
-		for i := range entry.ProbeStatus {
-			switch entry.ProbeStatus[i].Type {
-			case "PING":
-				pingStatus = &entry.ProbeStatus[i].Status
-			case "MTR":
-				mtrStatus = &entry.ProbeStatus[i].Status
-			case "TRAFFICSIM":
-				trafficStatus = &entry.ProbeStatus[i].Status
-			}
-		}
-		if pingStatus != nil && mtrStatus != nil && trafficStatus != nil {
-			if *pingStatus == "critical" && *mtrStatus == "critical" && *trafficStatus == "healthy" {
-				*pingStatus = "blocked"
-				*mtrStatus = "blocked"
-			}
-		}
-	}
-}
-
-// deadEndTraceEntries returns the matrix cells ("<agent>:<targetID>") whose
-// traceroutes never reached the target in the window.
-func deadEndTraceEntries(mtrMetrics map[string]mtrStats, agentByID map[uint]agentInfo) map[string]bool {
-	out := make(map[string]bool)
-	for key, s := range mtrMetrics {
-		if s.Count == 0 || s.Reached > 0 {
-			continue
-		}
-		parts := strings.SplitN(key, ":", 2)
-		if len(parts) != 2 {
-			continue
-		}
-		target := stripPort(parts[1])
-		if target == "" {
-			continue
-		}
-		var src uint
-		fmt.Sscanf(parts[0], "%d", &src)
-		targetID, _, _ := resolveMatrixTarget(target, s.TargetAgent, agentByID)
-		out[fmt.Sprintf("%d:%s", src, targetID)] = true
-	}
-	return out
-}
-
-// markUnansweredTraceroutes handles traceroutes that dead-end. When ping or
-// simulated traffic reach the same target, the target is only ignoring
-// traceroute probes: the MTR status becomes "blocked" so it no longer makes
-// the cell critical. With nothing else to confirm it, the status stays
-// critical and says what is known.
-func markUnansweredTraceroutes(entriesMap map[string]*ConnectivityMatrixEntry, deadEnds map[string]bool) {
-	for key, entry := range entriesMap {
-		if !deadEnds[key] {
-			continue
-		}
-		confirmed := false
-		for _, ps := range entry.ProbeStatus {
-			if ps.Type != "MTR" && (ps.Status == "healthy" || ps.Status == "degraded") {
-				confirmed = true
-			}
-		}
-		for i := range entry.ProbeStatus {
-			ps := &entry.ProbeStatus[i]
-			if ps.Type != "MTR" {
-				continue
-			}
-			if confirmed {
-				ps.Status = "blocked"
-				ps.excused = true
-				ps.Note = "Traceroute does not reach the target, but other tests do: it is only ignoring traceroute probes."
-			} else if ps.Note == "" {
-				ps.Note = "Traceroute never reaches the target. It may be down, or ignoring these probes."
-			}
-		}
-	}
+	return statusFromHealth(computeHealthVector(ProbeMetrics{AvgLatency: latency, PacketLoss: packetLoss, SampleCount: fullConfidenceSamples}, noRouteData))
 }

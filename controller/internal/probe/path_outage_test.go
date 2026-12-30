@@ -160,36 +160,42 @@ func TestOfflineFarEndIsNotChargedToTheTester(t *testing.T) {
 }
 
 func TestTraceOutageWeighedAgainstOtherTests(t *testing.T) {
-	stopped := mtrStats{Count: 12, Reached: 8, Outage: &PathOutage{Kind: outageUnanswered, Minutes: 20}}
-	none := map[string]pingStats{}
-	noTraffic := map[string]trafficStats{}
+	agents := map[uint]agentInfo{1: {ID: 1, Name: "a1"}}
+	stopped := mtrStats{AvgLatency: 20, PacketLoss: 33, Count: 12, Reached: 8, Outage: &PathOutage{Kind: outageUnanswered, Minutes: 20}}
+	path := func(ping map[string]pingStats, mtr mtrStats) *pathRollup {
+		t.Helper()
+		p := rollupPaths(agents, nil, ping, map[string]mtrStats{"1:t": mtr}, nil)[pathKey{src: 1, dest: "t"}]
+		if p == nil {
+			t.Fatalf("no path was built")
+		}
+		return p
+	}
 
 	// Traceroute is the only test: traces that stopped arriving are an outage.
-	if o := traceOutage("1:t", stopped, none, noTraffic); o == nil {
+	p := path(nil, stopped)
+	if p.Outage == nil {
 		t.Fatalf("sole traceroute that stopped arriving should be an outage")
 	}
+	if h := p.settledHealth(); h.OverallHealth != 0 {
+		t.Fatalf("stopped traceroute should fail, got %.0f (%s)", h.OverallHealth, h.Summary)
+	}
 	// Ping still gets through: the target only began ignoring traceroute.
-	ping := map[string]pingStats{"1:t": {AvgLatency: 10, PacketLoss: 0, Count: 60}}
-	if o := traceOutage("1:t", stopped, ping, noTraffic); o != nil {
-		t.Fatalf("ping gets through, so this is not an outage: %+v", o)
+	if p := path(map[string]pingStats{"1:t": {AvgLatency: 10, PacketLoss: 0, Count: 60}}, stopped); p.Outage != nil || p.Base != "PING" {
+		t.Fatalf("ping gets through, so this is not an outage: base %s, %+v", p.Base, p.Outage)
 	}
 	// Ping stopped being answered too: it is one.
-	ping["1:t"] = pingStats{PacketLoss: 30, Count: 60, Outage: &PathOutage{Kind: outageUnanswered, Minutes: 20}}
-	if o := traceOutage("1:t", stopped, ping, noTraffic); o == nil {
+	if p := path(map[string]pingStats{"1:t": {PacketLoss: 30, Count: 60, Outage: &PathOutage{Kind: outageUnanswered, Minutes: 20}}}, stopped); p.Outage == nil {
 		t.Fatalf("ping and traceroute both stopped: should be an outage")
 	}
-	// Traceroute results that stopped arriving are an outage whatever ping says.
+	// A traceroute that went quiet beside a ping that still reports is the
+	// traceroute being removed, not the path failing.
 	silent := mtrStats{Count: 8, Reached: 8, Outage: &PathOutage{Kind: outageSilent, Minutes: 30}}
-	ping["1:t"] = pingStats{AvgLatency: 10, Count: 60}
-	if o := traceOutage("1:t", silent, ping, noTraffic); o == nil || o.Kind != outageSilent {
-		t.Fatalf("silent traceroute: got %+v", o)
+	if p := path(map[string]pingStats{"1:t": {AvgLatency: 10, Count: 60}}, silent); p.Outage != nil {
+		t.Fatalf("ping still reports, so the path is being measured: %+v", p.Outage)
 	}
-
-	// Scored: the traces arrived for most of the period, then stopped.
-	m := ProbeMetrics{AvgLatency: 20, PacketLoss: 33, SampleCount: 12}
-	h := applyOutage(scoreMtrRollup(m, stopped), traceOutage("1:t", stopped, none, noTraffic))
-	if h.OverallHealth != 0 {
-		t.Fatalf("stopped traceroute should fail, got %.0f (%s)", h.OverallHealth, h.Summary)
+	// On its own, a traceroute that went quiet leaves the path unmeasured.
+	if p := path(nil, silent); p.Outage == nil || p.Outage.Kind != outageSilent || p.settledHealth().Grade != "unknown" {
+		t.Fatalf("silent sole traceroute: %+v", p.Outage)
 	}
 }
 
