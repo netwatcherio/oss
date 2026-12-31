@@ -12,6 +12,7 @@ import (
 	"netwatcher-controller/internal/workspace"
 
 	"github.com/gofiber/fiber/v2"
+	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 )
 
@@ -40,7 +41,46 @@ func RegisterInviteRoutes(app *fiber.App, db *gorm.DB, emailStore *email.QueueSt
 			return c.Status(status).JSON(fiber.Map{"error": err.Error()})
 		}
 
-		return c.JSON(info)
+		// Tells the page whether to offer sign-up or sign-in. An address that
+		// already has a password signs in; it must not get a second sign-up form.
+		accountExists := false
+		if u, err := users.GetByEmail(c.UserContext(), db, info.Email); err == nil && u != nil {
+			accountExists = !users.IsPendingUser(u)
+		}
+		return c.JSON(fiber.Map{
+			"workspace_id":   info.WorkspaceID,
+			"workspace_name": info.WorkspaceName,
+			"email":          info.Email,
+			"role":           info.Role,
+			"account_exists": accountExists,
+		})
+	})
+
+	// POST /invite/:token/accept - a signed-in account accepts its own invite
+	app.Post("/invite/:token/accept", JWTMiddleware(db), func(c *fiber.Ctx) error {
+		user, ok := c.Locals("user").(*users.User)
+		if !ok || user == nil {
+			return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "unauthorized"})
+		}
+		token := c.Params("token")
+		info, err := store.GetInviteInfo(c.UserContext(), token)
+		if err != nil {
+			return c.Status(inviteErrorStatus(err)).JSON(fiber.Map{"error": err.Error()})
+		}
+		if !strings.EqualFold(strings.TrimSpace(user.Email), info.Email) {
+			return c.Status(http.StatusForbidden).JSON(fiber.Map{
+				"error": "this invite was sent to a different email address",
+				"code":  "email_mismatch",
+				"email": info.Email,
+			})
+		}
+		member, err := store.CompleteInviteWithToken(c.UserContext(), token, user.ID)
+		if err != nil && err != workspace.ErrAlreadyExists {
+			return c.Status(inviteErrorStatus(err)).JSON(fiber.Map{"error": err.Error()})
+		}
+		// ErrAlreadyExists here means the account is already in the workspace
+		// through another row, which is the outcome the invite was for.
+		return c.JSON(fiber.Map{"member": member, "workspace_id": info.WorkspaceID})
 	})
 
 	// POST /invite/:token/complete - Complete registration and accept invite
@@ -75,6 +115,16 @@ func RegisterInviteRoutes(app *fiber.App, db *gorm.DB, emailStore *email.QueueSt
 				status = http.StatusConflict
 			}
 			return c.Status(status).JSON(fiber.Map{"error": err.Error()})
+		}
+
+		// An address that already has a password must sign in and accept from
+		// there. Completing here would hand a session for that account to
+		// whoever holds the link, without the account's password.
+		if u, err := users.GetByEmail(c.UserContext(), db, info.Email); err == nil && u != nil && !users.IsPendingUser(u) {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{
+				"error": "an account already exists for this email; sign in to accept the invite",
+				"code":  "account_exists",
+			})
 		}
 
 		// Get or create user
@@ -124,6 +174,31 @@ func RegisterInviteRoutes(app *fiber.App, db *gorm.DB, emailStore *email.QueueSt
 			"workspace_id": info.WorkspaceID,
 		})
 	})
+}
+
+func inviteErrorStatus(err error) int {
+	switch err {
+	case workspace.ErrInviteTokenInvalid:
+		return http.StatusNotFound
+	case workspace.ErrInviteTokenExpired:
+		return http.StatusGone
+	case workspace.ErrAlreadyExists:
+		return http.StatusConflict
+	}
+	return http.StatusBadRequest
+}
+
+// claimPendingInvites links open email invites to the account that owns the
+// address, so signing up or signing in is enough to join. While email
+// verification is required it waits for the address to be verified: until then
+// nothing shows the account holder can read that inbox.
+func claimPendingInvites(ctx context.Context, db *gorm.DB, u *users.User) {
+	if u == nil || (isEmailVerificationRequired() && !u.Verified) {
+		return
+	}
+	if _, err := workspace.NewStore(db).ClaimPendingInvites(ctx, u.ID, u.Email); err != nil {
+		log.Warnf("claim pending invites for user %d: %v", u.ID, err)
+	}
 }
 
 // InviteMemberWithEmail adds a member to workspace
@@ -179,9 +254,9 @@ func InviteMemberWithEmail(
 			wsID,
 			member.ID,
 		); err != nil {
-			// Log but don't fail - member was created
-			// The admin can resend the invite if needed
-			_ = err
+			// Don't fail: the member row exists, shows as "email not sent",
+			// and the invite can be resent from the members list.
+			log.Warnf("queue invite email for member %d: %v", member.ID, err)
 		} else {
 			// Mark email as sent
 			_ = store.MarkInviteEmailSent(ctx, member.ID)

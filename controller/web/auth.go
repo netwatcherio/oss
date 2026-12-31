@@ -77,6 +77,8 @@ func registerAuthRoutes(app *fiber.App, db *gorm.DB, emailStore *email.QueueStor
 			}
 		}
 
+		claimPendingInvites(c.UserContext(), db, u)
+
 		return c.JSON(fiber.Map{"token": token, "data": u})
 	})
 
@@ -158,6 +160,9 @@ func registerAuthRoutes(app *fiber.App, db *gorm.DB, emailStore *email.QueueStor
 		if err != nil {
 			return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": err.Error()})
 		}
+		// Also covers accounts that signed up before invites were claimed at
+		// registration.
+		claimPendingInvites(c.UserContext(), db, u)
 		return c.JSON(fiber.Map{"token": token, "data": u, "email_verification_required": isEmailVerificationRequired()})
 	})
 
@@ -185,6 +190,10 @@ func registerAuthRoutes(app *fiber.App, db *gorm.DB, emailStore *email.QueueStor
 		// Mark user as verified
 		if err := users.MarkVerified(c.UserContext(), db, userID); err != nil {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "failed to verify user"})
+		}
+
+		if u, err := users.Get(c.UserContext(), db, userID); err == nil {
+			claimPendingInvites(c.UserContext(), db, u)
 		}
 
 		return c.JSON(fiber.Map{"success": true, "message": "email verified successfully"})

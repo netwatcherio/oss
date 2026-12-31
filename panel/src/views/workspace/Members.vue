@@ -1,6 +1,8 @@
 <script lang="ts" setup>
 import type { Workspace, Member, Role } from "@/types";
-import { onMounted, reactive, computed } from "vue";
+import { onMounted, reactive, computed, ref } from "vue";
+import { toast } from "@/composables/useToast";
+import { errorMessage } from "@/utils/errors";
 import core from "@/core";
 import { WorkspaceService } from "@/services/apiService";
 import Title from "@/components/Title.vue";
@@ -43,7 +45,26 @@ onMounted(async () => {
   }
 });
 
-const memberCount = computed(() => state.members.length);
+// A row with no linked account is an invite nobody has accepted yet.
+const isPending = (m: Member) => !m.user_id;
+const memberCount = computed(() => state.members.filter(m => !isPending(m)).length);
+const pendingCount = computed(() => state.members.filter(isPending).length);
+
+const resending = ref<number | null>(null);
+
+// Inviting the same address again issues a fresh link and emails it.
+async function resendInvite(member: Member) {
+  resending.value = member.id;
+  try {
+    const updated = await WorkspaceService.addMember(state.workspace.id, { email: member.email, role: member.role });
+    Object.assign(member, updated);
+    toast.success(updated.user_id ? `${member.email} joined the workspace` : `Invite sent again to ${member.email}`);
+  } catch (err) {
+    toast.error(errorMessage(err, "Could not resend the invite."));
+  } finally {
+    resending.value = null;
+  }
+}
 const ownerCount = computed(() => state.members.filter(m => m.role === "OWNER").length);
 const adminCount = computed(() => state.members.filter(m => m.role === "ADMIN").length);
 
@@ -68,7 +89,7 @@ function getRoleBadgeClass(role: string): string {
     <div v-if="state.ready">
       <Title 
         title="Members" 
-        :subtitle="`${memberCount} member${memberCount !== 1 ? 's' : ''} in ${state.workspace.name}`" 
+        :subtitle="`${memberCount} member${memberCount !== 1 ? 's' : ''} in ${state.workspace.name}${pendingCount ? `, ${pendingCount} invited` : ''}`" 
         :history="[
           { title: 'Workspaces', link: '/workspaces' }, 
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` }
@@ -112,6 +133,10 @@ function getRoleBadgeClass(role: string): string {
                         <div>
                           <span>{{ member.email }}</span>
                           <small v-if="member.role === 'OWNER'" class="d-block text-muted">Workspace owner</small>
+                          <small v-else-if="isPending(member)" class="d-block text-muted">
+                            <template v-if="member.invite_email_sent === false">Invited, but the email could not be sent. Resend it.</template>
+                            <template v-else>Invited, not accepted yet</template>
+                          </small>
                         </div>
                       </div>
                     </td>
@@ -119,9 +144,20 @@ function getRoleBadgeClass(role: string): string {
                       <span class="badge" :class="getRoleBadgeClass(member.role)">
                         {{ member.role }}
                       </span>
+                      <span v-if="isPending(member)" class="badge bg-secondary ms-1">Invite pending</span>
                     </td>
                     <td class="text-end">
                       <div class="btn-group btn-group-sm" v-if="permissions.canManage.value">
+                        <button
+                          v-if="isPending(member)"
+                          type="button"
+                          class="btn btn-outline-secondary"
+                          :disabled="resending === member.id"
+                          title="Send the invite email again with a new link"
+                          @click="resendInvite(member)"
+                        >
+                          <i class="bi bi-envelope-arrow-up me-1"></i>Resend
+                        </button>
                         <router-link 
                           :to="`/workspaces/${state.workspace.id}/members/edit/${member.id}`" 
                           class="btn btn-outline-primary"
@@ -133,7 +169,7 @@ function getRoleBadgeClass(role: string): string {
                           v-if="member.role !== 'OWNER'"
                           :to="`/workspaces/${state.workspace.id}/members/remove/${member.id}`" 
                           class="btn btn-outline-danger"
-                          title="Remove member"
+                          :title="isPending(member) ? 'Withdraw invite' : 'Remove member'"
                         >
                           <i class="bi bi-person-x"></i>
                         </router-link>

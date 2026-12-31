@@ -140,7 +140,7 @@ func (s *Store) CreateInvite(ctx context.Context, in CreateInviteInput) (*Member
 	}
 
 	if err := s.db.WithContext(ctx).Create(m).Error; err != nil {
-		if errors.Is(err, gorm.ErrDuplicatedKey) || strings.Contains(err.Error(), "unique") {
+		if isUniqueViolation(err) {
 			return nil, "", ErrAlreadyExists
 		}
 		return nil, "", err
@@ -222,7 +222,7 @@ func (s *Store) CompleteInviteWithToken(ctx context.Context, token string, userI
 	}
 
 	if err := s.db.WithContext(ctx).Model(m).Updates(updates).Error; err != nil {
-		if strings.Contains(err.Error(), "unique") {
+		if isUniqueViolation(err) {
 			return nil, ErrAlreadyExists
 		}
 		return nil, err

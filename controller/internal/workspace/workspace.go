@@ -413,40 +413,52 @@ func (s *Store) AddMember(ctx context.Context, in AddMemberInput) (*Member, erro
 
 	email := normEmail(in.Email)
 
-	// Check for existing member (including soft-deleted) - for re-adding removed members
-	var existing Member
-	query := s.db.WithContext(ctx).Unscoped().Where("workspace_id = ?", in.WorkspaceID)
-	if in.UserID != 0 {
-		query = query.Where("user_id = ?", in.UserID)
-	} else if email != "" {
-		query = query.Where("email = ?", email)
-	}
-
-	if err := query.First(&existing).Error; err == nil {
-		// Member found - check if soft-deleted
-		if existing.DeletedAt.Valid {
-			// Restore the soft-deleted member with new role
-			now := time.Now()
-			updates := map[string]any{
-				"deleted_at":  nil,
-				"role":        in.Role,
-				"revoked_at":  nil,
-				"accepted_at": &now, // Re-accepting
-			}
-			if in.UserID != 0 && existing.UserID == 0 {
-				updates["user_id"] = in.UserID
-			}
-			if err := s.db.WithContext(ctx).Unscoped().Model(&existing).Updates(updates).Error; err != nil {
-				return nil, err
-			}
-			existing.DeletedAt = gorm.DeletedAt{}
-			existing.Role = in.Role
-			return &existing, nil
-		}
-		// Member exists and is not deleted
-		return nil, ErrAlreadyExists
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	// Look for a row this add would collide with, removed ones included:
+	// (workspace_id, user_id) and (workspace_id, email) are each unique across
+	// soft-deleted rows. An account that was first invited by email has a row
+	// carrying only the email, so matching on user_id alone misses it and the
+	// insert below then fails as a duplicate nobody can see in the list.
+	existing, err := s.findMemberRow(ctx, in.WorkspaceID, in.UserID, email)
+	if err != nil {
 		return nil, err
+	}
+	if existing != nil {
+		pending := existing.UserID == 0
+		if !existing.DeletedAt.Valid && (!pending || in.UserID == 0) {
+			return nil, ErrAlreadyExists
+		}
+		// Either a removed member coming back, or an account claiming the
+		// pending invite that was sent to its address.
+		now := time.Now()
+		updates := map[string]any{
+			"deleted_at": nil,
+			"role":       in.Role,
+			"revoked_at": nil,
+		}
+		if in.UserID != 0 {
+			updates["user_id"] = in.UserID
+			updates["accepted_at"] = &now
+			updates["invite_token"] = ""
+			updates["invite_token_expiry"] = nil
+			existing.UserID = in.UserID
+			existing.AcceptedAt = &now
+			existing.InviteToken = ""
+			existing.InviteTokenExpiry = nil
+		}
+		if existing.Email == "" && email != "" {
+			updates["email"] = email
+			existing.Email = email
+		}
+		if err := s.db.WithContext(ctx).Unscoped().Model(existing).Updates(updates).Error; err != nil {
+			if isUniqueViolation(err) {
+				return nil, ErrAlreadyExists
+			}
+			return nil, err
+		}
+		existing.DeletedAt = gorm.DeletedAt{}
+		existing.Role = in.Role
+		existing.RevokedAt = nil
+		return existing, nil
 	}
 
 	// Create new member
@@ -464,6 +476,81 @@ func (s *Store) AddMember(ctx context.Context, in AddMemberInput) (*Member, erro
 		return nil, err
 	}
 	return m, nil
+}
+
+// findMemberRow returns the workspace's row for this user or email, removed
+// rows included, or nil. A row already linked to the user wins over one that
+// only carries the email.
+func (s *Store) findMemberRow(ctx context.Context, workspaceID, userID uint, email string) (*Member, error) {
+	find := func(cond string, arg any) (*Member, error) {
+		var m Member
+		err := s.db.WithContext(ctx).Unscoped().
+			Where("workspace_id = ?", workspaceID).Where(cond, arg).First(&m).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &m, nil
+	}
+	if userID != 0 {
+		if m, err := find("user_id = ?", userID); m != nil || err != nil {
+			return m, err
+		}
+	}
+	if email != "" {
+		return find("email = ?", email)
+	}
+	return nil, nil
+}
+
+func isUniqueViolation(err error) bool {
+	return errors.Is(err, gorm.ErrDuplicatedKey) || strings.Contains(strings.ToLower(err.Error()), "unique")
+}
+
+// ClaimPendingInvites links every open email invite for this address to the
+// account that now owns it, and returns how many workspaces that added. It is
+// what makes an invite work for someone who signs up on their own instead of
+// through the emailed link.
+func (s *Store) ClaimPendingInvites(ctx context.Context, userID uint, email string) (int, error) {
+	email = normEmail(email)
+	if userID == 0 || email == "" {
+		return 0, ErrInvalidInput
+	}
+	var pending []Member
+	if err := s.db.WithContext(ctx).
+		Where("email = ? AND user_id = 0", email).Find(&pending).Error; err != nil {
+		return 0, err
+	}
+	claimed := 0
+	now := time.Now()
+	for i := range pending {
+		m := &pending[i]
+		// Already a member there through another row (removed or not): the
+		// unique index would reject the link, and there is nothing to add.
+		var n int64
+		if err := s.db.WithContext(ctx).Unscoped().Model(&Member{}).
+			Where("workspace_id = ? AND user_id = ?", m.WorkspaceID, userID).Count(&n).Error; err != nil {
+			return claimed, err
+		}
+		if n > 0 {
+			continue
+		}
+		if err := s.db.WithContext(ctx).Model(m).Updates(map[string]any{
+			"user_id":             userID,
+			"accepted_at":         &now,
+			"invite_token":        "",
+			"invite_token_expiry": nil,
+		}).Error; err != nil {
+			if isUniqueViolation(err) {
+				continue
+			}
+			return claimed, err
+		}
+		claimed++
+	}
+	return claimed, nil
 }
 
 func (s *Store) ListMembers(ctx context.Context, workspaceID uint) ([]Member, error) {
@@ -567,7 +654,7 @@ func (s *Store) AcceptInvite(ctx context.Context, workspaceID uint, email string
 	}
 	if err := s.db.WithContext(ctx).Model(&m).Updates(updates).Error; err != nil {
 		// handle unique collision with existing (workspace_id, user_id)
-		if strings.Contains(err.Error(), "unique") {
+		if isUniqueViolation(err) {
 			return nil, ErrAlreadyExists
 		}
 		return nil, err
