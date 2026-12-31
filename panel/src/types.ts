@@ -208,7 +208,9 @@ export interface ListResponse<T> {
     offset?: number;
 }
 
-export type Role = 'READ_ONLY' | 'READ_WRITE' | 'ADMIN' | 'OWNER';
+// VIEWER and USER are what the controller sends; READ_ONLY and READ_WRITE
+// are the older names for the same two roles.
+export type Role = 'VIEWER' | 'USER' | 'READ_ONLY' | 'READ_WRITE' | 'ADMIN' | 'OWNER';
 
 export interface Member {
     id: number;
@@ -233,8 +235,10 @@ export interface Member {
 export interface SelectOption {
     value: string;
     text: string;
-    disabled: boolean;
-    agentAvailable: boolean;
+    disabled?: boolean;
+    agentAvailable?: boolean;
+    icon?: string;
+    recommended?: boolean;
 }
 
 export interface ProbeData {
@@ -716,6 +720,7 @@ export interface MeanOpinionScore {
 
 export interface Preferences {
     dark: boolean;
+    token?: string;
 }
 
 // ==================== GeoIP & WHOIS Types ====================
@@ -852,7 +857,15 @@ export interface WebResult {
     content_type?: string;
     remote_addr?: string;
     certificate_info?: WebCertInfo;
-    certificate?: WebCertInfo & { issuer_org?: string; cert_type?: string };
+    certificate?: WebCertInfo & {
+        issuer_org?: string;
+        cert_type?: string;
+        fingerprint?: string;
+        signature_algorithm?: string;
+        public_key_algorithm?: string;
+        serial_number?: string;
+    };
+    days_until_expiry?: number;
     content_match?: boolean;
     is_expired?: boolean;
     is_expiring_soon?: boolean;

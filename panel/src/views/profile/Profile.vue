@@ -3,7 +3,7 @@
 import {ref, reactive, onMounted, computed} from "vue";
 import core from "@/core";
 import Title from "@/components/Title.vue";
-import {setSession, getSession} from "@/session";
+import {setSession, getSession, type SessionUser} from "@/session";
 import { AuthService } from "@/services/apiService";
 
 const session = core.session()
@@ -121,7 +121,7 @@ async function updateProfile() {
       setSession({
         ...currentSession,
         user: {
-          ...currentSession.user,
+          ...(currentSession.user as SessionUser),
           name: updatedUser.name,
         }
       })

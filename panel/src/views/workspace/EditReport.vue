@@ -3,7 +3,9 @@ import { onMounted, reactive, computed } from "vue";
 import { useRouter } from "vue-router";
 import Title from "@/components/Title.vue";
 import { ReportService, WorkspaceService, AgentService } from "@/services/apiService";
-import type { Workspace, ReportConfig } from "@/services/apiService";
+import { loadReportProbes } from "@/utils/reportProbes";
+import type { ReportConfig } from "@/services/apiService";
+import type { Workspace } from "@/types";
 import { downloadFromController, safeFilename } from "@/utils/download";
 import { toast } from "@/composables/useToast";
 import { errorMessage } from "@/utils/errors";
@@ -183,25 +185,7 @@ onMounted(async () => {
     const agentsData = (agentsResponse as any).data || agentsResponse || [];
     state.agents = agentsData;
 
-    const allProbes: { id: number; name: string; type: string; target: string; agentId: number }[] = [];
-    for (const agent of state.agents) {
-      try {
-        const probesResponse = await AgentService.listAgentsProbes ? AgentService.listAgentsProbes(workspaceId, agent.id) : [];
-        const probes = (probesResponse as any) || [];
-        for (const p of probes) {
-          allProbes.push({
-            id: p.id,
-            name: p.name || `Probe ${p.id}`,
-            type: p.type || "UNKNOWN",
-            target: p.target || "N/A",
-            agentId: agent.id,
-          });
-        }
-      } catch {
-        // Skip agents without probes
-      }
-    }
-    state.probes = allProbes;
+    state.probes = await loadReportProbes(workspaceId, state.agents);
   } catch (e) {
     state.error.push("Failed to load report");
   } finally {

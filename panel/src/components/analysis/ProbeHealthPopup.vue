@@ -179,7 +179,7 @@ function buildView(args: {
 }): DirectionView | null {
   if (args.source === 'traffic') {
     if (!args.summary) return null
-    const useApi = !!args.apiHealth && args.apiHealth.grade !== '' && args.apiHealth.grade !== 'unknown'
+    const useApi = !!args.apiHealth && (args.apiHealth.grade as string) !== '' && args.apiHealth.grade !== 'unknown'
     const grade = useApi ? args.apiHealth!.grade : args.summary.healthGrade
     return {
       source: 'traffic',

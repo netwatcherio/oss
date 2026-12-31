@@ -959,7 +959,7 @@ class WorkspaceNetworkVisualization {
   private svg!: d3.Selection<SVGSVGElement, unknown, null, undefined>;
   private g!: d3.Selection<SVGGElement, unknown, null, undefined>;
   private simulation!: d3.Simulation<D3Node, D3Link>;
-  private zoom!: d3.ZoomBehavior<Element, unknown>;
+  private zoom!: d3.ZoomBehavior<SVGSVGElement, unknown>;
   private tooltip!: d3.Selection<HTMLDivElement, unknown, null, undefined>;
   private nodes: D3Node[] = [];
   private links: D3Link[] = [];
@@ -1129,7 +1129,7 @@ class WorkspaceNetworkVisualization {
       .style('box-shadow', '0 4px 12px rgba(var(--bs-dark-rgb), 0.15)');
 
     // Zoom
-    this.zoom = d3.zoom()
+    this.zoom = d3.zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.3, 4])
       .on('zoom', (event) => {
         this.g.attr('transform', event.transform);

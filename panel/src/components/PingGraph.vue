@@ -142,7 +142,7 @@ export default defineComponent({
     },
     // Pass current time range so we can emit changes for data reload
     currentTimeRange: {
-      type: Array as PropType<[Date, Date] | null>,
+      type: Array as unknown as PropType<[Date, Date] | null>,
       default: null
     }
   },
@@ -317,7 +317,7 @@ export default defineComponent({
       if (selectedRange.value === 'all') return data;
 
       const now = Date.now();
-      const ranges: Record<typeof selectedRange.value, number> = {
+      const ranges: Record<string, number> = {
         '1h': 60 * 60 * 1000,
         '6h': 6 * 60 * 60 * 1000,
         '24h': 24 * 60 * 60 * 1000,
@@ -404,7 +404,7 @@ export default defineComponent({
       (series![3] as any).yAxisIndex = 1;
 
       // Annotations (only for anomalies, gaps are handled by null values in series data)
-      const annotations: ApexCharts.ApexAnnotations = {
+      const annotations: ApexAnnotations = {
         xaxis: [],
         yaxis: [],
         points: []
@@ -455,10 +455,13 @@ export default defineComponent({
         });
         
         // Handle final region if data ends with anomaly
-        if (currentRegion) {
+        // The region is set inside the loop's callback, which the compiler
+        // does not follow.
+        const lastRegion = currentRegion as { start: number; end: number } | null;
+        if (lastRegion) {
           annotations.xaxis!.push({
-            x: currentRegion.start,
-            x2: currentRegion.end,
+            x: lastRegion.start,
+            x2: lastRegion.end,
             fillColor: '#fecaca',
             borderColor: critical,
             opacity: 0.15,
@@ -599,7 +602,7 @@ export default defineComponent({
           position: 'top',
           horizontalAlign: 'left',
           labels: { colors: colors.foreColor },
-          markers: { width: 12, height: 12, radius: 12 },
+          markers: {},
           itemMargin: { horizontal: 10 }
         },
         grid: {

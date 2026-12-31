@@ -40,7 +40,7 @@ function resetShowTimer(aaa: any) {
   state.visible = true;
   clearTimeout(state.showTimer);
   clearInterval(state.scrambleAnimation);
-  state.showTimer = setTimeout(() => {
+  state.showTimer = window.setTimeout(() => {
     state.visible = false;
   }, 1000);
 }

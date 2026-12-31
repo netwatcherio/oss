@@ -234,7 +234,7 @@ const enabledSectionCount = computed(() =>
                             {{ showCustomDateHint }}
                         </div>
 
-                        <div v-if="rangeMode === 'custom' && !customRangeValid.value && (customFrom.value || customTo.value)" class="validation-error">
+                        <div v-if="rangeMode === 'custom' && !customRangeValid && (customFrom || customTo)" class="validation-error">
                             <i class="bi bi-exclamation-triangle"></i>
                             Please select valid start and end dates
                         </div>

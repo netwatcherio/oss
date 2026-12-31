@@ -1141,12 +1141,13 @@ export const PublicShareService = {
     async getAgent(token: string, password?: string): Promise<{
         agent: any;
         probes: any[];
+        reverse_probes?: any[];
         expires_at: string;
         allow_speedtest: boolean;
     }> {
         // Check cache first to avoid repeated token validation
         const cacheKey = `agent:${token}:${password || ''}`;
-        const cached = getCached<{ agent: any; probes: any[]; expires_at: string; allow_speedtest: boolean }>(cacheKey);
+        const cached = getCached<{ agent: any; probes: any[]; reverse_probes?: any[]; expires_at: string; allow_speedtest: boolean }>(cacheKey);
         if (cached) {
             return cached;
         }
@@ -1301,6 +1302,7 @@ export interface ReportConfig {
         probe_ids?: number[];
         include_sla: boolean;
         include_alerts: boolean;
+        sla_target?: number;
     };
     created_at: string;
     updated_at: string;

@@ -350,7 +350,7 @@ const agentHealthTrend = computed((): 'improving' | 'degrading' | 'stable' => {
 });
 
 // ── "What this agent sees": one sentence, plus a chip per target ──────────
-const groupLabel = (g: { kind: string; id: string; label: string }) =>
+const groupLabel = (g: { kind: string; id: string | number; label: string }) =>
   g.kind === 'host' ? g.label
   : g.kind === 'agent' ? (state.agentNames[Number(g.id)] || `Agent #${g.id}`)
   : 'Local checks';
@@ -1296,7 +1296,9 @@ onMounted(async () => {
       <i class="bi bi-exclamation-triangle"></i>
       <strong>Some data could not be loaded:</strong>
       <ul class="mb-0 mt-2">
-        <li v-for="(error, key) in errors" v-if="error" :key="key">{{ error }}</li>
+        <template v-for="(error, key) in errors" :key="key">
+          <li v-if="error">{{ error }}</li>
+        </template>
       </ul>
     </div>
 
@@ -1381,8 +1383,8 @@ onMounted(async () => {
         :network-info="state.networkInfo"
         :agent="state.agent"
         :is-online="isOnline"
-        :cpu-usage-percent="cpuUsagePercent"
-        :memory-usage-percent="memoryUsagePercent"
+        :cpu-usage-percent="String(cpuUsagePercent)"
+        :memory-usage-percent="String(memoryUsagePercent)"
         :cpu-status-level="cpuStatusLevel"
         :memory-status-level="memoryStatusLevel"
       />

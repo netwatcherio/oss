@@ -16,14 +16,14 @@ const state = reactive({
     location: "",
     description: "",
     template_agent_id: null
-  } as Partial<Agent>,
+  } as Partial<Agent> & { template_agent_id?: number | null },
   error: "",
   touched: {
     name: false
   },
   advancedOpen: false,
-  templateAgentId: null,
-  agents: []
+  templateAgentId: null as number | null,
+  agents: [] as Agent[]
 });
 
 // Validation

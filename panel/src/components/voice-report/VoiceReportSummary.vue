@@ -50,24 +50,24 @@ const metaRows = computed(() => {
   ]
 })
 
-const latencyAvg = computed(() => metrics.value.latency?.avg ?? 0)
-const jitterMax = computed(() => metrics.value.jitter?.max ?? 0)
-const lossPct = computed(() => metrics.value.packets?.loss_pct ?? 0)
-const dupPct = computed(() => metrics.value.packets?.dup_pct ?? 0)
-const oooPct = computed(() => metrics.value.packets?.ooo_pct ?? 0)
-const discardPct = computed(() => metrics.value.packets?.discard_pct ?? 0)
+const latencyAvg = computed(() => metrics.value?.latency?.avg ?? 0)
+const jitterMax = computed(() => metrics.value?.jitter?.max ?? 0)
+const lossPct = computed(() => metrics.value?.packets?.loss_pct ?? 0)
+const dupPct = computed(() => metrics.value?.packets?.dup_pct ?? 0)
+const oooPct = computed(() => metrics.value?.packets?.ooo_pct ?? 0)
+const discardPct = computed(() => metrics.value?.packets?.discard_pct ?? 0)
 
 const kpiCards = computed(() => [
   {
     label: 'Avg Latency (RTT)',
     value: latencyAvg.value.toFixed(1),
     unit: 'ms',
-    sub: `min ${(metrics.value.latency?.min ?? 0).toFixed(1)} / max ${(metrics.value.latency?.max ?? 0).toFixed(1)} ms`,
+    sub: `min ${(metrics.value?.latency?.min ?? 0).toFixed(1)} / max ${(metrics.value?.latency?.max ?? 0).toFixed(1)} ms`,
     st: statusFor(latencyAvg.value, thresholds.value.warning_jitter_ms * 5, thresholds.value.warning_jitter_ms * 8),
   },
   {
     label: 'Avg Jitter',
-    value: (metrics.value.jitter?.avg ?? 0).toFixed(1),
+    value: (metrics.value?.jitter?.avg ?? 0).toFixed(1),
     unit: 'ms',
     sub: `peak ${jitterMax.value.toFixed(1)} ms`,
     st: statusFor(jitterMax.value, thresholds.value.warning_jitter_ms * 0.66, thresholds.value.warning_jitter_ms),
@@ -76,28 +76,28 @@ const kpiCards = computed(() => [
     label: 'Packet Loss',
     value: lossPct.value.toFixed(2),
     unit: '%',
-    sub: `${(metrics.value.packets?.lost ?? 0).toLocaleString()} of ${(metrics.value.packets?.sent ?? 0).toLocaleString()} packets`,
+    sub: `${(metrics.value?.packets?.lost ?? 0).toLocaleString()} of ${(metrics.value?.packets?.sent ?? 0).toLocaleString()} packets`,
     st: statusFor(lossPct.value, thresholds.value.warning_loss_pct * 0.5, thresholds.value.warning_loss_pct),
   },
   {
     label: 'Duplicate Packets',
     value: dupPct.value.toFixed(2),
     unit: '%',
-    sub: `${metrics.value.packets?.duplicates ?? 0} duplicates`,
+    sub: `${metrics.value?.packets?.duplicates ?? 0} duplicates`,
     st: statusFor(dupPct.value, thresholds.value.critical_loss_pct, thresholds.value.critical_loss_pct * 5),
   },
   {
     label: 'Out-of-Order',
     value: oooPct.value.toFixed(2),
     unit: '%',
-    sub: `${metrics.value.packets?.out_of_order ?? 0} reordered`,
+    sub: `${metrics.value?.packets?.out_of_order ?? 0} reordered`,
     st: statusFor(oooPct.value, thresholds.value.out_of_sequence_pct, thresholds.value.out_of_sequence_pct * 4),
   },
   {
     label: 'Jitter-Buffer Discards',
     value: discardPct.value.toFixed(2),
     unit: '%',
-    sub: `${metrics.value.packets?.discarded_jitter_buffer ?? 0} discarded (60 ms buffer)`,
+    sub: `${metrics.value?.packets?.discarded_jitter_buffer ?? 0} discarded (60 ms buffer)`,
     st: statusFor(discardPct.value, 0.5, 2),
   },
 ])

@@ -4,6 +4,9 @@ import type {
   Agent,
   Workspace,
   SelectOption,
+  SpeedTestServer,
+  SpeedTestTestDuration,
+  SpeedTestPLoss,
 } from "@/types";
 import { useRouter } from "vue-router";
 import Title from "@/components/Title.vue";

@@ -198,7 +198,7 @@ function getLocalAddresses(addresses: string[]): string[] {
       <div class="info-card enhanced" :class="{'loading': loadingState.networkInfo && loadingState.systemInfo}">
         <div class="card-header">
           <h5 class="card-title"><i class="bi bi-ethernet"></i> Network Interfaces</h5>
-          <span v-if="hasP11Interfaces" class="badge bg-success">{{ networkInfo.interfaces.length }} interfaces</span>
+          <span v-if="hasP11Interfaces" class="badge bg-success">{{ networkInfo.interfaces?.length ?? 0 }} interfaces</span>
           <span v-else-if="!loadingState.systemInfo && hasSystemData && systemInfo?.hostInfo?.mac" class="badge bg-primary">{{ Object.keys(systemInfo.hostInfo.mac).length }} detected</span>
         </div>
         
@@ -280,7 +280,7 @@ function getLocalAddresses(addresses: string[]): string[] {
     <div v-if="hasP11Routes" class="card glass mt-4">
       <div class="card-header">
         <h5><i class="bi bi-signpost-split"></i> Routing Table</h5>
-        <span class="badge bg-info">{{ networkInfo.routes.length }} routes</span>
+        <span class="badge bg-info">{{ networkInfo.routes?.length ?? 0 }} routes</span>
       </div>
       <div class="card-content routes-content">
         <table class="routes-table">
@@ -294,7 +294,7 @@ function getLocalAddresses(addresses: string[]): string[] {
           </thead>
           <tbody>
             <tr 
-              v-for="(route, idx) in networkInfo.routes.slice(0, 10)" 
+              v-for="(route, idx) in (networkInfo.routes ?? []).slice(0, 10)" 
               :key="idx" 
               :class="{ 'default-route': route.destination === '0.0.0.0/0' }"
             >
@@ -305,8 +305,8 @@ function getLocalAddresses(addresses: string[]): string[] {
             </tr>
           </tbody>
         </table>
-        <div v-if="networkInfo.routes.length > 10" class="routes-more">
-          +{{ networkInfo.routes.length - 10 }} more routes
+        <div v-if="(networkInfo.routes?.length ?? 0) > 10" class="routes-more">
+          +{{ (networkInfo.routes?.length ?? 0) - 10 }} more routes
         </div>
       </div>
     </div>

@@ -19,6 +19,7 @@ const ts = computed(() => props.data.timeseries ?? {})
 const statsRows = computed(() => {
   const t = thresholds.value
   const m = metrics.value
+  if (!m) return []
   return [
     {
       name: 'Round-trip latency',
@@ -52,8 +53,9 @@ const statsRows = computed(() => {
 })
 
 const packetRows = computed(() => {
-  const p = metrics.value.packets
+  const p = metrics.value?.packets
   const t = thresholds.value
+  if (!p) return []
   return [
     ['Packets sent', p.sent, '100%', 'ok'],
     ['Packets received', p.received, p.sent > 0 ? `${((p.received / p.sent) * 100).toFixed(2)}%` : '0%', 'ok'],

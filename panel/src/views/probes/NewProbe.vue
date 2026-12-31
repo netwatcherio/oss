@@ -86,6 +86,9 @@ interface ProbeState {
   hostInput: string;
   portInput: string;
   dnsConfig: DnsConfig;
+  httpConfig: HttpConfig;
+  tlsConfig: TlsConfig;
+  snmpConfig: SnmpConfig;
   bidirectional: boolean;
   // Interface binding
   availableInterfaces: InterfaceInfo[];
