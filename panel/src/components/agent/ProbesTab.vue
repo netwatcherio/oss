@@ -12,7 +12,7 @@ interface ProbeGroup {
   key: string;
   probes: Probe[];
   kind: 'agent' | 'host' | 'local';
-  id: string;
+  id: string | number;
   label: string;
   types: string[];
   perType: Record<string, { count: number; enabled: number }>;
@@ -195,15 +195,15 @@ function closeDetail() {
                       <template v-else-if="groupStats[g.key].hasData">
                         <div class="probe-stat" v-if="groupStats[g.key].successRate !== undefined">
                           <i class="bi bi-graph-up"></i>
-                          <span>{{ groupStats[g.key].successRate.toFixed(groupStats[g.key].successRate === 100 ? 0 : 1) }}% of checks answered</span>
+                          <span>{{ groupStats[g.key]!.successRate!.toFixed(groupStats[g.key]!.successRate === 100 ? 0 : 1) }}% of checks answered</span>
                         </div>
                         <div class="probe-stat" v-if="groupStats[g.key].avgResponseTime !== undefined">
                           <i class="bi bi-stopwatch"></i>
-                          <span>{{ groupStats[g.key].avgResponseTime.toFixed(0) }} ms average latency</span>
+                          <span>{{ groupStats[g.key]!.avgResponseTime!.toFixed(0) }} ms average latency</span>
                         </div>
                         <div class="probe-stat" v-if="groupStats[g.key].lastRun">
                           <i class="bi bi-clock"></i>
-                          <span>Last result {{ since(groupStats[g.key].lastRun, true) }}</span>
+                          <span>Last result {{ since(groupStats[g.key]!.lastRun!, true) }}</span>
                         </div>
                       </template>
                       <div v-else class="probe-stat text-muted">

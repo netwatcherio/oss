@@ -66,7 +66,7 @@ const state = reactive({
   pollFailures: 0,
   // URL-backed (?q=, ?sort=, ?view=) so the view survives refresh and can be shared.
   // reactive() unwraps these refs, so `state.currentView = 'matrix'` writes through.
-  searchQuery: useQueryState('q', ''),
+  searchQuery: useQueryState<string>('q', ''),
   sortBy: useQueryState<SortOption>('sort', 'status', { allowed: SORT_OPTIONS }),
   currentView: useQueryState<WorkspaceView>('view', 'grid', { allowed: WORKSPACE_VIEWS }),
   statusFilter: useQueryState<StatusFilter>('status', '', { allowed: STATUS_FILTERS }),

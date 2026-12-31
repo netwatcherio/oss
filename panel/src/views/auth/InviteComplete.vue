@@ -3,7 +3,7 @@ import { reactive, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Loader from '@/components/Loader.vue'
 import AuthLayout from '@/components/AuthLayout.vue'
-import { getSession, setSession } from '@/session'
+import { getSession, setSession, type SessionUser } from '@/session'
 
 const route = useRoute()
 const router = useRouter()
@@ -17,7 +17,7 @@ interface InviteInfo {
 
 interface CompleteResponse {
   token: string
-  user: object
+  user: SessionUser
   member: object
   workspace_id: number
 }

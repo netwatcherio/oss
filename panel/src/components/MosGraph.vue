@@ -56,7 +56,7 @@ export default defineComponent({
       default: 60
     },
     currentTimeRange: {
-      type: Array as PropType<[Date, Date] | null>,
+      type: Array as unknown as PropType<[Date, Date] | null>,
       default: null
     }
   },
@@ -78,8 +78,9 @@ export default defineComponent({
         .map(ts => {
           // Use pre-computed mos/mosScore if available, otherwise compute from jitterAvg
           let mos: number;
-          if ((ts.mos || ts.mosScore) && (ts.mos || ts.mosScore) > 0) {
-            mos = ts.mos || ts.mosScore;
+          const reported = ts.mos || ts.mosScore;
+          if (reported && reported > 0) {
+            mos = reported;
           } else {
             // Fall back to computing MOS from jitterAvg (backend aggregates compute this, but raw data may not have it)
             const latency = ts.averageRTT;

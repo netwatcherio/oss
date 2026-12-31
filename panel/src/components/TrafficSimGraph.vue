@@ -30,6 +30,11 @@ import type { LinkStatus } from '@/utils/status';
 
 // Loss %, guarded against rows/buckets with totalPackets=0 (plain division yields
 // NaN, which poisons every average it touches).
+/** Keeps the readings that are present and above zero. */
+function isPositive(v: number | null | undefined): v is number {
+  return v != null && v > 0;
+}
+
 function lossPercent(d: { lostPackets: number; totalPackets: number }): number {
   return d.totalPackets > 0 ? (d.lostPackets / d.totalPackets) * 100 : 0;
 }
@@ -45,7 +50,7 @@ export default {
     },
     // Pass current time range so we can emit changes for data reload
     currentTimeRange: {
-      type: Array as () => [Date, Date] | null,
+      type: Array as unknown as () => [Date, Date] | null,
       default: null
     }
   },
@@ -81,26 +86,26 @@ export default {
       const avgPacketLoss = packetLosses.reduce((a, b) => a + b, 0) / packetLosses.length;
       
       // Use actual jitterAvg if available, otherwise fall back to approximation
-      const jitterVals = props.trafficResults.map(d => d.jitterAvg).filter(v => v != null && v > 0);
+      const jitterVals = props.trafficResults.map(d => d.jitterAvg).filter(isPositive);
       const jitter = jitterVals.length > 0 
         ? jitterVals.reduce((a, b) => a + b, 0) / jitterVals.length
         : (Math.max(...maxRtts) - Math.min(...minRtts)) / 4;
       
       // Collect percentile values from results
-      const medianRTTs = props.trafficResults.map(d => d.medianRTT).filter(v => v != null && v > 0);
-      const p95RTTs = props.trafficResults.map(d => d.p95RTT).filter(v => v != null && v > 0);
-      const p99RTTs = props.trafficResults.map(d => d.p99RTT).filter(v => v != null && v > 0);
-      const jitterMedians = props.trafficResults.map(d => d.jitterMedian).filter(v => v != null && v > 0);
-      const jitterP95s = props.trafficResults.map(d => d.jitterP95).filter(v => v != null && v > 0);
+      const medianRTTs = props.trafficResults.map(d => d.medianRTT).filter(isPositive);
+      const p95RTTs = props.trafficResults.map(d => d.p95RTT).filter(isPositive);
+      const p99RTTs = props.trafficResults.map(d => d.p99RTT).filter(isPositive);
+      const jitterMedians = props.trafficResults.map(d => d.jitterMedian).filter(isPositive);
+      const jitterP95s = props.trafficResults.map(d => d.jitterP95).filter(isPositive);
       
       // Use pre-computed MOS from agent data if available, otherwise calculate
-      const mosScores = props.trafficResults.map(d => d.mos || d.mosScore).filter(v => v != null && v > 0);
+      const mosScores = props.trafficResults.map(d => d.mos || d.mosScore).filter(isPositive);
       const avgMos = mosScores.length > 0 
         ? mosScores.reduce((a, b) => a + b, 0) / mosScores.length
         : calculateMOS(avgRtt, jitter, avgPacketLoss).mos;
       
       // Use pre-computed Network Health Score if available
-      const healthScores = props.trafficResults.map(d => d.networkHealthScore).filter(v => v != null && v > 0);
+      const healthScores = props.trafficResults.map(d => d.networkHealthScore).filter(isPositive);
       const avgHealthScore = healthScores.length > 0
         ? healthScores.reduce((a, b) => a + b, 0) / healthScores.length
         : 0;
@@ -153,14 +158,14 @@ export default {
       const maxRtts = lastHourData.map(d => d.maxRTT);
       
       // Use actual jitterAvg if available, otherwise fall back to approximation
-      const jitterVals = lastHourData.map(d => d.jitterAvg).filter(v => v != null && v > 0);
+      const jitterVals = lastHourData.map(d => d.jitterAvg).filter(isPositive);
       const avgJitter = jitterVals.length > 0
         ? jitterVals.reduce((a, b) => a + b, 0) / jitterVals.length
         : (Math.max(...maxRtts) - Math.min(...minRtts)) / 4;
       
       // Prefer the agent's E-model MOS when present; fall back to the
       // client-side estimate for legacy/non-VoIP rows.
-      const agentMos = lastHourData.map(d => d.mos || d.mosScore).filter(v => v != null && v > 0);
+      const agentMos = lastHourData.map(d => d.mos || d.mosScore).filter(isPositive);
       const avgMos = agentMos.length > 0
         ? agentMos.reduce((a, b) => a + b, 0) / agentMos.length
         : calculateMOS(avgLatency, avgJitter, avgLoss).mos;
@@ -344,12 +349,12 @@ function aggregateTrafficData(data: TrafficSimResult[], bucketSizeMs: number): T
     const avgRtts = bucketData.map(d => d.averageRTT);
     const minRtts = bucketData.map(d => d.minRTT);
     const maxRtts = bucketData.map(d => d.maxRTT);
-    const medianRtts = bucketData.map(d => d.medianRTT).filter(v => v != null && v > 0);
-    const p95Rtts = bucketData.map(d => d.p95RTT).filter(v => v != null && v > 0);
-    const p99Rtts = bucketData.map(d => d.p99RTT).filter(v => v != null && v > 0);
-    const jitterAvgs = bucketData.map(d => d.jitterAvg).filter(v => v != null && v > 0);
-    const jitterMedians = bucketData.map(d => d.jitterMedian).filter(v => v != null && v > 0);
-    const jitterP95s = bucketData.map(d => d.jitterP95).filter(v => v != null && v > 0);
+    const medianRtts = bucketData.map(d => d.medianRTT).filter(isPositive);
+    const p95Rtts = bucketData.map(d => d.p95RTT).filter(isPositive);
+    const p99Rtts = bucketData.map(d => d.p99RTT).filter(isPositive);
+    const jitterAvgs = bucketData.map(d => d.jitterAvg).filter(isPositive);
+    const jitterMedians = bucketData.map(d => d.jitterMedian).filter(isPositive);
+    const jitterP95s = bucketData.map(d => d.jitterP95).filter(isPositive);
     const totalPackets = bucketData.reduce((sum, d) => sum + d.totalPackets, 0);
     const lostPackets = bucketData.reduce((sum, d) => sum + d.lostPackets, 0);
     const outOfSeq = bucketData.reduce((sum, d) => sum + d.outOfSequence, 0);
@@ -359,7 +364,7 @@ function aggregateTrafficData(data: TrafficSimResult[], bucketSizeMs: number): T
       if (arr.length === 0) return 0;
       const sorted = [...arr].sort((a, b) => a - b);
       const idx = Math.floor((arr.length - 1) * p / 100);
-      return sorted[idx] || sorted[sorted.length - 1];
+      return sorted[idx] || sorted[sorted.length - 1] || 0;
     };
     
     aggregated.push({
@@ -603,11 +608,13 @@ function createChartOptions(
       }
     });
 
-    // Handle final region if data ends with anomaly
-    if (latencyRegion) {
+    // Handle final region if data ends with anomaly. The region is set
+    // inside the loop's callback, which the compiler does not follow.
+    const lastLatencyRegion = latencyRegion as { start: number; end: number } | null;
+    if (lastLatencyRegion) {
       annotations.xaxis!.push({
-        x: latencyRegion.start,
-        x2: latencyRegion.end,
+        x: lastLatencyRegion.start,
+        x2: lastLatencyRegion.end,
         fillColor: '#fecaca',
         borderColor: critical,
         opacity: 0.15,
@@ -659,15 +666,16 @@ function createChartOptions(
     });
 
     // Handle final region
-    if (lossRegion) {
-      const color = lossRegion.severity === 'high' ? '#fecaca' :
-                    lossRegion.severity === 'moderate' ? '#fed7aa' : '#fef3c7';
-      const borderColor = lossRegion.severity === 'high' ? '#ef4444' :
-                          lossRegion.severity === 'moderate' ? '#f97316' : '#eab308';
+    const lastLossRegion = lossRegion as { start: number; end: number; severity: 'low' | 'moderate' | 'high' } | null;
+    if (lastLossRegion) {
+      const color = lastLossRegion.severity === 'high' ? '#fecaca' :
+                    lastLossRegion.severity === 'moderate' ? '#fed7aa' : '#fef3c7';
+      const borderColor = lastLossRegion.severity === 'high' ? '#ef4444' :
+                          lastLossRegion.severity === 'moderate' ? '#f97316' : '#eab308';
 
       annotations.xaxis!.push({
-        x: lossRegion.start,
-        x2: lossRegion.end,
+        x: lastLossRegion.start,
+        x2: lastLossRegion.end,
         fillColor: color,
         borderColor: borderColor,
         opacity: 0.15,
@@ -1033,11 +1041,7 @@ function createChartOptions(
       floating: true,
       offsetY: -25,
       offsetX: -5,
-      markers: {
-        width: 12,
-        height: 12,
-        radius: 12
-      },
+      markers: {},
       itemMargin: {
         horizontal: 8
       }

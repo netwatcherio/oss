@@ -91,7 +91,7 @@ async function submit() {
   }
 }
 
-const roleDescriptions: Record<Role, string> = {
+const roleDescriptions: Partial<Record<Role, string>> = {
   OWNER: "Full control including workspace deletion and ownership transfer",
   ADMIN: "Manage agents, probes, and members",
   USER: "View and edit agents and probes",

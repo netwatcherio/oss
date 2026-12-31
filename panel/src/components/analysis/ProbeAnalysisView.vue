@@ -59,8 +59,8 @@ function healthBarWidth(score: number) {
   return `${Math.max(0, Math.min(100, score))}%`
 }
 
-function formatMs(ms: number) {
-  return ms > 0 ? `${ms.toFixed(1)}ms` : '—'
+function formatMs(ms: number | undefined) {
+  return ms !== undefined && ms > 0 ? `${ms.toFixed(1)}ms` : '—'
 }
 
 function formatPct(pct: number) {
@@ -321,10 +321,10 @@ watch(() => props.probeId, fetchAnalysis)
 
           <!-- Median Latency -->
           <div class="metric-label">Median Latency</div>
-          <div class="metric-value" :class="{ 'text-muted': mergedMetrics.median_latency <= 0 }">
+          <div class="metric-value" :class="{ 'text-muted': (mergedMetrics.median_latency ?? 0) <= 0 }">
             {{ formatMs(mergedMetrics.median_latency) }}
           </div>
-          <div v-if="hasBidirectional" class="metric-value" :class="{ 'text-muted': mergedReverseMetrics!.median_latency <= 0 }">
+          <div v-if="hasBidirectional" class="metric-value" :class="{ 'text-muted': (mergedReverseMetrics!.median_latency ?? 0) <= 0 }">
             {{ formatMs(mergedReverseMetrics!.median_latency) }}
           </div>
 
@@ -335,10 +335,10 @@ watch(() => props.probeId, fetchAnalysis)
 
           <!-- P99 Latency -->
           <div class="metric-label">P99 Latency</div>
-          <div class="metric-value" :class="{ 'text-muted': mergedMetrics.p99_latency <= 0 }">
+          <div class="metric-value" :class="{ 'text-muted': (mergedMetrics.p99_latency ?? 0) <= 0 }">
             {{ formatMs(mergedMetrics.p99_latency) }}
           </div>
-          <div v-if="hasBidirectional" class="metric-value" :class="{ 'text-muted': mergedReverseMetrics!.p99_latency <= 0 }">
+          <div v-if="hasBidirectional" class="metric-value" :class="{ 'text-muted': (mergedReverseMetrics!.p99_latency ?? 0) <= 0 }">
             {{ formatMs(mergedReverseMetrics!.p99_latency) }}
           </div>
 
@@ -358,19 +358,19 @@ watch(() => props.probeId, fetchAnalysis)
 
           <!-- Jitter Median -->
           <div class="metric-label">Jitter (Med)</div>
-          <div class="metric-value" :class="{ 'text-muted': mergedMetrics.jitter_median <= 0 }">
+          <div class="metric-value" :class="{ 'text-muted': (mergedMetrics.jitter_median ?? 0) <= 0 }">
             {{ formatMs(mergedMetrics.jitter_median) }}
           </div>
-          <div v-if="hasBidirectional" class="metric-value" :class="{ 'text-muted': mergedReverseMetrics!.jitter_median <= 0 }">
+          <div v-if="hasBidirectional" class="metric-value" :class="{ 'text-muted': (mergedReverseMetrics!.jitter_median ?? 0) <= 0 }">
             {{ formatMs(mergedReverseMetrics!.jitter_median) }}
           </div>
 
           <!-- Jitter P95 -->
           <div class="metric-label">Jitter (P95)</div>
-          <div class="metric-value" :class="{ 'text-muted': mergedMetrics.jitter_p95 <= 0 }">
+          <div class="metric-value" :class="{ 'text-muted': (mergedMetrics.jitter_p95 ?? 0) <= 0 }">
             {{ formatMs(mergedMetrics.jitter_p95) }}
           </div>
-          <div v-if="hasBidirectional" class="metric-value" :class="{ 'text-muted': mergedReverseMetrics!.jitter_p95 <= 0 }">
+          <div v-if="hasBidirectional" class="metric-value" :class="{ 'text-muted': (mergedReverseMetrics!.jitter_p95 ?? 0) <= 0 }">
             {{ formatMs(mergedReverseMetrics!.jitter_p95) }}
           </div>
 

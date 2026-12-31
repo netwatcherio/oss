@@ -41,7 +41,7 @@ const state = reactive({
   speedtestData: [] as SpeedTestResult[],
   speedtestServerProbe: {} as Probe,
   selectedTest: null as SpeedTestResult | null,
-  expandedTests: new Set<string>(),
+  expandedTests: new Set<string | number>(),
   pendingTest: null as { target: string, time: Date } | null,
   pendingItems: [] as SpeedtestQueueItem[],
   cancellingIds: new Set<number>(),
@@ -189,12 +189,12 @@ function convertPacketLoss(data: Array<{ Key: string; Value: number }>): SpeedTe
   return result;
 }
 
-function formatSpeed(speed: number): string {
+function formatSpeed(speed: number = 0): string {
   // Convert from MiB/s to Mb/s (1 MiB = 8.388608 Mb)
   return (speed * 8 / 1048576).toFixed(1);
 }
 
-function formatLatency(latency: number): string {
+function formatLatency(latency: number = 0): string {
   return (latency / 1000000).toFixed(1);
 }
 
@@ -209,7 +209,7 @@ function formatDate(date: Date): string {
   }).format(date);
 }
 
-function getSpeedClass(speed: number): string {
+function getSpeedClass(speed: number = 0): string {
   // Convert MiB/s to Mb/s for classification
   const mbps = speed * 8 / 1048576;
   if (mbps >= 100) return 'excellent';
@@ -218,7 +218,7 @@ function getSpeedClass(speed: number): string {
   return 'poor';
 }
 
-function getLatencyClass(latency: number): string {
+function getLatencyClass(latency: number = 0): string {
   const ms = latency / 1000000;
   if (ms <= 20) return 'excellent';
   if (ms <= 50) return 'good';
@@ -226,7 +226,7 @@ function getLatencyClass(latency: number): string {
   return 'poor';
 }
 
-function toggleTest(testId: string) {
+function toggleTest(testId: string | number) {
   if (state.expandedTests.has(testId)) {
     state.expandedTests.delete(testId);
   } else {
@@ -234,7 +234,7 @@ function toggleTest(testId: string) {
   }
 }
 
-function isExpanded(testId: string): boolean {
+function isExpanded(testId: string | number): boolean {
   return state.expandedTests.has(testId);
 }
 

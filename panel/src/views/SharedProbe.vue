@@ -818,11 +818,10 @@ async function reloadSeriesForRange(from: Date, to: Date, bucketSec: number): Pr
         }
         const hadPing = state.pingData.length > 0;
         const hadTraffic = state.trafficSimData.length > 0;
-        state.probeData = state.probeData.filter(d => d.type !== 'PING' && d.type !== 'TRAFFICSIM');
         if (hadPing) state.pingData = [];
         if (hadTraffic) state.trafficSimData = [];
-        for (const d of fetched.PING) { addProbeDataUnique(state.probeData, d); addProbeDataUnique(state.pingData, d); }
-        for (const d of fetched.TRAFFICSIM) { addProbeDataUnique(state.probeData, d); addProbeDataUnique(state.trafficSimData, d); }
+        for (const d of fetched.PING) addProbeDataUnique(state.pingData, d);
+        for (const d of fetched.TRAFFICSIM) addProbeDataUnique(state.trafficSimData, d);
         state.aggregationBucketSec = bucketSec;
         loadedWindow = { fromMs: from.getTime(), toMs: to.getTime(), bucketSec };
         rebuildAgentPairData();
@@ -865,7 +864,6 @@ async function loadMissingTrafficSimData(from: Date, to: Date): Promise<void> {
                     );
                     const rows = parseDataResult(resp, queryProbeId);
                     for (const d of rows) {
-                        addProbeDataUnique(state.probeData, d);
                         addProbeDataUnique(state.trafficSimData, d);
                     }
                     console.debug(`[SharedProbe] Incremental TRAFFICSIM gap [${gap.from.toISOString()}..${gap.to.toISOString()}]: +${rows.length} rows`);
@@ -913,7 +911,6 @@ async function loadMissingPingData(from: Date, to: Date): Promise<void> {
                     );
                     const rows = parseDataResult(resp, queryProbeId);
                     for (const d of rows) {
-                        addProbeDataUnique(state.probeData, d);
                         addProbeDataUnique(state.pingData, d);
                     }
                     console.debug(`[SharedProbe] Incremental PING gap [${gap.from.toISOString()}..${gap.to.toISOString()}]: +${rows.length} rows`);
@@ -958,7 +955,6 @@ async function loadMissingMtrData(from: Date, to: Date): Promise<void> {
                     );
                     const rows = parseDataResult(resp, queryProbeId);
                     for (const d of rows) {
-                        addProbeDataUnique(state.probeData, d);
                         addProbeDataUnique(state.mtrData, d);
                     }
                     console.debug(`[SharedProbe] Incremental MTR gap [${gap.from.toISOString()}..${gap.to.toISOString()}]: +${rows.length} rows`);
@@ -1030,7 +1026,6 @@ function buildAgentPairData(): typeof state.agentPairData {
         pingData: forwardPingData,
         mtrData: forwardMtrData,
         trafficSimData: forwardTrafficSimData,
-        rperfData: [],
     }];
     if (hasReverse) {
         result.push({
@@ -1043,7 +1038,6 @@ function buildAgentPairData(): typeof state.agentPairData {
             pingData: mergedReversePingData,
             mtrData: mergedReverseMtrData,
             trafficSimData: mergedReverseTrafficSimData,
-            rperfData: [],
         });
     }
     return result;

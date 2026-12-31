@@ -652,7 +652,8 @@ async function reloadData() {
       // If reciprocal probe exists, load its data too for in-page direction switching
       if (state.reciprocalProbe) {
         try {
-          const recipProbe = state.reciprocalProbe;
+          // Set by an earlier step of this load, which the compiler does not follow.
+          const recipProbe: Probe = state.reciprocalProbe;
           const [fromTime, toTime] = state.timeRange;
           
           // Calculate aggregation (same logic as loadProbeData - target 500 points)

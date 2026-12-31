@@ -111,7 +111,7 @@ class NetworkVisualization {
   private svg!: d3.Selection<SVGSVGElement, unknown, null, undefined>;
   private g!: d3.Selection<SVGGElement, unknown, null, undefined>;
   private simulation!: d3.Simulation<Node, Link>;
-  private zoom!: d3.ZoomBehavior<Element, unknown>;
+  private zoom!: d3.ZoomBehavior<SVGSVGElement, unknown>;
   private tooltip!: d3.Selection<HTMLDivElement, unknown, null, undefined>;
   private nodes: Node[] = [];
   private links: Link[] = [];
@@ -250,7 +250,7 @@ class NetworkVisualization {
       .style('z-index', '1000');
 
     // Setup zoom
-    this.zoom = d3.zoom()
+    this.zoom = d3.zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.3, 5])
       .on('zoom', (event) => {
         this.g.attr('transform', event.transform);

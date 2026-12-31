@@ -98,7 +98,7 @@ function onFailure(error: any) {
   }
 }
 
-async function submit(e: MouseEvent) {
+async function submit(e: Event) {
   e.preventDefault();
 
   // Block submission if registration is disabled

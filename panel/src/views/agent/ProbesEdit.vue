@@ -2,7 +2,7 @@
 import {onMounted, reactive, computed} from "vue";
 import Title from "@/components/Title.vue";
 import core from "@/core";
-import {Agent, Probe, ReverseProbeView, type InterfaceInfo, type Workspace} from "@/types";
+import type {Agent, Probe, ReverseProbeView, InterfaceInfo, Workspace} from "@/types";
 import {AgentService, ProbeService, WorkspaceService} from "@/services/apiService";
 
 const state = reactive({
@@ -717,11 +717,6 @@ async function saveProbeSettings() {
                 <div class="probe-info">
                   <h6 class="probe-type">{{ getProbeTypeLabel(probe) }}</h6>
                   <p class="probe-description">{{ getProbeDescription(probe) }}</p>
-                  <div v-if="probe.config?.port" class="probe-target">
-                    <i class="bi bi-ethernet"></i>
-                    <span class="target-label">Port:</span>
-                    <span class="target-value">{{ probe.config.port }}</span>
-                  </div>
                 </div>
                 <div class="probe-badge">
                   <span class="badge badge-primary">
