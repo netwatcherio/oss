@@ -26,7 +26,7 @@
     "sass": "^1.57.1",
     "three": "^0.188.0",
     "topojson-client": "^3.1.0",
-    "uuid": "^11.1.1",
+    "uuid": "^14.0.3",
     "vue": "^3.2.31",
     "vue-router": "^4.0.12",
     "world-atlas": "^2.0.2"
