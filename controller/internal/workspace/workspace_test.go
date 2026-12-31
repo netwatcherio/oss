@@ -101,6 +101,90 @@ func TestReinviteAfterRemoval(t *testing.T) {
 	}
 }
 
+// An invited address that signs up on its own, instead of through the emailed
+// link, joins by claiming the pending row.
+func TestClaimPendingInvites(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	a, _ := s.CreateWorkspace(ctx, CreateWorkspaceInput{Name: "A", OwnerID: 1})
+	b, _ := s.CreateWorkspace(ctx, CreateWorkspaceInput{Name: "B", OwnerID: 1})
+	for _, ws := range []uint{a.ID, b.ID} {
+		if _, _, err := s.CreateInvite(ctx, CreateInviteInput{WorkspaceID: ws, Email: "P@x.test", Role: RoleUser}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := s.ClaimPendingInvites(ctx, 7, " p@X.test ")
+	if err != nil || n != 2 {
+		t.Fatalf("claimed %d, err %v; want 2", n, err)
+	}
+	ms, _ := s.ListMembers(ctx, a.ID)
+	var got *Member
+	for i := range ms {
+		if ms[i].Email == "p@x.test" {
+			got = &ms[i]
+		}
+	}
+	if got == nil || got.UserID != 7 || got.AcceptedAt == nil || got.InviteToken != "" {
+		t.Errorf("claimed row = %+v", got)
+	}
+	if n, err := s.ClaimPendingInvites(ctx, 7, "p@x.test"); err != nil || n != 0 {
+		t.Errorf("second claim: %d, %v", n, err)
+	}
+}
+
+// Adding an account whose address has a pending invite links that invite
+// rather than failing as a duplicate.
+func TestAddMemberClaimsPendingInvite(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	ws, _ := s.CreateWorkspace(ctx, CreateWorkspaceInput{Name: "A", OwnerID: 1})
+	inv, _, err := s.CreateInvite(ctx, CreateInviteInput{WorkspaceID: ws.ID, Email: "p@x.test", Role: RoleViewer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := s.AddMember(ctx, AddMemberInput{WorkspaceID: ws.ID, UserID: 7, Email: "p@x.test", Role: RoleUser})
+	if err != nil {
+		t.Fatalf("add over pending invite: %v", err)
+	}
+	if m.ID != inv.ID || m.UserID != 7 || m.Role != RoleUser {
+		t.Errorf("got %+v, want invite row %d linked to user 7 as USER", m, inv.ID)
+	}
+	if _, err := s.AddMember(ctx, AddMemberInput{WorkspaceID: ws.ID, UserID: 7, Email: "p@x.test", Role: RoleUser}); !errors.Is(err, ErrAlreadyExists) {
+		t.Errorf("second add: %v, want ErrAlreadyExists", err)
+	}
+}
+
+// The reported case: invite by email, the person registers separately, the
+// pending invite is removed, then they are added again. The removed row only
+// carries the email, so the add has to find and revive it.
+func TestAddMemberRevivesRemovedInvite(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	ws, _ := s.CreateWorkspace(ctx, CreateWorkspaceInput{Name: "A", OwnerID: 1})
+	inv, _, err := s.CreateInvite(ctx, CreateInviteInput{WorkspaceID: ws.ID, Email: "p@x.test", Role: RoleUser})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveMember(ctx, ws.ID, inv.ID); err != nil {
+		t.Fatal(err)
+	}
+	m, err := s.AddMember(ctx, AddMemberInput{WorkspaceID: ws.ID, UserID: 7, Email: "p@x.test", Role: RoleAdmin})
+	if err != nil {
+		t.Fatalf("re-add after removal: %v", err)
+	}
+	if m.UserID != 7 || m.Role != RoleAdmin {
+		t.Errorf("got %+v", m)
+	}
+	ms, _ := s.ListMembers(ctx, ws.ID)
+	found := false
+	for _, x := range ms {
+		found = found || (x.ID == m.ID && x.UserID == 7)
+	}
+	if !found {
+		t.Errorf("re-added member missing from list: %+v", ms)
+	}
+}
+
 func TestUpdateWorkspaceNameErrors(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)

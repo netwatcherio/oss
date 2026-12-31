@@ -64,12 +64,15 @@ async function submit() {
   state.success = "";
 
   try {
-    await WorkspaceService.addMember(state.workspace.id, {
+    const member = await WorkspaceService.addMember(state.workspace.id, {
       email: state.email.trim(),
       role: state.role
     });
-    
-    state.success = `Invitation sent to ${state.email}`;
+
+    // An address with an account joins at once; anyone else gets the email.
+    state.success = member.user_id
+      ? `${state.email.trim()} already has an account and was added to the workspace`
+      : `Invitation sent to ${state.email.trim()}`;
     
     // Clear form for another invite
     state.email = "";
@@ -83,7 +86,7 @@ async function submit() {
     console.error("Failed to invite member:", err);
     const msg = err?.response?.data?.message || err?.response?.data?.error;
     if (msg?.includes("already")) {
-      state.error = "This email is already a member of this workspace.";
+      state.error = "This email is already a member of this workspace. A pending invite can be resent from the members list.";
     } else {
       state.error = msg || "Failed to send invitation. Please try again.";
     }

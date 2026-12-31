@@ -3,24 +3,11 @@ import { reactive, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Loader from '@/components/Loader.vue'
 import AuthLayout from '@/components/AuthLayout.vue'
-import { getSession, setSession, type SessionUser } from '@/session'
+import { getSession, setSession, clearSession } from '@/session'
+import { acceptInvite, completeInvite, getInvite, type InviteFailure, type InviteInfo } from '@/services/inviteService'
 
 const route = useRoute()
 const router = useRouter()
-
-interface InviteInfo {
-  workspace_id: number
-  workspace_name: string
-  email: string
-  role: string
-}
-
-interface CompleteResponse {
-  token: string
-  user: SessionUser
-  member: object
-  workspace_id: number
-}
 
 const state = reactive({
   loading: true,
@@ -29,6 +16,9 @@ const state = reactive({
   expired: false,
   alreadyUsed: false,
   notFound: false,
+  /** Signed in as an account the invite was not sent to. */
+  wrongAccount: false,
+  signedInAs: '',
   info: null as InviteInfo | null,
   form: {
     name: '',
@@ -38,6 +28,9 @@ const state = reactive({
 })
 
 const token = computed(() => route.params.token as string)
+
+/** Where sign-in sends the person back to, so the invite is accepted afterwards. */
+const loginLink = computed(() => ({ path: '/auth/login', query: { redirect: route.fullPath } }))
 
 const passwordsMatch = computed(() => {
   return state.form.password === state.form.confirmPassword
@@ -52,89 +45,73 @@ const canSubmit = computed(() => {
   )
 })
 
-async function fetchInviteInfo() {
+function showFailure(reason: InviteFailure, message: string) {
+  if (reason === 'not_found') state.notFound = true
+  else if (reason === 'expired') state.expired = true
+  else if (reason === 'used') state.alreadyUsed = true
+  else if (reason === 'account_exists' && state.info) state.info.account_exists = true
+  else state.error = message
+}
+
+async function load() {
   state.loading = true
   state.error = ''
 
-  try {
-    const baseUrl = import.meta.env.VITE_API_URL || ''
-    const resp = await fetch(`${baseUrl}/invite/${token.value}`)
-    
-    if (resp.status === 404) {
-      state.notFound = true
-      return
-    }
-    if (resp.status === 410) {
-      state.expired = true
-      return
-    }
-    if (resp.status === 409) {
-      state.alreadyUsed = true
-      return
-    }
-    if (!resp.ok) {
-      const data = await resp.json()
-      state.error = data.error || 'Failed to validate invite'
-      return
-    }
-
-    state.info = await resp.json()
-  } catch (err) {
-    state.error = 'Failed to connect to server'
-  } finally {
+  const res = await getInvite(token.value)
+  if (!res.ok) {
+    showFailure(res.reason, res.message)
     state.loading = false
+    return
   }
+  state.info = res.data
+
+  // Already signed in: accept straight away instead of asking for a sign-up.
+  const session = getSession()
+  if (session?.token) {
+    const accepted = await acceptInvite(token.value, session.token)
+    if (accepted.ok) {
+      router.replace(`/workspaces/${accepted.data.workspace_id}`)
+      return
+    }
+    if (accepted.reason === 'email_mismatch') {
+      state.wrongAccount = true
+      state.signedInAs = session.user?.email || ''
+    } else if (accepted.reason === 'signed_out') {
+      clearSession()
+    } else {
+      // The sign-up form is no use to someone who is signed in; show the
+      // error with a retry instead.
+      state.info = null
+      showFailure(accepted.reason, accepted.message)
+    }
+  }
+  state.loading = false
+}
+
+function switchAccount() {
+  clearSession()
+  router.push(loginLink.value)
 }
 
 async function submit(e: Event) {
   e.preventDefault()
-  
+
   if (!canSubmit.value) return
-  
+
   state.submitting = true
   state.error = ''
 
-  try {
-    const baseUrl = import.meta.env.VITE_API_URL || ''
-    const resp = await fetch(`${baseUrl}/invite/${token.value}/complete`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: state.form.name.trim(),
-        password: state.form.password
-      })
-    })
-
-    if (!resp.ok) {
-      const data = await resp.json()
-      state.error = data.error || 'Failed to complete registration'
-      return
-    }
-
-    const data: CompleteResponse = await resp.json()
-    
-    // Save session
-    setSession({ token: data.token, user: data.user })
-    
-    // Redirect to the workspace
-    router.push(`/workspaces/${data.workspace_id}`)
-  } catch (err) {
-    state.error = 'Failed to connect to server'
-  } finally {
-    state.submitting = false
-  }
-}
-
-onMounted(() => {
-  // If already logged in, redirect home
-  const session = getSession()
-  if (session?.token) {
-    router.push('/')
+  const res = await completeInvite(token.value, state.form.name.trim(), state.form.password)
+  state.submitting = false
+  if (!res.ok) {
+    showFailure(res.reason, res.message)
     return
   }
-  
-  fetchInviteInfo()
-})
+  setSession({ token: res.data.token, user: res.data.user })
+  router.push(`/workspaces/${res.data.workspace_id}`)
+}
+
+onMounted(load)
 </script>
 
 <template>
@@ -152,7 +129,7 @@ onMounted(() => {
           <i class="bi bi-x-circle"></i>
         </div>
         <h3 class="mt-3">Invalid Invite Link</h3>
-        <p class="text-muted">This invite link is not valid or has been revoked.</p>
+        <p class="text-muted">This invite link is not valid or has been withdrawn. Ask a workspace admin to send a new one.</p>
         <router-link to="/auth/login" class="btn btn-primary mt-3">Go to Login</router-link>
       </div>
     </div>
@@ -175,9 +152,41 @@ onMounted(() => {
         <div class="status-icon status-success">
           <i class="bi bi-check-circle"></i>
         </div>
-        <h3 class="mt-3">Already Registered</h3>
-        <p class="text-muted">This invite has already been used. Please log in with your account.</p>
+        <h3 class="mt-3">Invite already accepted</h3>
+        <p class="text-muted">This invite has already been accepted. Sign in to open the workspace.</p>
         <router-link to="/auth/login" class="btn btn-primary mt-3">Go to Login</router-link>
+      </div>
+    </div>
+
+    <!-- Signed in as a different account -->
+    <div v-else-if="state.wrongAccount && state.info" class="card">
+      <div class="card-body text-center py-5">
+        <div class="status-icon status-warning">
+          <i class="bi bi-person-exclamation"></i>
+        </div>
+        <h3 class="mt-3">This invite is for another account</h3>
+        <p class="text-muted">
+          The invite to {{ state.info.workspace_name }} was sent to <strong>{{ state.info.email }}</strong><template v-if="state.signedInAs">,
+          and you are signed in as <strong>{{ state.signedInAs }}</strong></template>.
+        </p>
+        <div class="d-flex justify-content-center gap-2 mt-3">
+          <router-link to="/" class="btn btn-outline-secondary">Stay signed in</router-link>
+          <button type="button" class="btn btn-primary" @click="switchAccount">Sign in as {{ state.info.email }}</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- The invited address already has an account -->
+    <div v-else-if="state.info?.account_exists && !state.error" class="card">
+      <div class="card-body text-center py-5">
+        <div class="status-icon status-success">
+          <i class="bi bi-envelope-check"></i>
+        </div>
+        <h3 class="mt-3">Join {{ state.info.workspace_name }}</h3>
+        <p class="text-muted">
+          <strong>{{ state.info.email }}</strong> already has a NetWatcher account. Sign in and you will be added to the workspace.
+        </p>
+        <router-link :to="loginLink" class="btn btn-primary mt-3">Sign in to accept</router-link>
       </div>
     </div>
 
@@ -254,7 +263,7 @@ onMounted(() => {
           </div>
 
           <div class="d-flex align-items-center justify-content-between">
-            <router-link to="/auth/login" class="auth-link">
+            <router-link :to="loginLink" class="auth-link">
               Already have an account?
             </router-link>
 
@@ -280,6 +289,7 @@ onMounted(() => {
           <i class="bi bi-exclamation-triangle me-2"></i>
           {{ state.error }}
         </div>
+        <button type="button" class="btn btn-outline-secondary mt-3" @click="load">Try again</button>
       </div>
     </div>
   </AuthLayout>

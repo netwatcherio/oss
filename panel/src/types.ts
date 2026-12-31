@@ -228,6 +228,8 @@ export interface Member {
     invited_at?: string | null;   // ISO 8601 or null
     accepted_at?: string | null;  // ISO 8601 or null
     revoked_at?: string | null;   // ISO 8601 or null
+    /** Pending invites only: false when the invite email could not be queued. */
+    invite_email_sent?: boolean;
 }
 
 
