@@ -202,7 +202,7 @@ async function copyCommand(command: string) {
                   Regenerating...
                 </span>
                 <span v-else>
-                  <i class="bi bi-arrow-repeat me-1"></i>Regenerate Agent
+                  <i class="bi bi-arrow-repeat me-1"></i>Regenerate agent
                 </span>
               </button>
             </div>
@@ -253,7 +253,7 @@ async function copyCommand(command: string) {
               <ul class="nav nav-tabs" role="tablist">
                 <li class="nav-item">
                   <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#linux-tab" type="button">
-                    <i class="bi bi-terminal me-1"></i>Linux (Recommended)
+                    <i class="bi bi-terminal me-1"></i>Linux (recommended)
                   </button>
                 </li>
                 <li class="nav-item">
@@ -299,7 +299,7 @@ async function copyCommand(command: string) {
                     <i class="bi bi-info-circle me-1"></i>
                     The agent can run as user-level (starts on login) or system-level (runs as root).
                     By default it installs as user-level. For full installation options including system-level, see the 
-                    <a href="/docs/agent-installation-macos.md" target="_blank">macOS Installation Guide</a> for the <code>--system</code> flag.
+                    <a href="/docs/agent-installation-macos.md" target="_blank">macOS installation guide</a> for the <code>--system</code> flag.
                   </div>
                 </div>
                 
@@ -332,7 +332,7 @@ async function copyCommand(command: string) {
           <div class="card bg-light">
             <div class="card-body">
               <h6 class="card-title">
-                <i class="bi bi-info-circle me-2"></i>Next Steps
+                <i class="bi bi-info-circle me-2"></i>Next steps
               </h6>
               <ol class="small text-muted mb-0">
                 <li>Copy the install command for your platform</li>

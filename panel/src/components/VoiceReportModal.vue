@@ -152,7 +152,7 @@ const enabledSectionCount = computed(() =>
     <div class="modal-backdrop" @click.self="emit('close')">
         <div class="modal-container">
             <div class="modal-header">
-                <h3><i class="bi bi-file-earmark-pdf"></i> Voice Quality Report</h3>
+                <h3><i class="bi bi-file-earmark-pdf"></i> Voice quality report</h3>
                 <button class="close-btn" @click="emit('close')">
                     <i class="bi bi-x-lg"></i>
                 </button>
@@ -165,7 +165,7 @@ const enabledSectionCount = computed(() =>
                 </div>
 
                 <div class="range-section">
-                    <label class="section-label">Time Range</label>
+                    <label class="section-label">Time range</label>
                     
                     <div class="range-mode-toggle">
                         <button 
@@ -173,14 +173,14 @@ const enabledSectionCount = computed(() =>
                             :class="{ active: rangeMode === 'preset' }"
                             @click="rangeMode = 'preset'"
                         >
-                            Quick Select
+                            Quick select
                         </button>
                         <button 
                             class="toggle-btn"
                             :class="{ active: rangeMode === 'custom' }"
                             @click="rangeMode = 'custom'"
                         >
-                            Custom Range
+                            Custom range
                         </button>
                     </div>
 
@@ -243,7 +243,7 @@ const enabledSectionCount = computed(() =>
 
                 <div class="sections-section">
                     <div class="sections-header">
-                        <label class="section-label">Report Sections</label>
+                        <label class="section-label">Report sections</label>
                         <div class="section-presets">
                             <button
                                 v-for="p in (['quick', 'full', 'minimal', 'custom'] as const)"
@@ -291,7 +291,7 @@ const enabledSectionCount = computed(() =>
                     :disabled="rangeMode === 'custom' && !customRangeValid"
                 >
                     <i class="bi bi-eye"></i>
-                    View Live Report
+                    View live report
                 </button>
                 <button
                     class="btn btn-primary generate-btn"
@@ -299,7 +299,7 @@ const enabledSectionCount = computed(() =>
                     :disabled="rangeMode === 'custom' && !customRangeValid"
                 >
                     <i class="bi bi-download"></i>
-                    Generate Report
+                    Generate report
                 </button>
             </div>
         </div>
@@ -412,8 +412,6 @@ const enabledSectionCount = computed(() =>
     display: block;
     font-size: 0.8rem;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
     color: var(--bs-secondary-color);
     margin-bottom: 0.75rem;
 }

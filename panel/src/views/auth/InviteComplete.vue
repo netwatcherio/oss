@@ -128,9 +128,9 @@ onMounted(load)
         <div class="status-icon status-error">
           <i class="bi bi-x-circle"></i>
         </div>
-        <h3 class="mt-3">Invalid Invite Link</h3>
+        <h3 class="mt-3">Invalid invite link</h3>
         <p class="text-muted">This invite link is not valid or has been withdrawn. Ask a workspace admin to send a new one.</p>
-        <router-link to="/auth/login" class="btn btn-primary mt-3">Go to Login</router-link>
+        <router-link to="/auth/login" class="btn btn-primary mt-3">Go to login</router-link>
       </div>
     </div>
 
@@ -140,9 +140,9 @@ onMounted(load)
         <div class="status-icon status-warning">
           <i class="bi bi-clock-history"></i>
         </div>
-        <h3 class="mt-3">Invite Expired</h3>
+        <h3 class="mt-3">Invite expired</h3>
         <p class="text-muted">This invite link has expired. Please ask for a new invitation.</p>
-        <router-link to="/auth/login" class="btn btn-primary mt-3">Go to Login</router-link>
+        <router-link to="/auth/login" class="btn btn-primary mt-3">Go to login</router-link>
       </div>
     </div>
 
@@ -154,7 +154,7 @@ onMounted(load)
         </div>
         <h3 class="mt-3">Invite already accepted</h3>
         <p class="text-muted">This invite has already been accepted. Sign in to open the workspace.</p>
-        <router-link to="/auth/login" class="btn btn-primary mt-3">Go to Login</router-link>
+        <router-link to="/auth/login" class="btn btn-primary mt-3">Go to login</router-link>
       </div>
     </div>
 
@@ -211,11 +211,11 @@ onMounted(load)
               v-model="state.form.name"
               type="text"
               class="form-control"
-              placeholder="Your Name"
+              placeholder="Your name"
               required
               autocomplete="name"
             />
-            <label for="name">Display Name</label>
+            <label for="name">Display name</label>
           </div>
 
           <div class="form-floating mb-3">
@@ -246,11 +246,11 @@ onMounted(load)
               type="password"
               class="form-control"
               :class="{ 'is-invalid': state.form.confirmPassword && !passwordsMatch }"
-              placeholder="Confirm Password"
+              placeholder="Confirm password"
               required
               autocomplete="new-password"
             />
-            <label for="confirmPassword">Confirm Password</label>
+            <label for="confirmPassword">Confirm password</label>
             <div class="invalid-feedback" v-if="state.form.confirmPassword && !passwordsMatch">
               Passwords do not match
             </div>
@@ -274,7 +274,7 @@ onMounted(load)
                 class="btn btn-primary btn-lg px-4"
                 :disabled="!canSubmit"
               >
-                Complete Registration
+                Complete registration
               </button>
             </div>
           </div>

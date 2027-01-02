@@ -118,9 +118,9 @@ async function submit(e: Event) {
     <div class="card">
       <div class="card-body">
         <div class="d-flex align-items-end justify-content-between gap-2 mb-3">
-          <h2 class="auth-title mb-0">Set New Password</h2>
+          <h2 class="auth-title mb-0">Set new password</h2>
           <span class="auth-subtext">
-            <router-link to="/auth/login">Back to Login</router-link>
+            <router-link to="/auth/login">Back to login</router-link>
           </span>
         </div>
 
@@ -135,12 +135,12 @@ async function submit(e: Event) {
           <div class="success-icon">
             <i class="bi bi-check-circle"></i>
           </div>
-          <h4 class="mt-3">Password Reset Successfully</h4>
+          <h4 class="mt-3">Password reset successfully</h4>
           <p class="text-muted mb-4">
             Your password has been updated. You can now log in with your new password.
           </p>
           <router-link to="/auth/login" class="btn btn-primary">
-            Go to Login
+            Go to login
           </router-link>
         </div>
 
@@ -149,7 +149,7 @@ async function submit(e: Event) {
           <div class="invalid-icon">
             <i class="bi bi-shield-exclamation"></i>
           </div>
-          <h4 class="mt-3">Reset Link Unavailable</h4>
+          <h4 class="mt-3">Reset link unavailable</h4>
           <p class="text-muted mb-4">{{ state.errorMessage }}</p>
           <router-link to="/auth/reset" class="btn btn-primary">
             Request a new link
@@ -175,7 +175,7 @@ async function submit(e: Event) {
                 autocomplete="new-password"
                 :minlength="MIN_PASSWORD_LENGTH"
               />
-              <label for="new-password">New Password</label>
+              <label for="new-password">New password</label>
               <small class="text-muted">Must be at least {{ MIN_PASSWORD_LENGTH }} characters.</small>
             </div>
 
@@ -191,7 +191,7 @@ async function submit(e: Event) {
                 autocomplete="new-password"
                 :minlength="MIN_PASSWORD_LENGTH"
               />
-              <label for="confirm-password">Confirm Password</label>
+              <label for="confirm-password">Confirm password</label>
             </div>
 
             <div class="d-flex align-items-center justify-content-between">
@@ -207,7 +207,7 @@ async function submit(e: Event) {
                   class="btn btn-primary btn-lg px-4"
                   :disabled="state.waiting"
                 >
-                  Reset Password
+                  Reset password
                 </button>
               </div>
             </div>

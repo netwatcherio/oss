@@ -6,9 +6,9 @@ const linksApi = `/workspaces/${env.workspaceId}/agents/${env.onlineAgentId}/sha
 async function openShareModalAndCreateLink(page: Page) {
   await page.goto(`/workspaces/${env.workspaceId}/agents/${env.onlineAgentId}`);
   await page.getByRole('button', { name: /Share/ }).first().click();
-  await expect(page.getByText('Share Agent')).toBeVisible();
+  await expect(page.getByText('Share agent')).toBeVisible();
 
-  await page.getByRole('button', { name: /Create Share Link/ }).click();
+  await page.getByRole('button', { name: /Create share link/ }).click();
   const linkInput = page.locator('.link-input');
   await expect(linkInput).toHaveValue(/\/shared\/.+/);
   const token = (await linkInput.inputValue()).split('/shared/')[1];

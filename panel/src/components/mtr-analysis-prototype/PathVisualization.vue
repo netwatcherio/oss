@@ -4,13 +4,13 @@
     <div class="path-summary-banner">
       <div class="path-flags">
         <span v-if="path.anycast_suspected" class="flag-badge anycast">
-          <i class="bi bi-broadcast-pin"></i> Anycast Detected
+          <i class="bi bi-broadcast-pin"></i> Anycast detected
         </span>
         <span v-if="path.backhaul_suspected" class="flag-badge backhaul">
-          <i class="bi bi-arrow-repeat"></i> Backhaul Suspected
+          <i class="bi bi-arrow-repeat"></i> Backhaul suspected
         </span>
         <span v-if="path.ix_bypass_suspected" class="flag-badge ix-bypass">
-          <i class="bi bi-sign-turn-right"></i> IX Bypass
+          <i class="bi bi-sign-turn-right"></i> IX bypass
         </span>
       </div>
       <div class="path-traverse">
@@ -30,7 +30,7 @@
     <div v-if="path.border_crossings.length > 0" class="border-crossings-panel">
       <div class="panel-header">
         <i class="bi bi-flag-fill"></i>
-        <span>Border Crossings</span>
+        <span>Border crossings</span>
       </div>
       <div class="crossings-list">
         <div 
@@ -136,7 +136,7 @@
     <div class="hop-notes-section">
       <div class="notes-header" @click="toggleNotes">
         <i :class="showNotes ? 'bi bi-chevron-up' : 'bi bi-chevron-down'"></i>
-        <span>Hop Analysis Notes</span>
+        <span>Hop analysis notes</span>
         <span class="notes-count">{{ hopNotesCount }} notes</span>
       </div>
       <div v-if="showNotes" class="notes-grid">
@@ -160,7 +160,7 @@
     <div class="expected-actual-panel">
       <div class="panel-header">
         <i class="bi bi-signpost-split-fill"></i>
-        <span>Path Analysis: Expected vs Actual</span>
+        <span>Path analysis: expected vs actual</span>
       </div>
       <div class="comparison-grid">
         <div class="comparison-column expected">
@@ -179,7 +179,7 @@
       <div v-if="path.expected_vs_actual.why_mismatch_matters.length" class="mismatch-reasons">
         <div class="reasons-header">
           <i class="bi bi-exclamation-triangle-fill"></i>
-          Why This Matters
+          Why this matters
         </div>
         <ul>
           <li 
@@ -428,8 +428,6 @@ function getJitterClass(jitter: number): string {
   color: var(--bs-secondary-color);
   font-weight: 600;
   font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   text-align: left;
   border-bottom: 1px solid var(--bs-border-color);
 }
@@ -700,7 +698,6 @@ function getJitterClass(jitter: number): string {
   gap: 0.5rem;
   font-size: 0.75rem;
   font-weight: 600;
-  text-transform: uppercase;
   margin-bottom: 0.5rem;
 }
 

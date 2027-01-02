@@ -301,7 +301,7 @@ watch(() => props.probeId, fetchAnalysis)
           </div>
 
           <!-- Avg Latency -->
-          <div class="metric-label">Avg Latency</div>
+          <div class="metric-label">Avg latency</div>
           <div class="metric-value">
             {{ formatMs(mergedMetrics.avg_latency) }}
             <i
@@ -320,7 +320,7 @@ watch(() => props.probeId, fetchAnalysis)
           </div>
 
           <!-- Median Latency -->
-          <div class="metric-label">Median Latency</div>
+          <div class="metric-label">Median latency</div>
           <div class="metric-value" :class="{ 'text-muted': (mergedMetrics.median_latency ?? 0) <= 0 }">
             {{ formatMs(mergedMetrics.median_latency) }}
           </div>
@@ -329,12 +329,12 @@ watch(() => props.probeId, fetchAnalysis)
           </div>
 
           <!-- P95 Latency -->
-          <div class="metric-label">P95 Latency</div>
+          <div class="metric-label">P95 latency</div>
           <div class="metric-value">{{ formatMs(mergedMetrics.p95_latency) }}</div>
           <div v-if="hasBidirectional" class="metric-value">{{ formatMs(mergedReverseMetrics!.p95_latency) }}</div>
 
           <!-- P99 Latency -->
-          <div class="metric-label">P99 Latency</div>
+          <div class="metric-label">P99 latency</div>
           <div class="metric-value" :class="{ 'text-muted': (mergedMetrics.p99_latency ?? 0) <= 0 }">
             {{ formatMs(mergedMetrics.p99_latency) }}
           </div>
@@ -343,7 +343,7 @@ watch(() => props.probeId, fetchAnalysis)
           </div>
 
           <!-- Packet Loss -->
-          <div class="metric-label">Packet Loss</div>
+          <div class="metric-label">Packet loss</div>
           <div class="metric-value" :class="{ 'text-danger': mergedMetrics.packet_loss > 3 }">
             {{ formatPct(mergedMetrics.packet_loss) }}
           </div>
@@ -352,12 +352,12 @@ watch(() => props.probeId, fetchAnalysis)
           </div>
 
           <!-- Jitter Avg -->
-          <div class="metric-label">Jitter (Avg)</div>
+          <div class="metric-label">Jitter (avg)</div>
           <div class="metric-value">{{ formatMs(mergedMetrics.jitter_avg) }}</div>
           <div v-if="hasBidirectional" class="metric-value">{{ formatMs(mergedReverseMetrics!.jitter_avg) }}</div>
 
           <!-- Jitter Median -->
-          <div class="metric-label">Jitter (Med)</div>
+          <div class="metric-label">Jitter (med)</div>
           <div class="metric-value" :class="{ 'text-muted': (mergedMetrics.jitter_median ?? 0) <= 0 }">
             {{ formatMs(mergedMetrics.jitter_median) }}
           </div>
@@ -375,7 +375,7 @@ watch(() => props.probeId, fetchAnalysis)
           </div>
 
           <!-- MOS -->
-          <div class="metric-label">MOS Score</div>
+          <div class="metric-label">MOS score</div>
           <div class="metric-value" :style="{ color: gradeColor(analysis.health.grade).text }">
             {{ formatMos(analysis.health.mos_score) }}
           </div>
@@ -391,13 +391,13 @@ watch(() => props.probeId, fetchAnalysis)
 
         <!-- Health Vector Bars -->
         <div v-if="!(analysis.health.factors?.length || analysis.health.summary)" class="health-vectors mt-3">
-          <h6 class="small text-muted mb-2">Health Scores</h6>
+          <h6 class="small text-muted mb-2">Health scores</h6>
           <div class="vector-comparison">
             <div class="vector-side">
               <div class="vector-bar-row" v-for="dim in [
                 { label: 'Latency', score: analysis.health.latency_score },
                 { label: 'Loss', score: analysis.health.packet_loss_score },
-                { label: 'Route Stability', score: analysis.health.route_stability },
+                { label: 'Route stability', score: analysis.health.route_stability },
               ]" :key="dim.label">
                 <span class="vector-label">{{ dim.label }}</span>
                 <div class="vector-bar-track">
@@ -410,7 +410,7 @@ watch(() => props.probeId, fetchAnalysis)
               <div class="vector-bar-row" v-for="dim in [
                 { label: 'Latency', score: analysis.reverse!.health.latency_score },
                 { label: 'Loss', score: analysis.reverse!.health.packet_loss_score },
-                { label: 'Route Stability', score: analysis.reverse!.health.route_stability },
+                { label: 'Route stability', score: analysis.reverse!.health.route_stability },
               ]" :key="dim.label">
                 <span class="vector-label">{{ dim.label }}</span>
                 <div class="vector-bar-track">
@@ -426,7 +426,7 @@ watch(() => props.probeId, fetchAnalysis)
         <div v-if="analysis.path_analysis" class="path-analysis mt-3">
           <h6 class="small text-muted mb-2 d-flex align-items-center gap-2">
             <i class="bi bi-arrow-right"></i>
-            <span>Forward Path</span>
+            <span>Forward path</span>
             <span class="text-muted ms-2" style="font-size:10px">{{ analysis.agent_name }} → {{ analysis.target }}</span>
           </h6>
           <div class="path-stats">
@@ -450,7 +450,7 @@ watch(() => props.probeId, fetchAnalysis)
             </div>
             <div class="path-stat" v-if="analysis.path_analysis.rate_limited_hops?.length">
               <div class="stat-value text-info">{{ analysis.path_analysis.rate_limited_hops.length }}</div>
-              <div class="stat-label">ICMP Limited</div>
+              <div class="stat-label">ICMP limited</div>
             </div>
           </div>
           <p v-if="reachNote(analysis.path_analysis)" class="reach-note" data-testid="reach-note">
@@ -531,7 +531,7 @@ watch(() => props.probeId, fetchAnalysis)
         <div v-if="hasBidirectional && analysis.reverse?.path_analysis" class="path-analysis path-analysis-reverse mt-3">
           <h6 class="small text-muted mb-2 d-flex align-items-center gap-2">
             <i class="bi bi-arrow-left"></i>
-            <span>Return Path</span>
+            <span>Return path</span>
             <span class="text-muted ms-2" style="font-size:10px">{{ analysis.reverse.agent_name }} → {{ analysis.reverse.target }}</span>
           </h6>
           <div class="path-stats">
@@ -555,7 +555,7 @@ watch(() => props.probeId, fetchAnalysis)
             </div>
             <div class="path-stat" v-if="analysis.reverse.path_analysis.rate_limited_hops?.length">
               <div class="stat-value text-info">{{ analysis.reverse.path_analysis.rate_limited_hops.length }}</div>
-              <div class="stat-label">ICMP Limited</div>
+              <div class="stat-label">ICMP limited</div>
             </div>
           </div>
           <p v-if="reachNote(analysis.reverse.path_analysis)" class="reach-note" data-testid="reach-note">
@@ -790,8 +790,6 @@ watch(() => props.probeId, fetchAnalysis)
   color: var(--bs-secondary-color);
   padding: 8px 12px;
   border-bottom: 1px solid var(--bs-border-color);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   background: var(--bs-tertiary-bg);
 }
 .metric-label {
@@ -891,8 +889,6 @@ watch(() => props.probeId, fetchAnalysis)
 .stat-label {
   font-size: 10px;
   color: var(--bs-secondary-color);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   margin-top: 2px;
 }
 
@@ -1051,8 +1047,6 @@ watch(() => props.probeId, fetchAnalysis)
 .hop-row-header {
   background: var(--bs-tertiary-bg);
   font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   color: var(--bs-secondary-color);
   font-weight: 600;
   padding: 6px 12px;

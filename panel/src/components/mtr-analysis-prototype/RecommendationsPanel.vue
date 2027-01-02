@@ -4,7 +4,7 @@
     <div class="reco-section">
       <div class="section-header">
         <i class="bi bi-terminal"></i>
-        <span>Recommended Tests</span>
+        <span>Recommended tests</span>
         <span class="section-count">{{ tests.length }}</span>
       </div>
       <div class="section-content">
@@ -46,7 +46,7 @@
     <div class="reco-section">
       <div class="section-header">
         <i class="bi bi-chat-left-quote"></i>
-        <span>Questions for Upstream</span>
+        <span>Questions for upstream</span>
         <span class="section-count">{{ questions.length }}</span>
       </div>
       <div class="section-content">
@@ -210,9 +210,7 @@ function formatFlag(flag: string): string {
   gap: 0.35rem;
   font-size: 0.7rem;
   font-weight: 600;
-  text-transform: uppercase;
   color: var(--bs-secondary-color);
-  letter-spacing: 0.5px;
   margin-bottom: 0.5rem;
 }
 

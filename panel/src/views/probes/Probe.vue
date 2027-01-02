@@ -1752,11 +1752,11 @@ const { connected: wsConnected } = useProbeSubscription(
           <template #default="{ show }">
             <button
               class="btn btn-sm ai-analysis-toggle"
-              title="AI Analysis"
+              title="AI analysis"
               @click="show"
             >
               <i class="bi bi-cpu me-1"></i>
-              AI Analysis
+              AI analysis
             </button>
           </template>
         </ProbeHealthPopup>
@@ -1773,12 +1773,12 @@ const { connected: wsConnected } = useProbeSubscription(
           :enable-time-picker="true"
           :multi-calendars="true"
           :preset-dates="[
-            { label: 'Last Hour', value: [new Date(Date.now() - 60*60*1000), new Date()] },
-            { label: 'Last 3 Hours', value: [new Date(Date.now() - 3*60*60*1000), new Date()] },
-            { label: 'Last 6 Hours', value: [new Date(Date.now() - 6*60*60*1000), new Date()] },
-            { label: 'Last 24 Hours', value: [new Date(Date.now() - 24*60*60*1000), new Date()] },
-            { label: 'Last 7 Days', value: [new Date(Date.now() - 7*24*60*60*1000), new Date()] },
-            { label: 'Last 30 Days', value: [new Date(Date.now() - 30*24*60*60*1000), new Date()] }
+            { label: 'Last hour', value: [new Date(Date.now() - 60*60*1000), new Date()] },
+            { label: 'Last 3 hours', value: [new Date(Date.now() - 3*60*60*1000), new Date()] },
+            { label: 'Last 6 hours', value: [new Date(Date.now() - 6*60*60*1000), new Date()] },
+            { label: 'Last 24 hours', value: [new Date(Date.now() - 24*60*60*1000), new Date()] },
+            { label: 'Last 7 days', value: [new Date(Date.now() - 7*24*60*60*1000), new Date()] },
+            { label: 'Last 30 days', value: [new Date(Date.now() - 30*24*60*60*1000), new Date()] }
           ]"
           format="MMM dd, yyyy HH:mm"
           preview-format="MMM dd, yyyy HH:mm"
@@ -1880,7 +1880,7 @@ const { connected: wsConnected } = useProbeSubscription(
                   <div class="card-header">
                     <h6 class="mb-0">
                       <i class="bi bi-broadcast me-2"></i>
-                      Simulated Traffic ({{ pair.sourceAgentName }} → {{ pair.targetAgentName }})
+                      Simulated traffic ({{ pair.sourceAgentName }} → {{ pair.targetAgentName }})
                     </h6>
                   </div>
                   <div class="card-body position-relative">
@@ -1900,7 +1900,7 @@ const { connected: wsConnected } = useProbeSubscription(
                   <div class="card-header">
                     <h6 class="mb-0">
                       <i class="bi bi-reception-4 me-2"></i>
-                      Voice Quality Score ({{ pair.sourceAgentName }} → {{ pair.targetAgentName }})
+                      Voice quality score ({{ pair.sourceAgentName }} → {{ pair.targetAgentName }})
                     </h6>
                   </div>
                   <div class="card-body position-relative">
@@ -1960,7 +1960,7 @@ const { connected: wsConnected } = useProbeSubscription(
                 <div class="card h-100">
                   <div class="card-body text-center py-5">
                     <i class="bi bi-inbox fs-1 text-muted mb-3"></i>
-                    <h5 class="text-muted">No Data Collected</h5>
+                    <h5 class="text-muted">No data collected</h5>
                     <p class="text-muted">Waiting for probe data to be collected. Try adjusting the time range or check agent connectivity.</p>
                   </div>
                 </div>
@@ -2027,7 +2027,7 @@ const { connected: wsConnected } = useProbeSubscription(
         <div class="card mb-3">
           <div class="card-body text-center py-5">
             <i class="bi bi-inbox fs-1 text-muted mb-3"></i>
-            <h5 class="text-muted">No Agent-to-Agent Data Available</h5>
+            <h5 class="text-muted">No agent-to-agent data available</h5>
             <p class="text-muted">Waiting for probe data to be collected. Try adjusting the time range or check agent connectivity.</p>
           </div>
         </div>
@@ -2063,7 +2063,7 @@ const { connected: wsConnected } = useProbeSubscription(
           <div class="col-sm-12" v-if="containsProbeType('TRAFFICSIM') && state.trafficSimData.length > 0">
             <div class="card mb-3">
               <div class="card-header">
-                <h5 class="card-title mb-0">Simulated Traffic</h5>
+                <h5 class="card-title mb-0">Simulated traffic</h5>
                 <small class="text-muted">{{ PROBE_TYPES.TRAFFICSIM.what }}</small>
               </div>
               <div class="card-body position-relative">
@@ -2095,7 +2095,7 @@ const { connected: wsConnected } = useProbeSubscription(
                   title="Open the live voice quality report for this probe"
                 >
                   <i class="bi bi-file-earmark-text"></i>
-                  View Report
+                  View report
                 </router-link>
               </div>
                 <p class="card-text text-muted">{{ VOICE_QUALITY_WHAT }}</p>
@@ -2141,7 +2141,7 @@ const { connected: wsConnected } = useProbeSubscription(
                 </div>
                 <div v-else-if="state.pingData.length === 0" class="text-center py-5">
                   <i class="bi bi-broadcast-pin fs-1 text-muted mb-3"></i>
-                  <h5 class="text-muted">No Latency Data Available</h5>
+                  <h5 class="text-muted">No latency data available</h5>
                   <p class="text-muted">No PING data found for the selected time range</p>
                 </div>
                 <LatencyGraph v-else :pingResults="transformPingDataMulti(state.pingData)" :intervalSec="state.probe?.interval_sec || 60" :aggregationBucketSec="state.aggregationBucketSec" :currentTimeRange="state.timeRange" @time-range-change="onTimeRangeUpdate" />
@@ -2174,7 +2174,7 @@ const { connected: wsConnected } = useProbeSubscription(
             </div>
             <div v-else-if="state.mtrData.length === 0" class="text-center py-5">
               <i class="bi bi-diagram-3 fs-1 text-muted mb-3"></i>
-              <h5 class="text-muted">No Traceroute Data Available</h5>
+              <h5 class="text-muted">No traceroute data available</h5>
               <p class="text-muted">No MTR data found for the selected time range</p>
             </div>
             <div v-else>
@@ -2224,7 +2224,7 @@ const { connected: wsConnected } = useProbeSubscription(
     <div v-if="showAnalysisModal && state.probe?.id && workspaceIdRef" class="analysis-modal-backdrop" @click.self="showAnalysisModal = false">
       <div class="analysis-modal-container">
         <div class="analysis-modal-header">
-          <h3><i class="bi bi-cpu"></i> AI Analysis</h3>
+          <h3><i class="bi bi-cpu"></i> AI analysis</h3>
           <span class="analysis-modal-subtitle">{{ state.title }}</span>
           <button class="close-btn" @click="showAnalysisModal = false">
             <i class="bi bi-x-lg"></i>

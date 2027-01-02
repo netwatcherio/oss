@@ -67,10 +67,10 @@ function formatLastRun(lastRunAt: string | null): string {
 
 function getReportTypeLabel(type_: string): string {
   switch (type_) {
-    case "workspace_summary": return "Workspace Summary";
-    case "probe_detail": return "Probe Detail";
-    case "sla": return "SLA Report";
-    case "workspace_voice": return "Voice Quality";
+    case "workspace_summary": return "Workspace summary";
+    case "probe_detail": return "Probe detail";
+    case "sla": return "SLA report";
+    case "workspace_voice": return "Voice quality";
     default: return type_;
   }
 }
@@ -138,7 +138,7 @@ onMounted(async () => {
         <i class="bi bi-file-earmark-pdf me-1"></i>Preview
       </button>
       <button class="btn btn-primary btn-sm" @click="navigateToNew">
-        <i class="bi bi-plus-circle me-1"></i>New Report
+        <i class="bi bi-plus-circle me-1"></i>New report
       </button>
     </Title>
 
@@ -160,7 +160,7 @@ onMounted(async () => {
       <div class="col-12">
         <div class="card">
           <div class="card-header">
-            <h5 class="mb-0"><i class="bi bi-file-earmark-pdf me-2"></i>Report Configurations</h5>
+            <h5 class="mb-0"><i class="bi bi-file-earmark-pdf me-2"></i>Report configurations</h5>
           </div>
           <div class="table-responsive">
             <table class="table table-hover mb-0">
@@ -170,7 +170,7 @@ onMounted(async () => {
                   <th>Type</th>
                   <th>Schedule</th>
                   <th>Email</th>
-                  <th>Last Run</th>
+                  <th>Last run</th>
                   <th>Actions</th>
                 </tr>
               </thead>

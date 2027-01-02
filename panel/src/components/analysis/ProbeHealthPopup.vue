@@ -22,7 +22,7 @@ interface Props {
   reverseAgentName?: string
   reverseTarget?: string
   currentTimeRange?: [Date, Date] | null
-  // Emitted when the user clicks the "View Detailed Analysis" footer link.
+  // Emitted when the user clicks the "View detailed analysis" footer link.
   // Hosts that own a deeper analysis modal can wire this to open it.
 }
 
@@ -328,7 +328,7 @@ defineExpose({ showPopup, hidePopup })
           <div class="popup-header">
             <div class="popup-title">
               <i class="bi bi-robot me-1"></i>
-              <span>AI Analysis</span>
+              <span>AI analysis</span>
               <span class="popup-subtitle" v-if="agentName">{{ agentName }} → {{ target }}</span>
             </div>
             <button class="popup-close" @click="hidePopup">
@@ -615,7 +615,7 @@ defineExpose({ showPopup, hidePopup })
               <span v-else>Last hour analysis</span>
             </span>
             <button class="detail-link" @click="openDetail">
-              View Detailed Analysis <i class="bi bi-arrow-right ms-1"></i>
+              View detailed analysis <i class="bi bi-arrow-right ms-1"></i>
             </button>
           </div>
         </div>
@@ -840,8 +840,6 @@ defineExpose({ showPopup, hidePopup })
 .metric-group-label {
   font-size: 9px;
   color: var(--bs-secondary-color);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   font-weight: 600;
   margin-bottom: 3px;
 }
@@ -872,8 +870,6 @@ defineExpose({ showPopup, hidePopup })
 .metric-lbl {
   font-size: 8px;
   color: var(--bs-secondary-color);
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
   margin-top: 1px;
 }
 
@@ -927,8 +923,6 @@ defineExpose({ showPopup, hidePopup })
   font-size: 9px;
   font-weight: 600;
   color: var(--bs-secondary-color);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   margin-bottom: 3px;
 }
 .hops-list {
@@ -1002,8 +996,6 @@ defineExpose({ showPopup, hidePopup })
   font-size: 9px;
   font-weight: 600;
   color: var(--bs-secondary-color);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 .signal-list, .finding-list {
   display: flex;

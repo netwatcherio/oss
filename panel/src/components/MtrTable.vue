@@ -84,7 +84,7 @@ const mtrPayload = computed(() => props.probeData.payload as MtrResult);
 // Build title string
 const title = computed(() => {
   const payload = mtrPayload.value;
-  if (!payload?.report?.info?.target) return 'MTR Result';
+  if (!payload?.report?.info?.target) return 'MTR result';
   const target = payload.report.info.target;
   const timestamp = payload.stop_timestamp || props.probeData.created_at;
   return `${target.hostname || target.ip} (${target.ip}) - ${new Date(timestamp).toLocaleString()}`;
@@ -221,9 +221,7 @@ const copyToClipboard = async () => {
   background: var(--nw-surface-sunken);
   color: var(--nw-text-muted);
   font-weight: 600;
-  text-transform: uppercase;
   font-size: 0.7rem;
-  letter-spacing: 0.05em;
   padding: 0.65rem 0.75rem;
   text-align: left;
   border-bottom: 2px solid var(--nw-border-strong);

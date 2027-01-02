@@ -5,7 +5,7 @@
         <div class="mtr-modal-header">
           <h5 class="mtr-modal-title">
             <i class="bi bi-diagram-3"></i>
-            Traceroute Details
+            Traceroute details
             <span v-if="node" class="node-badge">{{ node.hostname || node.ip || `Hop ${node.hopNumber}` }}</span>
           </h5>
           <button @click="close" class="close-btn" aria-label="Close">
@@ -28,11 +28,11 @@
               </div>
               <div v-if="routeChanges > 0" class="summary-stat warning">
                 <span class="stat-value">{{ routeChanges }}</span>
-                <span class="stat-label">Route Changes</span>
+                <span class="stat-label">Route changes</span>
               </div>
               <div class="summary-stat">
                 <span class="stat-value">{{ timeRange }}</span>
-                <span class="stat-label">Time Range</span>
+                <span class="stat-label">Time range</span>
               </div>
             </div>
             
@@ -56,7 +56,7 @@
                     {{ formatTimestamp(result) }}
                   </span>
                   <span v-if="hasRouteChange((currentPage - 1) * pageSize + index)" class="route-change-badge">
-                    <i class="bi bi-shuffle"></i> Route Changed
+                    <i class="bi bi-shuffle"></i> Route changed
                   </span>
                 </div>
                 
@@ -64,13 +64,13 @@
                 <div v-if="hasRouteChange((currentPage - 1) * pageSize + index)" class="route-diff-container">
                   <div class="route-diff-header" @click="toggleDiff((currentPage - 1) * pageSize + index)">
                     <i :class="expandedDiffs[(currentPage - 1) * pageSize + index] ? 'bi bi-chevron-down' : 'bi bi-chevron-right'"></i>
-                    Show Route Difference
+                    Show route difference
                   </div>
                   <div v-if="expandedDiffs[(currentPage - 1) * pageSize + index]" class="route-diff-content">
                     <div class="route-diff-columns">
                       <div class="route-column previous">
                         <div class="column-header">
-                          <i class="bi bi-arrow-left-circle"></i> Previous Route
+                          <i class="bi bi-arrow-left-circle"></i> Previous route
                         </div>
                         <div class="hop-list">
                           <div 
@@ -86,7 +86,7 @@
                       </div>
                       <div class="route-column current">
                         <div class="column-header">
-                          <i class="bi bi-arrow-right-circle"></i> Current Route
+                          <i class="bi bi-arrow-right-circle"></i> Current route
                         </div>
                         <div class="hop-list">
                           <div 
@@ -502,8 +502,6 @@ const formatTimestamp = (result: ProbeData): string => {
 .stat-label {
   font-size: 0.7rem;
   color: var(--nw-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   font-weight: 500;
 }
 
@@ -631,7 +629,6 @@ const formatTimestamp = (result: ProbeData): string => {
   padding: 0.6rem 0.8rem;
   font-size: 0.8rem;
   font-weight: 600;
-  text-transform: uppercase;
 }
 
 .route-column.previous .column-header {

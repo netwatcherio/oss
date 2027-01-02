@@ -431,7 +431,7 @@ onUnmounted(() => {
           :to="`/workspaces/${state.site.id}/agents/${state.agent.id}/speedtests/new`" 
           class="btn btn-primary"
         >
-          <i class="bi bi-speedometer2"></i>&nbsp;Run Speedtest
+          <i class="bi bi-speedometer2"></i>&nbsp;Run speedtest
         </router-link>
       </div>
     </Title>
@@ -439,7 +439,7 @@ onUnmounted(() => {
     <!-- Pending Queue Items -->
     <div v-if="state.pendingItems.length > 0" class="pending-queue-section">
       <div class="pending-queue-header">
-        <h6><i class="bi bi-hourglass-split"></i> Pending Speedtests</h6>
+        <h6><i class="bi bi-hourglass-split"></i> Pending speedtests</h6>
         <span class="badge bg-warning">{{ state.pendingItems.length }} queued</span>
       </div>
       <div class="pending-queue-list">
@@ -482,7 +482,7 @@ onUnmounted(() => {
         <i class="bi bi-clock"></i>
       </div>
       <div class="pending-content">
-        <h6 class="pending-title">Speedtest Scheduled</h6>
+        <h6 class="pending-title">Speedtest scheduled</h6>
         <p class="pending-description">
           A speedtest is pending for server <strong>{{ state.pendingTest.target }}</strong>
         </p>
@@ -506,7 +506,7 @@ onUnmounted(() => {
           <i class="bi bi-download"></i>
         </div>
         <div class="stat-content">
-          <div class="stat-label">Average Download</div>
+          <div class="stat-label">Average download</div>
           <div class="stat-value">{{ averageDownload }} <span class="stat-unit">Mbps</span></div>
         </div>
       </div>
@@ -516,7 +516,7 @@ onUnmounted(() => {
           <i class="bi bi-upload"></i>
         </div>
         <div class="stat-content">
-          <div class="stat-label">Average Upload</div>
+          <div class="stat-label">Average upload</div>
           <div class="stat-value">{{ averageUpload }} <span class="stat-unit">Mbps</span></div>
         </div>
       </div>
@@ -526,7 +526,7 @@ onUnmounted(() => {
           <i class="bi bi-stopwatch"></i>
         </div>
         <div class="stat-content">
-          <div class="stat-label">Average Latency</div>
+          <div class="stat-label">Average latency</div>
           <div class="stat-value">{{ averageLatency }} <span class="stat-unit">ms</span></div>
         </div>
       </div>
@@ -536,7 +536,7 @@ onUnmounted(() => {
           <i class="bi bi-list-check"></i>
         </div>
         <div class="stat-content">
-          <div class="stat-label">Total Tests</div>
+          <div class="stat-label">Total tests</div>
           <div class="stat-value">{{ state.speedtestData.length }}</div>
         </div>
       </div>
@@ -556,13 +556,13 @@ onUnmounted(() => {
     <div v-else-if="state.ready && state.speedtestData.length === 0" class="content-card">
       <div class="empty-state">
         <i class="bi bi-speedometer2"></i>
-        <h5>No Speedtest Results</h5>
+        <h5>No speedtest results</h5>
         <p>Run your first speedtest to start tracking network performance.</p>
         <router-link 
           :to="`/workspaces/${state.site.id}/agents/${state.agent.id}/speedtests/new`" 
           class="btn btn-primary"
         >
-          <i class="bi bi-plus-lg"></i> Run First Speedtest
+          <i class="bi bi-plus-lg"></i> Run first speedtest
         </router-link>
       </div>
     </div>
@@ -570,7 +570,7 @@ onUnmounted(() => {
     <!-- Speedtest Results -->
     <div v-else class="speedtest-results">
       <div class="results-header">
-        <h5 class="results-title">Recent Speedtests</h5>
+        <h5 class="results-title">Recent speedtests</h5>
         <span class="results-count">Showing last {{ state.speedtestData.length }} tests</span>
       </div>
 
@@ -626,13 +626,13 @@ onUnmounted(() => {
           >
             <div class="details-grid">
               <div class="detail-section">
-                <h6>Performance Metrics</h6>
+                <h6>Performance metrics</h6>
                 <div class="detail-row">
-                  <span class="detail-label">Download Speed</span>
+                  <span class="detail-label">Download speed</span>
                   <span class="detail-value">{{ formatSpeed(test.test_data[0].dl_speed) }} Mbps</span>
                 </div>
                 <div class="detail-row">
-                  <span class="detail-label">Upload Speed</span>
+                  <span class="detail-label">Upload speed</span>
                   <span class="detail-value">{{ formatSpeed(test.test_data[0].ul_speed) }} Mbps</span>
                 </div>
                 <div class="detail-row">
@@ -646,7 +646,7 @@ onUnmounted(() => {
               </div>
               
               <div class="detail-section">
-                <h6>Server Information</h6>
+                <h6>Server information</h6>
                 <div class="detail-row">
                   <span class="detail-label">Server</span>
                   <span class="detail-value">{{ test.test_data[0].sponsor }}</span>
@@ -666,25 +666,25 @@ onUnmounted(() => {
               </div>
               
               <div class="detail-section" v-if="test.test_data[0].test_duration">
-                <h6>Test Duration</h6>
+                <h6>Test duration</h6>
                 <div class="detail-row" v-if="test.test_data[0].test_duration.download">
-                  <span class="detail-label">Download Test</span>
+                  <span class="detail-label">Download test</span>
                   <span class="detail-value">{{ formatDuration(test.test_data[0].test_duration.download) }} s</span>
                 </div>
                 <div class="detail-row" v-if="test.test_data[0].test_duration.upload">
-                  <span class="detail-label">Upload Test</span>
+                  <span class="detail-label">Upload test</span>
                   <span class="detail-value">{{ formatDuration(test.test_data[0].test_duration.upload) }} s</span>
                 </div>
                 <div class="detail-row" v-if="test.test_data[0].test_duration.total">
-                  <span class="detail-label">Total Duration</span>
+                  <span class="detail-label">Total duration</span>
                   <span class="detail-value">{{ formatDuration(test.test_data[0].test_duration.total) }} s</span>
                 </div>
               </div>
               
               <div class="detail-section" v-if="test.test_data[0].packet_loss">
-                <h6>Packet Loss</h6>
+                <h6>Packet loss</h6>
                 <div class="detail-row">
-                  <span class="detail-label">Packets Sent</span>
+                  <span class="detail-label">Packets sent</span>
                   <span class="detail-value">{{ test.test_data[0].packet_loss.sent }}</span>
                 </div>
                 <div class="detail-row" v-if="test.test_data[0].packet_loss.dup">
@@ -1169,8 +1169,6 @@ onUnmounted(() => {
   font-weight: 600;
   color: var(--nw-text);
   margin-bottom: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .detail-row {

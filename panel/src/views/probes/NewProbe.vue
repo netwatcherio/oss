@@ -197,8 +197,8 @@ const router = core.router();
 // DNS Record Types
 const dnsRecordTypes = [
   { value: 'A', description: 'IPv4 Address' },
-  { value: 'AAAA', description: 'IPv6 Address' },
-  { value: 'CNAME', description: 'Canonical Name' },
+  { value: 'AAAA', description: 'IPv6 address' },
+  { value: 'CNAME', description: 'Canonical name' },
   { value: 'MX', description: 'Mail Exchange' },
   { value: 'TXT', description: 'Text Records' },
   { value: 'NS', description: 'Name Servers' },
@@ -375,7 +375,7 @@ function initializeOptions() {
   state.options = [
     {
       value: "AGENT",
-      text: "Agent Monitoring",
+      text: "Agent monitoring",
       icon: "bi-heart-pulse",
       recommended: true,
       agentAvailable: true,
@@ -399,7 +399,7 @@ function initializeOptions() {
     },
     {
       value: "DNS",
-      text: "DNS Monitor",
+      text: "DNS monitor",
       icon: "bi-signpost",
       agentAvailable: false,
       disabled: false,
@@ -407,7 +407,7 @@ function initializeOptions() {
     },
     {
       value: "HTTP",
-      text: "HTTP Monitor",
+      text: "HTTP monitor",
       icon: "bi-globe2",
       agentAvailable: false,
       disabled: false,
@@ -415,7 +415,7 @@ function initializeOptions() {
     },
     {
       value: "TLS",
-      text: "TLS Certificate",
+      text: "TLS certificate",
       icon: "bi-lock",
       agentAvailable: false,
       disabled: false,
@@ -423,7 +423,7 @@ function initializeOptions() {
     },
     {
       value: "SNMP",
-      text: "SNMP Monitor",
+      text: "SNMP monitor",
       icon: "bi-router",
       agentAvailable: false,
       disabled: false,
@@ -632,7 +632,7 @@ async function submit() {
     }
 
     // AGENT probes — set TrafficSim/VoIP metadata for child TRAFFICSIM probes.
-    // The single "Bidirectional Monitoring" toggle drives the metadata flag; the
+    // The single "Bidirectional monitoring" toggle drives the metadata flag; the
     // backend generates the target agent's return-path probes dynamically from
     // it (no second probe is created).
     if (state.selected.value === 'AGENT') {
@@ -872,7 +872,7 @@ onMounted(async () => {
           {title: state.workspace.name, link: `/workspaces/${state.workspace.id}`},
           {title: state.agent.name, link: `/workspaces/${state.workspace.id}/agents/${state.agent.id}`}
         ]"
-        title="New Probe">
+        title="New probe">
     </Title>
 
     <div class="row">
@@ -913,7 +913,7 @@ onMounted(async () => {
         <!-- Probe Type Selection Card -->
         <div class="card mb-4">
           <div class="card-header">
-            <h5 class="mb-0"><i class="bi bi-list-check me-2"></i>Select Probe Type</h5>
+            <h5 class="mb-0"><i class="bi bi-list-check me-2"></i>Select probe type</h5>
           </div>
           <div class="card-body">
             <div class="row g-3">
@@ -969,7 +969,7 @@ onMounted(async () => {
           <div class="card-body">
             <!-- Target Selection -->
             <div class="configuration-section">
-              <h6 class="section-title">Target Configuration</h6>
+              <h6 class="section-title">Target configuration</h6>
 
               <!-- Target Mode Toggle -->
               <!-- Target Mode Toggle -->
@@ -988,7 +988,7 @@ onMounted(async () => {
                       @change="state.targetAgent = true"
                   />
                   <label class="btn btn-outline-primary" for="targetModeAgent">
-                    <i class="bi bi-server me-2"></i>Target Agent
+                    <i class="bi bi-server me-2"></i>Target agent
                   </label>
 
                   <input
@@ -1000,7 +1000,7 @@ onMounted(async () => {
                       @change="state.targetAgent = false"
                   />
                   <label class="btn btn-outline-primary" for="targetModeCustom">
-                    <i class="bi bi-globe me-2"></i>Custom Target
+                    <i class="bi bi-globe me-2"></i>Custom target
                   </label>
                 </div>
               </div>
@@ -1008,7 +1008,7 @@ onMounted(async () => {
               <!-- Agent Selection -->
               <div v-if="state.targetAgent && showTargetAgentOption" class="mb-4">
                 <label class="form-label fw-semibold" for="targetAgent">
-                  <i class="bi bi-server me-2"></i>Target Agent
+                  <i class="bi bi-server me-2"></i>Target agent
                 </label>
                 <select
                     id="targetAgent"
@@ -1049,10 +1049,10 @@ onMounted(async () => {
                   >
                   <label class="form-check-label" for="bidirectional">
                     <i class="bi bi-arrow-left-right me-2"></i>
-                    <strong>Bidirectional Monitoring</strong>
+                    <strong>Bidirectional monitoring</strong>
                   </label>
                   <div class="form-text">
-                    Test both directions — the target agent's return-path probes are
+                    Test both directions. The target agent's return-path probes are
                     generated automatically (no second probe is created)
                   </div>
                 </div>
@@ -1060,7 +1060,7 @@ onMounted(async () => {
               <!-- Custom Target Input for PING/MTR -->
               <div v-if="(state.selected.value === 'PING' || state.selected.value === 'MTR') && showCustomTargetInput" class="mb-4">
                 <label class="form-label fw-semibold" for="pingTarget">
-                  <i class="bi bi-bullseye me-2"></i>Target Address
+                  <i class="bi bi-bullseye me-2"></i>Target address
                 </label>
                 <div class="input-group">
                   <span class="input-group-text"><i class="bi bi-globe"></i></span>
@@ -1077,7 +1077,7 @@ onMounted(async () => {
               <!-- DNS Configuration -->
               <div v-if="state.selected.value === 'DNS'" class="mb-4">
                 <label class="form-label fw-semibold" for="dnsTarget">
-                  <i class="bi bi-globe me-2"></i>Domain to Monitor
+                  <i class="bi bi-globe me-2"></i>Domain to monitor
                 </label>
                 <div class="input-group mb-3">
                   <span class="input-group-text"><i class="bi bi-globe"></i></span>
@@ -1091,7 +1091,7 @@ onMounted(async () => {
 
                 <!-- DNS Record Type Selection -->
                 <label class="form-label fw-semibold">
-                  <i class="bi bi-list me-2"></i>DNS Record Types
+                  <i class="bi bi-list me-2"></i>DNS record types
                 </label>
                 <div class="dns-record-types mb-3">
                   <div class="form-check form-switch mb-2">
@@ -1102,7 +1102,7 @@ onMounted(async () => {
                         type="checkbox"
                         @change="handleDnsQueryAllChange">
                     <label class="form-check-label" for="dnsRecordAll">
-                      Query All Record Types
+                      Query all record types
                       <small class="text-muted d-block">Monitor all DNS record types for comprehensive coverage</small>
                     </label>
                   </div>
@@ -1125,7 +1125,7 @@ onMounted(async () => {
 
                 <!-- DNS Server / Resolver Configuration -->
                 <label class="form-label fw-semibold" for="dnsServer">
-                  <i class="bi bi-server me-2"></i>DNS Resolvers
+                  <i class="bi bi-server me-2"></i>DNS resolvers
                 </label>
                 <div class="input-group mb-2">
                   <span class="input-group-text"><i class="bi bi-server"></i></span>
@@ -1147,7 +1147,7 @@ onMounted(async () => {
                         class="form-check-input"
                         type="checkbox">
                     <label class="form-check-label" for="dnssecValidation">
-                      Enable DNSSEC Validation
+                      Enable DNSSEC validation
                       <small class="text-muted d-block">Verify DNS responses are authenticated</small>
                     </label>
                   </div>
@@ -1157,7 +1157,7 @@ onMounted(async () => {
               <!-- HTTP Configuration -->
               <div v-if="state.selected.value === 'HTTP'" class="mb-4">
                 <label class="form-label fw-semibold" for="httpTarget">
-                  <i class="bi bi-globe me-2"></i>URL to Monitor
+                  <i class="bi bi-globe me-2"></i>URL to monitor
                 </label>
                 <div class="input-group mb-3">
                   <span class="input-group-text"><i class="bi bi-link"></i></span>
@@ -1170,7 +1170,7 @@ onMounted(async () => {
                 </div>
 
                 <label class="form-label fw-semibold">
-                  <i class="bi bi-gear me-2"></i>HTTP Options
+                  <i class="bi bi-gear me-2"></i>HTTP options
                 </label>
                 <div class="http-options mb-3">
                   <div class="row g-3">
@@ -1184,7 +1184,7 @@ onMounted(async () => {
                       </select>
                     </div>
                     <div class="col-md-4">
-                      <label class="form-label">Expected Status</label>
+                      <label class="form-label">Expected status</label>
                       <input
                           v-model.number="state.httpConfig.expectedStatus[0]"
                           class="form-control"
@@ -1192,7 +1192,7 @@ onMounted(async () => {
                           placeholder="200">
                     </div>
                     <div class="col-md-4">
-                      <label class="form-label">Content Match</label>
+                      <label class="form-label">Content match</label>
                       <select v-model="state.httpConfig.contentMatchType" class="form-select">
                         <option value="contains">Contains</option>
                         <option value="regex">Regex</option>
@@ -1200,7 +1200,7 @@ onMounted(async () => {
                     </div>
                   </div>
                   <div class="mt-3" v-if="state.httpConfig.contentMatchType === 'contains' || state.httpConfig.contentMatchType === 'regex'">
-                    <label class="form-label">Expected Content</label>
+                    <label class="form-label">Expected content</label>
                     <input
                         v-model="state.httpConfig.expectedContent"
                         class="form-control"
@@ -1217,7 +1217,7 @@ onMounted(async () => {
                         class="form-check-input"
                         type="checkbox">
                     <label class="form-check-label" for="followRedirects">
-                      Follow Redirects
+                      Follow redirects
                     </label>
                   </div>
                   <div class="form-check form-switch">
@@ -1227,7 +1227,7 @@ onMounted(async () => {
                         class="form-check-input"
                         type="checkbox">
                     <label class="form-check-label" for="insecureTls">
-                      Skip TLS Verification
+                      Skip TLS verification
                       <small class="text-muted d-block">Use only for testing with self-signed certificates</small>
                     </label>
                   </div>
@@ -1237,7 +1237,7 @@ onMounted(async () => {
               <!-- TLS Configuration -->
               <div v-if="state.selected.value === 'TLS'" class="mb-4">
                 <label class="form-label fw-semibold" for="tlsTarget">
-                  <i class="bi bi-globe me-2"></i>Host to Monitor
+                  <i class="bi bi-globe me-2"></i>Host to monitor
                 </label>
                 <div class="input-group mb-3">
                   <span class="input-group-text"><i class="bi bi-lock"></i></span>
@@ -1260,7 +1260,7 @@ onMounted(async () => {
                         class="form-check-input"
                         type="checkbox">
                     <label class="form-check-label" for="tlsSkipVerifyCheck">
-                      Skip TLS Verification
+                      Skip TLS verification
                       <small class="text-muted d-block">Use only for testing with self-signed certificates</small>
                     </label>
                   </div>
@@ -1270,7 +1270,7 @@ onMounted(async () => {
               <!-- SNMP Configuration -->
               <div v-if="state.selected.value === 'SNMP'" class="mb-4">
                 <label class="form-label fw-semibold" for="snmpTarget">
-                  <i class="bi bi-globe me-2"></i>Target Device
+                  <i class="bi bi-globe me-2"></i>Target device
                 </label>
                 <div class="input-group mb-3">
                   <span class="input-group-text"><i class="bi bi-router"></i></span>
@@ -1287,7 +1287,7 @@ onMounted(async () => {
 
                 <!-- SNMP Version -->
                 <label class="form-label fw-semibold mt-3">
-                  <i class="bi bi-sliders me-2"></i>SNMP Version
+                  <i class="bi bi-sliders me-2"></i>SNMP version
                 </label>
                 <div class="row g-3 mb-3">
                   <div class="col-md-4">
@@ -1309,15 +1309,15 @@ onMounted(async () => {
                 <!-- SNMP v3 Options -->
                 <div v-if="state.snmpConfig.version === '3'" class="snmp-v3-options mt-3">
                   <label class="form-label fw-semibold">
-                    <i class="bi bi-shield-lock me-2"></i>SNMP v3 Authentication
+                    <i class="bi bi-shield-lock me-2"></i>SNMP v3 authentication
                   </label>
                   <div class="row g-3 mb-3">
                     <div class="col-md-6">
-                      <label class="form-label">Security Level</label>
+                      <label class="form-label">Security level</label>
                       <select v-model="state.snmpConfig.securityLevel" class="form-select">
-                        <option value="noAuthNoPriv">No Authentication, No Privacy</option>
-                        <option value="authNoPriv">Authentication, No Privacy</option>
-                        <option value="authPriv">Authentication and Privacy</option>
+                        <option value="noAuthNoPriv">No authentication, no privacy</option>
+                        <option value="authNoPriv">Authentication, no privacy</option>
+                        <option value="authPriv">Authentication and privacy</option>
                       </select>
                     </div>
                     <div class="col-md-6">
@@ -1332,7 +1332,7 @@ onMounted(async () => {
 
                   <div v-if="state.snmpConfig.securityLevel !== 'noAuthNoPriv'" class="row g-3 mb-3">
                     <div class="col-md-6">
-                      <label class="form-label">Auth Protocol</label>
+                      <label class="form-label">Auth protocol</label>
                       <select v-model="state.snmpConfig.authProtocol" class="form-select">
                         <option value="MD5">MD5</option>
                         <option value="SHA">SHA</option>
@@ -1343,7 +1343,7 @@ onMounted(async () => {
                       </select>
                     </div>
                     <div class="col-md-6">
-                      <label class="form-label">Auth Password</label>
+                      <label class="form-label">Auth password</label>
                       <input
                           v-model="state.snmpConfig.authPassword"
                           class="form-control"
@@ -1354,7 +1354,7 @@ onMounted(async () => {
 
                   <div v-if="state.snmpConfig.securityLevel === 'authPriv'" class="row g-3 mb-3">
                     <div class="col-md-6">
-                      <label class="form-label">Privacy Protocol</label>
+                      <label class="form-label">Privacy protocol</label>
                       <select v-model="state.snmpConfig.privacyProtocol" class="form-select">
                         <option value="DES">DES</option>
                         <option value="AES">AES-128</option>
@@ -1363,7 +1363,7 @@ onMounted(async () => {
                       </select>
                     </div>
                     <div class="col-md-6">
-                      <label class="form-label">Privacy Password</label>
+                      <label class="form-label">Privacy password</label>
                       <input
                           v-model="state.snmpConfig.privacyPassword"
                           class="form-control"
@@ -1375,15 +1375,15 @@ onMounted(async () => {
 
                 <!-- OID Profile -->
                 <label class="form-label fw-semibold mt-3">
-                  <i class="bi bi-diagram-3 me-2"></i>OID Profile
+                  <i class="bi bi-diagram-3 me-2"></i>OID profile
                 </label>
                 <div class="row g-3">
                   <div class="col-md-6">
                     <select v-model="state.snmpConfig.profile" class="form-select">
                       <option value="system">System Info (sysDescr, sysUpTime, etc.)</option>
                       <option value="interface">Network Interfaces (ifInOctets, ifOutOctets, etc.)</option>
-                      <option value="cpu">CPU Statistics</option>
-                      <option value="memory">Memory Statistics</option>
+                      <option value="cpu">CPU statistics</option>
+                      <option value="memory">Memory statistics</option>
                       <option value="custom">Custom OIDs</option>
                     </select>
                   </div>
@@ -1402,7 +1402,7 @@ onMounted(async () => {
               <div v-if="state.selected.value === 'AGENT'" class="info-box mb-4">
                 <i class="bi bi-info-circle me-2"></i>
                 <div>
-                  <strong>Agent Monitoring</strong> will continuously check the health, connectivity, and performance
+                  <strong>Agent monitoring</strong> will continuously check the health, connectivity, and performance
                   metrics of the selected target agent. This includes uptime, response times, and system resources.
                 </div>
               </div>
@@ -1410,7 +1410,7 @@ onMounted(async () => {
               <!-- TrafficSim / VoIP Configuration (for AGENT probes - applies to child TRAFFICSIM probes) -->
               <div v-if="state.selected.value === 'AGENT'" class="configuration-section mb-4">
                 <h6 class="section-title">
-                  <i class="bi bi-broadcast me-2"></i>Traffic Simulation Settings
+                  <i class="bi bi-broadcast me-2"></i>Traffic simulation settings
                 </h6>
                 <p class="text-muted small mb-3">These settings apply to the TRAFFICSIM probes created from this AGENT probe.</p>
 
@@ -1424,7 +1424,7 @@ onMounted(async () => {
                           type="checkbox"
                           role="switch">
                       <label class="form-check-label fw-semibold" for="voipMode">
-                        VoIP Simulation
+                        VoIP simulation
                       </label>
                       <div class="form-text">G.711-style (50 pps, 160B)</div>
                     </div>
@@ -1450,7 +1450,7 @@ onMounted(async () => {
                 <div class="row" v-if="state.trafficSimConfig.voip_mode">
                   <div class="col-md-6 mb-3">
                     <label class="form-label fw-semibold" for="tsInterval">
-                      <i class="bi bi-clock me-2"></i>Packet Interval
+                      <i class="bi bi-clock me-2"></i>Packet interval
                     </label>
                     <select
                         id="tsInterval"
@@ -1466,7 +1466,7 @@ onMounted(async () => {
 
                   <div class="col-md-6 mb-3">
                     <label class="form-label fw-semibold" for="tsPayload">
-                      <i class="bi bi-file-earmark me-2"></i>Payload Size
+                      <i class="bi bi-file-earmark me-2"></i>Payload size
                     </label>
                     <select
                         id="tsPayload"
@@ -1484,12 +1484,12 @@ onMounted(async () => {
 
               <!-- Probe Timing Configuration -->
               <div class="configuration-section">
-                <h6 class="section-title">Probe Settings</h6>
+                <h6 class="section-title">Probe settings</h6>
 
                 <!-- Interval (not shown for PING — PING runs continuously, cadence = packet count × 1s) -->
                 <div class="mb-4" v-if="['MTR', 'DNS', 'HTTP', 'TLS', 'SNMP'].includes(state.selected.value)">
                   <label class="form-label fw-semibold" for="probeInterval">
-                    <i class="bi bi-clock me-2"></i>Probe Interval
+                    <i class="bi bi-clock me-2"></i>Probe interval
                   </label>
                   <div class="input-group">
                     <input
@@ -1509,7 +1509,7 @@ onMounted(async () => {
                 <!-- Count (for PING/MTR) -->
                 <div v-if="['PING', 'MTR'].includes(state.selected.value)" class="mb-4">
                   <label class="form-label fw-semibold" for="probeCount">
-                    <i class="bi bi-hash me-2"></i>Packet Count
+                    <i class="bi bi-hash me-2"></i>Packet count
                   </label>
                   <div class="input-group">
                     <input
@@ -1532,7 +1532,7 @@ onMounted(async () => {
                 <!-- Duration (for RPERF) -->
                 <div v-if="['RPERF'].includes(state.selected.value)" class="mb-4">
                   <label class="form-label fw-semibold" for="probeDuration">
-                    <i class="bi bi-stopwatch me-2"></i>Test Duration
+                    <i class="bi bi-stopwatch me-2"></i>Test duration
                   </label>
                   <div class="input-group">
                     <input
@@ -1572,7 +1572,7 @@ onMounted(async () => {
                 <!-- Network Interface Binding -->
                 <div class="mb-4" v-if="['PING', 'MTR', 'DNS', 'HTTP', 'TLS', 'SNMP', 'AGENT'].includes(state.selected.value)">
                   <label class="form-label fw-semibold" for="probeInterface">
-                    <i class="bi bi-ethernet me-2"></i>Network Interface
+                    <i class="bi bi-ethernet me-2"></i>Network interface
                   </label>
                   <select
                       id="probeInterface"
@@ -1580,18 +1580,18 @@ onMounted(async () => {
                       class="form-select"
                       :disabled="state.loading"
                   >
-                    <option value="">Default (OS Auto)</option>
+                    <option value="">Default (OS auto)</option>
                     <option
                         v-for="iface in state.availableInterfaces"
                         :key="iface.name"
                         :value="iface.name"
                     >
-                      {{ iface.name }} — {{ iface.ipv4?.[0]?.split('/')[0] || 'No IP' }}
+                      {{ iface.name }} ({{ iface.ipv4?.[0]?.split('/')[0] || 'No IP' }})
                       <template v-if="iface.is_default"> (default)</template>
                     </option>
                   </select>
                   <small v-if="state.availableInterfaces.length === 0" class="text-warning">
-                    <i class="bi bi-info-circle me-1"></i>No interfaces detected — agent may be offline or NETINFO not yet reported
+                    <i class="bi bi-info-circle me-1"></i>No interfaces detected. The agent may be offline or has not reported its network details yet.
                   </small>
                   <small v-else class="text-muted">
                     Bind this probe to a specific network interface. Leave as "Default" to use the OS routing table.
@@ -1631,10 +1631,10 @@ onMounted(async () => {
                   :disabled="!isValidProbe || state.loading || !!state.duplicateWarning"
               >
   <span v-if="state.loading">
-    <i class="bi bi-arrow-repeat spin-animation me-2"></i>Creating Probe...
+    <i class="bi bi-arrow-repeat spin-animation me-2"></i>Creating probe...
   </span>
                 <span v-else>
-    <i class="bi bi-plus-circle me-2"></i>Create Probe
+    <i class="bi bi-plus-circle me-2"></i>Create probe
   </span>
               </button>
             </div>

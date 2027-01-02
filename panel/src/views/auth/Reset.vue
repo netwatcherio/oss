@@ -61,7 +61,7 @@ async function submit(e: Event) {
     <div class="card">
       <div class="card-body">
         <div class="d-flex align-items-end justify-content-between gap-2 mb-3">
-          <h2 class="auth-title mb-0">Reset Password</h2>
+          <h2 class="auth-title mb-0">Reset password</h2>
           <span class="auth-subtext">
             Remember your password?
             <router-link to="/auth/login">Login</router-link>
@@ -73,13 +73,13 @@ async function submit(e: Event) {
           <div class="success-icon">
             <i class="bi bi-envelope-check"></i>
           </div>
-          <h4 class="mt-3">Check Your Email</h4>
+          <h4 class="mt-3">Check your email</h4>
           <p class="text-muted mb-4">
             If an account exists for <strong>{{ state.email }}</strong>, 
             we've sent a password reset link. Please check your inbox and spam folder.
           </p>
           <router-link to="/auth/login" class="btn btn-primary">
-            Back to Login
+            Back to login
           </router-link>
         </div>
 
@@ -107,7 +107,7 @@ async function submit(e: Event) {
             <div class="d-flex align-items-center justify-content-between">
               <router-link to="/auth/login" class="auth-link">
                 <i class="bi bi-arrow-left me-1"></i>
-                Back to Login
+                Back to login
               </router-link>
 
               <div class="d-flex align-items-center gap-3">
@@ -117,7 +117,7 @@ async function submit(e: Event) {
                   class="btn btn-primary btn-lg px-4"
                   :disabled="state.waiting"
                 >
-                  Send Reset Link
+                  Send reset link
                 </button>
               </div>
             </div>

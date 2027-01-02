@@ -72,16 +72,16 @@ const agentStatus = useAgentStatus();
         :to="`/workspaces/${agent.workspace_id}/agents/${agent.id}/voice-report`"
         class="btn btn-outline-info"
         title="Open the live Voice Quality Report"
-        aria-label="View Report"
+        aria-label="View report"
       >
         <i class="bi bi-file-earmark-text" aria-hidden="true"></i>
-        <span class="d-none d-sm-inline">&nbsp;View Report</span>
+        <span class="d-none d-sm-inline">&nbsp;View report</span>
       </router-link>
       <button
         v-if="agent.id && workspace.id"
         class="btn btn-outline-secondary"
         @click="emit('voiceReport')"
-        title="Download Voice Quality Report (PDF)"
+        title="Download voice quality report (PDF)"
         aria-label="Download report PDF"
       >
         <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>
@@ -105,10 +105,10 @@ const agentStatus = useAgentStatus();
         v-if="agent.id && workspace.id && permissions.canEdit.value"
         :to="`/workspaces/${agent.workspace_id}/agents/${agent.id}/probes/edit`"
         class="btn btn-outline-primary"
-        aria-label="Edit Probes"
+        aria-label="Edit probes"
       >
         <i class="bi bi-pencil-square" aria-hidden="true"></i>
-        <span class="d-none d-sm-inline">&nbsp;Edit Probes</span>
+        <span class="d-none d-sm-inline">&nbsp;Edit probes</span>
       </router-link>
 
       <!-- Add Probe Button -->
@@ -117,7 +117,7 @@ const agentStatus = useAgentStatus();
         :to="`/workspaces/${agent.workspace_id}/agents/${agent.id}/probes/new`"
         class="btn btn-primary"
       >
-        <i class="bi bi-plus-lg" aria-hidden="true"></i>&nbsp;Add Probe
+        <i class="bi bi-plus-lg" aria-hidden="true"></i>&nbsp;Add probe
       </router-link>
     </div>
   </Title>

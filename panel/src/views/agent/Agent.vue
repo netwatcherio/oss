@@ -487,9 +487,9 @@ async function getVendorFromMac(macAddress: string): Promise<string> {
   
   try {
     const result = await OUIService.lookup(macAddress);
-    ouiCache[normalizedMac] = result.found ? result.vendor : 'Unknown Vendor';
+    ouiCache[normalizedMac] = result.found ? result.vendor : 'Unknown vendor';
   } catch (err) {
-    ouiCache[normalizedMac] = 'Unknown Vendor';
+    ouiCache[normalizedMac] = 'Unknown vendor';
   }
   
   return ouiCache[normalizedMac];
@@ -2770,8 +2770,6 @@ onMounted(async () => {
   font-weight: 600;
   color: var(--nw-text-muted);
   font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .routes-table tr.default-route {
@@ -3074,7 +3072,7 @@ onMounted(async () => {
 .stat-card.offline .stat-icon { background: rgba(var(--bs-danger-rgb), 0.1); color: var(--bs-danger); }
 .stat-info { display: flex; flex-direction: column; min-width: 0; }
 .stat-value { font-weight: 600; font-size: 0.95rem; color: var(--bs-body-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stat-label { font-size: 0.75rem; color: var(--bs-secondary-color); text-transform: uppercase; letter-spacing: 0.5px; }
+.stat-label { font-size: 0.75rem; color: var(--bs-secondary-color); }
 
 @media (max-width: 640px) { .overview-stats { grid-template-columns: repeat(2, 1fr); } }
 </style>

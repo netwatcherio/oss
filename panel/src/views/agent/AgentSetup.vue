@@ -138,7 +138,7 @@ function goToAgent() {
 
     <div v-if="state.ready">
       <Title 
-        title="Agent Setup" 
+        title="Agent setup" 
         subtitle="Connect your agent to NetWatcher" 
         :history="[
           { title: 'Workspaces', link: '/workspaces' }, 
@@ -153,7 +153,7 @@ function goToAgent() {
           <i class="bi bi-check-circle-fill"></i>
         </div>
         <div>
-          <h4 class="mb-1">Agent Created Successfully!</h4>
+          <h4 class="mb-1">Agent created</h4>
           <p class="mb-0 text-muted">Use the information below to connect your agent to NetWatcher.</p>
         </div>
       </div>
@@ -195,15 +195,15 @@ function goToAgent() {
           <!-- Installation Resources -->
           <div class="card mb-3">
             <div class="card-header">
-              <h6 class="mb-0"><i class="bi bi-github me-2"></i>Installation Resources</h6>
+              <h6 class="mb-0"><i class="bi bi-github me-2"></i>Installation resources</h6>
             </div>
             <div class="card-body">
               <div class="d-flex gap-2 flex-wrap">
                 <a :href="agentGitHubUrl" target="_blank" class="btn btn-outline-dark btn-sm">
-                  <i class="bi bi-github me-1"></i>Agent Repository
+                  <i class="bi bi-github me-1"></i>Agent repository
                 </a>
                 <a :href="agentReleasesUrl" target="_blank" class="btn btn-outline-primary btn-sm">
-                  <i class="bi bi-download me-1"></i>Download Releases
+                  <i class="bi bi-download me-1"></i>Download releases
                 </a>
               </div>
             </div>
@@ -212,7 +212,7 @@ function goToAgent() {
           <!-- Linux Install (Recommended) -->
           <div class="card mb-3">
             <div class="card-header">
-              <h6 class="mb-0"><i class="bi bi-terminal me-2"></i>Linux (Recommended)</h6>
+              <h6 class="mb-0"><i class="bi bi-terminal me-2"></i>Linux (recommended)</h6>
             </div>
             <div class="card-body p-0">
               <div class="command-block">
@@ -248,7 +248,7 @@ function goToAgent() {
                 <i class="bi bi-info-circle me-1"></i>
                 The agent can run as a user-level service (starts on login) or system-level service (runs as root).
                 By default it installs as user-level. For full installation options including system-level, see the 
-                <a href="/docs/agent-installation-macos.md" target="_blank">macOS Installation Guide</a>.
+                <a href="/docs/agent-installation-macos.md" target="_blank">macOS installation guide</a>.
               </div>
             </div>
           </div>
@@ -284,7 +284,7 @@ function goToAgent() {
           <!-- Agent Details -->
           <div class="card mb-3">
             <div class="card-header">
-              <h6 class="mb-0"><i class="bi bi-info-circle me-2"></i>Agent Details</h6>
+              <h6 class="mb-0"><i class="bi bi-info-circle me-2"></i>Agent details</h6>
             </div>
             <div class="card-body">
               <table class="table table-sm mb-0">
@@ -314,7 +314,7 @@ function goToAgent() {
           <div class="card">
             <div class="card-body">
               <h6 class="card-title">
-                <i class="bi bi-lightbulb me-2"></i>Next Steps
+                <i class="bi bi-lightbulb me-2"></i>Next steps
               </h6>
               <ol class="small text-muted mb-0">
                 <li>Copy the install command for your OS</li>

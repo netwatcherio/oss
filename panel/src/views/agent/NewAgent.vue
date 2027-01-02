@@ -110,7 +110,7 @@ async function submit() {
 
     <div v-if="state.ready">
       <Title 
-        title="Create Agent" 
+        title="Create agent" 
         :history="[
           { title: 'Workspaces', link: '/workspaces' }, 
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` }
@@ -122,14 +122,14 @@ async function submit() {
           <div class="card">
             <div class="card-header">
               <h5 class="mb-0">
-                <i class="bi bi-cpu me-2"></i>Agent Details
+                <i class="bi bi-cpu me-2"></i>Agent details
               </h5>
             </div>
             <div class="card-body">
               <!-- Agent Name -->
               <div class="mb-3">
                 <label class="form-label" for="agentName">
-                  Agent Name <span class="text-danger">*</span>
+                  Agent name <span class="text-danger">*</span>
                 </label>
                 <input 
                   id="agentName" 
@@ -185,16 +185,16 @@ async function submit() {
             <div class="card mt-3">
               <div class="card-header d-flex justify-content-between align-items-center" style="cursor: pointer" @click="state.advancedOpen = !state.advancedOpen">
                 <h5 class="mb-0">
-                  <i class="bi bi-gear me-2"></i>Advanced Options
+                  <i class="bi bi-gear me-2"></i>Advanced options
                 </h5>
                 <i :class="state.advancedOpen ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
               </div>
               <div class="card-body" v-if="state.advancedOpen">
                 <!-- Template Agent -->
                 <div class="mb-3">
-                  <label class="form-label" for="templateAgent">Copy Probes From Agent</label>
+                  <label class="form-label" for="templateAgent">Copy probes from agent</label>
                   <select id="templateAgent" class="form-select" v-model="state.templateAgentId">
-                    <option :value="null">— No template (start empty) —</option>
+                    <option :value="null">No template (start empty)</option>
                     <option v-for="a in state.agents" :key="a.id" :value="a.id">
                       {{ a.name }} ({{ a.location || 'no location' }})
                     </option>
@@ -230,7 +230,7 @@ async function submit() {
                   Creating...
                 </span>
                 <span v-else>
-                  <i class="bi bi-plus-lg me-1"></i>Create Agent
+                  <i class="bi bi-plus-lg me-1"></i>Create agent
                 </span>
               </button>
             </div>
@@ -242,14 +242,14 @@ async function submit() {
           <div class="card bg-light">
             <div class="card-body">
               <h6 class="card-title">
-                <i class="bi bi-lightbulb me-2"></i>What is an Agent?
+                <i class="bi bi-lightbulb me-2"></i>What is an agent?
               </h6>
               <p class="card-text small text-muted">
                 An agent is a lightweight monitoring software that runs on your network devices 
                 or servers. It collects performance metrics and sends them to NetWatcher.
               </p>
               <h6 class="card-title mt-3">
-                <i class="bi bi-gear me-2"></i>Next Steps
+                <i class="bi bi-gear me-2"></i>Next steps
               </h6>
               <ol class="small text-muted mb-0">
                 <li>Create the agent entry</li>

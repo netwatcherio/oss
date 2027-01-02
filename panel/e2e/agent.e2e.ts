@@ -45,7 +45,7 @@ test.describe('agent page', () => {
 
     test('never-connected agent shows its setup state instead of tabs', async ({ page }) => {
       await page.goto(agentPath(env.uninitializedAgentId));
-      await expect(page.getByText('Agent Not Initialized')).toBeVisible();
+      await expect(page.getByText('Agent not initialized')).toBeVisible();
       await expect(page.getByText('Bootstrap PIN')).toBeVisible();
       await expect(page.getByRole('tablist', { name: 'Agent sections' })).toHaveCount(0);
     });

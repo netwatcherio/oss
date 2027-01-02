@@ -746,8 +746,6 @@ export default defineComponent({
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--nw-info-fg);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .summary-grid {
@@ -765,8 +763,6 @@ export default defineComponent({
 .summary-label {
   font-size: 0.65rem;
   color: var(--nw-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.025em;
 }
 
 .summary-value {

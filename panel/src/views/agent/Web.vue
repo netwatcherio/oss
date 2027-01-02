@@ -335,7 +335,7 @@ onMounted(fetchData)
 
     <div v-else-if="!targetGroups.length" class="web-empty">
       <i class="bi bi-globe"></i>
-      <h4>No Web Data</h4>
+      <h4>No web data</h4>
       <p>No HTTP/TLS probes are configured for this agent, or no data has been collected yet.</p>
     </div>
 
@@ -345,7 +345,7 @@ onMounted(fetchData)
         <div class="section-header">
           <div class="section-title">
             <i class="bi bi-check-circle-fill text-success"></i>
-            <span>HTTP <span class="text-muted">/ Passing</span></span>
+            <span>HTTP <span class="text-muted">/ passing</span></span>
           </div>
           <span class="section-count">{{ httpPassingGroups.length }}</span>
         </div>
@@ -371,8 +371,8 @@ onMounted(fetchData)
                     <th>Status</th>
                     <th>Latency</th>
                     <th>TLS</th>
-                    <th>Cert Expiry</th>
-                    <th>Last Check</th>
+                    <th>Cert expiry</th>
+                    <th>Last check</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -429,7 +429,7 @@ onMounted(fetchData)
         <div class="section-header failing">
           <div class="section-title">
             <i class="bi bi-x-circle-fill text-danger"></i>
-            <span>HTTP <span class="text-muted">/ Failing</span></span>
+            <span>HTTP <span class="text-muted">/ failing</span></span>
           </div>
           <span class="section-count">{{ httpFailingGroups.length }}</span>
         </div>
@@ -455,8 +455,8 @@ onMounted(fetchData)
                     <th>Status</th>
                     <th>Latency</th>
                     <th>TLS</th>
-                    <th>Cert Expiry</th>
-                    <th>Last Check</th>
+                    <th>Cert expiry</th>
+                    <th>Last check</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -513,7 +513,7 @@ onMounted(fetchData)
         <div class="section-header tls">
           <div class="section-title">
             <i class="bi bi-shield-lock-fill text-purple"></i>
-            <span>TLS <span class="text-muted">/ Certificates</span></span>
+            <span>TLS <span class="text-muted">/ certificates</span></span>
           </div>
           <span class="section-count">{{ tlsGroups.length }}</span>
         </div>
@@ -539,8 +539,8 @@ onMounted(fetchData)
                     <th>Status</th>
                     <th>Latency</th>
                     <th>Protocol</th>
-                    <th>Cert Expiry</th>
-                    <th>Last Check</th>
+                    <th>Cert expiry</th>
+                    <th>Last check</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -602,7 +602,7 @@ onMounted(fetchData)
         <div class="cert-modal-header">
           <div class="cert-modal-title">
             <i class="bi bi-certificate"></i>
-            Certificate Details
+            Certificate details
           </div>
           <button class="cert-modal-close" @click="showCertModal = false">
             <i class="bi bi-x"></i>
@@ -619,19 +619,19 @@ onMounted(fetchData)
               <span class="cert-modal-value">{{ selectedCert.issuer }}</span>
             </div>
             <div class="cert-modal-item">
-              <span class="cert-modal-label">Valid From</span>
+              <span class="cert-modal-label">Valid from</span>
               <span class="cert-modal-value">{{ selectedCert.not_before }}</span>
             </div>
             <div class="cert-modal-item">
-              <span class="cert-modal-label">Valid Until</span>
+              <span class="cert-modal-label">Valid until</span>
               <span class="cert-modal-value">{{ selectedCert.not_after }}</span>
             </div>
             <div v-if="selectedCert.issuer_org" class="cert-modal-item">
-              <span class="cert-modal-label">Issuer Organization</span>
+              <span class="cert-modal-label">Issuer organization</span>
               <span class="cert-modal-value">{{ selectedCert.issuer_org }}</span>
             </div>
             <div v-if="selectedCert.cert_type" class="cert-modal-item">
-              <span class="cert-modal-label">Certificate Type</span>
+              <span class="cert-modal-label">Certificate type</span>
               <span class="cert-modal-value">{{ selectedCert.cert_type }}</span>
             </div>
             <div v-if="selectedCert.fingerprint" class="cert-modal-item full-width">
@@ -639,15 +639,15 @@ onMounted(fetchData)
               <span class="cert-modal-value mono fingerprint">{{ selectedCert.fingerprint }}</span>
             </div>
             <div v-if="selectedCert.signature_algorithm" class="cert-modal-item">
-              <span class="cert-modal-label">Signature Algorithm</span>
+              <span class="cert-modal-label">Signature algorithm</span>
               <span class="cert-modal-value">{{ selectedCert.signature_algorithm }}</span>
             </div>
             <div v-if="selectedCert.public_key_algorithm" class="cert-modal-item">
-              <span class="cert-modal-label">Public Key Algorithm</span>
+              <span class="cert-modal-label">Public key algorithm</span>
               <span class="cert-modal-value">{{ selectedCert.public_key_algorithm }}</span>
             </div>
             <div v-if="selectedCert.serial_number" class="cert-modal-item full-width">
-              <span class="cert-modal-label">Serial Number</span>
+              <span class="cert-modal-label">Serial number</span>
               <span class="cert-modal-value mono">{{ selectedCert.serial_number }}</span>
             </div>
           </div>
@@ -660,7 +660,7 @@ onMounted(fetchData)
         <div class="http-modal-header">
           <div class="http-modal-title">
             <i class="bi bi-rulers"></i>
-            HTTP Details
+            HTTP details
           </div>
           <button class="http-modal-close" @click="showHTTPModal = false">
             <i class="bi bi-x"></i>
@@ -694,19 +694,19 @@ onMounted(fetchData)
               </span>
             </div>
             <div class="http-modal-item">
-              <span class="http-modal-label">DNS Lookup</span>
+              <span class="http-modal-label">DNS lookup</span>
               <span class="http-modal-value mono">{{ formatLatency(selectedHTTP.payload?.dns_lookup_ms) }}</span>
             </div>
             <div class="http-modal-item">
-              <span class="http-modal-label">TCP Connect</span>
+              <span class="http-modal-label">TCP connect</span>
               <span class="http-modal-value mono">{{ formatLatency(selectedHTTP.payload?.tcp_connect_ms) }}</span>
             </div>
             <div class="http-modal-item">
-              <span class="http-modal-label">TLS Handshake</span>
+              <span class="http-modal-label">TLS handshake</span>
               <span class="http-modal-value mono">{{ formatLatency(selectedHTTP.payload?.tls_handshake_ms) }}</span>
             </div>
             <div class="http-modal-item">
-              <span class="http-modal-label">Body Size</span>
+              <span class="http-modal-label">Body size</span>
               <span class="http-modal-value mono">{{ formatBodySize(selectedHTTP.payload?.body_size) }}</span>
             </div>
             <div class="http-modal-item">
@@ -718,11 +718,11 @@ onMounted(fetchData)
               <span class="http-modal-value mono">{{ selectedHTTP.payload?.remote_addr || '—' }}</span>
             </div>
             <div class="http-modal-item">
-              <span class="http-modal-label">TLS Version</span>
+              <span class="http-modal-label">TLS version</span>
               <span class="http-modal-value">{{ selectedHTTP.payload?.tls_version || '—' }}</span>
             </div>
             <div class="http-modal-item">
-              <span class="http-modal-label">Cipher Suite</span>
+              <span class="http-modal-label">Cipher suite</span>
               <span class="http-modal-value mono">{{ selectedHTTP.payload?.tls_cipher_suite || '—' }}</span>
             </div>
             <div v-if="selectedHTTP.payload?.error" class="http-modal-item full-width">
@@ -739,7 +739,7 @@ onMounted(fetchData)
         <div class="tls-modal-header">
           <div class="tls-modal-title">
             <i class="bi bi-shield-check"></i>
-            TLS Details
+            TLS details
           </div>
           <button class="tls-modal-close" @click="showTLSDetailsModal = false">
             <i class="bi bi-x"></i>
@@ -756,7 +756,7 @@ onMounted(fetchData)
               <span class="tls-modal-value">{{ selectedTLSDetails.payload?.protocol || '—' }}</span>
             </div>
             <div class="tls-modal-item">
-              <span class="tls-modal-label">Cipher Suite</span>
+              <span class="tls-modal-label">Cipher suite</span>
               <span class="tls-modal-value mono">{{ selectedTLSDetails.payload?.tls_cipher_suite || '—' }}</span>
             </div>
             <div class="tls-modal-item">
@@ -803,7 +803,7 @@ onMounted(fetchData)
 
 .stat-text { display: flex; flex-direction: column; line-height: 1.2; }
 .stat-value { font-weight: 700; font-size: 1.1rem; }
-.stat-label { font-size: 0.72rem; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.03em; }
+.stat-label { font-size: 0.72rem; opacity: 0.7; }
 
 .web-summary-actions {
   margin-left: auto;
@@ -881,8 +881,6 @@ onMounted(fetchData)
   padding: 0.5rem 0.75rem;
   text-align: left;
   font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   opacity: 0.5;
   font-weight: 600;
   border-bottom: 1px solid var(--nw-border);
@@ -1050,8 +1048,6 @@ onMounted(fetchData)
 
 .detail-label {
   font-size: 0.65rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   opacity: 0.6;
   font-weight: 600;
   color: var(--nw-text-muted);
@@ -1079,8 +1075,6 @@ onMounted(fetchData)
 
 .cert-title {
   font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   opacity: 0.5;
   font-weight: 600;
   margin-bottom: 0.5rem;
@@ -1301,8 +1295,6 @@ onMounted(fetchData)
 
 .cert-modal-label {
   font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   font-weight: 600;
   color: var(--nw-text-muted);
 }
@@ -1412,8 +1404,6 @@ onMounted(fetchData)
 
 .tls-modal-label {
   font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   font-weight: 600;
   color: var(--nw-text-muted);
 }
@@ -1522,8 +1512,6 @@ onMounted(fetchData)
 
 .http-modal-label {
   font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   font-weight: 600;
   color: var(--nw-text-muted);
 }

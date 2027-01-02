@@ -1,7 +1,7 @@
 <template>
   <div class="lookup-page">
     <div class="page-header">
-      <h1><i class="bi bi-search"></i> IP Lookup</h1>
+      <h1><i class="bi bi-search"></i> IP lookup</h1>
       <p class="subtitle">Search IP addresses for geolocation and WHOIS information</p>
     </div>
     

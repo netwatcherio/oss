@@ -234,7 +234,7 @@ export default defineComponent({
 
       return {
         series: [{
-          name: 'MOS Score',
+          name: 'MOS score',
           type: 'area',
           data: seriesData
         }],
@@ -310,7 +310,7 @@ export default defineComponent({
           max: 5,
           tickAmount: 8,
           title: { 
-            text: 'MOS Score', 
+            text: 'MOS score', 
             style: { color: colors.foreColor, fontSize: '14px', fontWeight: 600 } 
           },
           labels: { 

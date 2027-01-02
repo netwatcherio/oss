@@ -41,10 +41,10 @@ const form = reactive({
 });
 
 const reportTypes = [
-  { value: "workspace_summary", label: "Workspace Summary", desc: "Overview of all agents, probes, and incidents" },
-  { value: "probe_detail", label: "Probe Detail", desc: "Detailed metrics for specific probes" },
-  { value: "sla", label: "SLA Report", desc: "Uptime and latency SLO compliance" },
-  { value: "workspace_voice", label: "Voice Quality", desc: "Workspace-wide voice quality across all agents" },
+  { value: "workspace_summary", label: "Workspace summary", desc: "Overview of all agents, probes, and incidents" },
+  { value: "probe_detail", label: "Probe detail", desc: "Detailed metrics for specific probes" },
+  { value: "sla", label: "SLA report", desc: "Uptime and latency SLO compliance" },
+  { value: "workspace_voice", label: "Voice quality", desc: "Workspace-wide voice quality across all agents" },
 ];
 
 const schedulePresets = [
@@ -170,7 +170,7 @@ onMounted(async () => {
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` },
           { title: 'Reports', link: `/workspaces/${state.workspace.id}/reports` },
         ]"
-        title="New Report"
+        title="New report"
     />
 
     <div v-if="state.loading" class="text-center py-5">
@@ -186,13 +186,13 @@ onMounted(async () => {
 
         <div class="card mb-4">
           <div class="card-header">
-            <h5 class="mb-0"><i class="bi bi-file-earmark-pdf me-2"></i>Report Configuration</h5>
+            <h5 class="mb-0"><i class="bi bi-file-earmark-pdf me-2"></i>Report configuration</h5>
           </div>
           <div class="card-body">
 
             <div class="mb-3">
-              <label class="form-label fw-semibold">Report Name</label>
-              <input v-model="form.name" class="form-control" type="text" placeholder="Weekly Network Summary" />
+              <label class="form-label fw-semibold">Report name</label>
+              <input v-model="form.name" class="form-control" type="text" placeholder="Weekly network summary" />
             </div>
 
             <div class="mb-3">
@@ -201,7 +201,7 @@ onMounted(async () => {
             </div>
 
             <div class="mb-4">
-              <label class="form-label fw-semibold">Report Type</label>
+              <label class="form-label fw-semibold">Report type</label>
               <div class="row g-3">
                 <div v-for="rt in reportTypes" :key="rt.value" class="col-md-4">
                   <div
@@ -231,7 +231,7 @@ onMounted(async () => {
             </div>
 
             <div class="mb-3">
-              <label class="form-label fw-semibold">Time Range</label>
+              <label class="form-label fw-semibold">Time range</label>
               <select v-model.number="form.time_range_days" class="form-select">
                 <option :value="1">Last 24 hours</option>
                 <option :value="7">Last 7 days</option>
@@ -242,7 +242,7 @@ onMounted(async () => {
             </div>
 
             <div v-if="showProbeSelector" class="mb-3">
-              <label class="form-label fw-semibold">Select Probes</label>
+              <label class="form-label fw-semibold">Select probes</label>
               <div class="border rounded p-2" style="max-height: 200px; overflow-y: auto;">
                 <div v-if="state.probes.length === 0" class="text-muted small">No probes available</div>
                 <div
@@ -267,7 +267,7 @@ onMounted(async () => {
             </div>
 
             <div v-if="showSLASettings" class="mb-3">
-              <label class="form-label fw-semibold">SLA Uptime Target (%)</label>
+              <label class="form-label fw-semibold">SLA uptime target (%)</label>
               <div class="input-group" style="max-width: 200px;">
                 <input
                   v-model.number="form.sla_target"
@@ -331,7 +331,7 @@ onMounted(async () => {
               </router-link>
               <button class="btn btn-primary px-4" @click="submit" :disabled="state.saving">
                 <span v-if="state.saving"><i class="bi bi-arrow-repeat spin me-1"></i>Creating...</span>
-                <span v-else><i class="bi bi-plus-circle me-1"></i>Create Report</span>
+                <span v-else><i class="bi bi-plus-circle me-1"></i>Create report</span>
               </button>
             </div>
           </div>

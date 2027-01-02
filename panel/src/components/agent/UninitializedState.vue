@@ -76,7 +76,7 @@ async function copyPinText(text: string, field: string) {
 <template>
   <div class="empty-state">
     <i class="bi bi-exclamation-triangle-fill text-warning"></i>
-    <h5>Agent Not Initialized</h5>
+    <h5>Agent not initialized</h5>
     <p>This agent needs to be initialized before it can be used.</p>
     
     <!-- Loading PIN -->
@@ -112,7 +112,7 @@ async function copyPinText(text: string, field: string) {
 
         <!-- Linux Install -->
         <h6 class="mt-3">
-          <i class="bi bi-terminal me-2"></i>Linux (Recommended)
+          <i class="bi bi-terminal me-2"></i>Linux (recommended)
         </h6>
         <div class="code-block">
           <pre class="mb-0">{{ linuxInstallCmd }}</pre>

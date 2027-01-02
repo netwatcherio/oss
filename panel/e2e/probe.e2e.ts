@@ -93,7 +93,7 @@ test.describe('probe page', () => {
     await page.goto(pageOf(env.dnsProbeId));
     await expect(page.getByTestId(`service-DNS-${env.dnsProbeId}`)).toBeVisible();
     await page.locator('.dp__input').click();
-    await page.getByText('Last 24 Hours', { exact: true }).click();
+    await page.getByText('Last 24 hours', { exact: true }).click();
     await page.locator('.dp__action_select').click();
     await expect.poll(() => new Set(asked).size).toBeGreaterThan(1);
     await expect(page.getByTestId(`service-DNS-${env.dnsProbeId}`)).toBeVisible();

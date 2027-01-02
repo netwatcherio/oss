@@ -250,7 +250,7 @@ onMounted(fetchData)
     <!-- Empty State -->
     <div v-else-if="!hostGroups.length" class="dns-empty">
       <i class="bi bi-globe2"></i>
-      <h4>No DNS Data</h4>
+      <h4>No DNS data</h4>
       <p>No DNS probes are configured for this agent, or no data has been collected yet.</p>
     </div>
 
@@ -274,12 +274,12 @@ onMounted(fetchData)
           <table class="server-table">
             <thead>
               <tr>
-                <th>DNS Server</th>
+                <th>DNS server</th>
                 <th>Type</th>
                 <th>Status</th>
                 <th>Latency</th>
                 <th>Answer</th>
-                <th>Last Check</th>
+                <th>Last check</th>
                 <th></th>
               </tr>
             </thead>
@@ -344,7 +344,7 @@ onMounted(fetchData)
                     <div class="history-panel">
                       <div class="history-title">
                         <i class="bi bi-clock-history"></i>
-                        History — {{ srv.server }}
+                        History: {{ srv.server }}
                         <span class="history-count">({{ srv.history.length }} results)</span>
                       </div>
                       <table class="history-table">
@@ -441,7 +441,7 @@ onMounted(fetchData)
 
 .stat-text { display: flex; flex-direction: column; line-height: 1.2; }
 .stat-value { font-weight: 700; font-size: 1.1rem; }
-.stat-label { font-size: 0.72rem; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.03em; }
+.stat-label { font-size: 0.72rem; opacity: 0.7; }
 
 .dns-summary-actions {
   margin-left: auto;
@@ -521,8 +521,6 @@ onMounted(fetchData)
   padding: 0.5rem 0.75rem;
   text-align: left;
   font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   opacity: 0.5;
   font-weight: 600;
   border-bottom: 1px solid var(--nw-border);
@@ -653,8 +651,6 @@ onMounted(fetchData)
   padding: 0.5rem 0.75rem;
   font-size: 0.72rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   opacity: 0.6;
   display: flex;
   align-items: center;
@@ -677,8 +673,6 @@ onMounted(fetchData)
   padding: 0.35rem 0.75rem;
   text-align: left;
   font-size: 0.65rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   opacity: 0.4;
   font-weight: 600;
 }

@@ -91,7 +91,7 @@ function formatSnakeCaseToHumanCase(name: string): string {
         <div class="card-header">
           <h5 class="card-title">
             <i class="bi bi-speedometer"></i>
-            System Resources
+            System resources
           </h5>
           <div class="refresh-indicator" v-if="hasSystemData">
             <i class="bi bi-clock"></i>
@@ -104,7 +104,7 @@ function formatSnakeCaseToHumanCase(name: string): string {
             <div class="resource-header">
               <div class="resource-label">
                 <i class="bi bi-cpu"></i>
-                <span>CPU Usage</span>
+                <span>CPU usage</span>
               </div>
               <div class="resource-value">
                 <span v-if="loadingState.systemInfo" class="skeleton-text">--%</span>
@@ -141,7 +141,7 @@ function formatSnakeCaseToHumanCase(name: string): string {
             <div class="resource-header">
               <div class="resource-label">
                 <i class="bi bi-memory"></i>
-                <span>Memory Usage</span>
+                <span>Memory usage</span>
               </div>
               <div class="resource-value">
                 <span v-if="loadingState.systemInfo" class="skeleton-text">--%</span>
@@ -173,7 +173,7 @@ function formatSnakeCaseToHumanCase(name: string): string {
             </div>
           </div>
 
-          <ElementExpand title="Memory Details" code :disabled="loadingState.systemInfo || !hasSystemData">
+          <ElementExpand title="Memory details" code :disabled="loadingState.systemInfo || !hasSystemData">
             <template v-slot:expanded>
               <div class="memory-details">
                 <div v-if="loadingState.systemInfo" v-for="i in 4" :key="`mem-skeleton-${i}`" class="detail-row">
@@ -196,13 +196,13 @@ function formatSnakeCaseToHumanCase(name: string): string {
         <div class="card-header">
           <h5 class="card-title">
             <i :class="hasSystemData ? getOsIcon(systemInfo.hostInfo?.os?.name) : 'bi bi-display'"></i>
-            System Information
+            System information
           </h5>
         </div>
         <div class="card-content">
           <!-- OS Info with Icon -->
           <div class="info-row os-info">
-            <span class="info-label"><i class="bi bi-pc-display-horizontal"></i> Operating System</span>
+            <span class="info-label"><i class="bi bi-pc-display-horizontal"></i> Operating system</span>
             <div class="info-value os-value">
               <span v-if="loadingState.systemInfo" class="skeleton-text">-------------------------</span>
               <template v-else-if="hasSystemData">
@@ -266,7 +266,7 @@ function formatSnakeCaseToHumanCase(name: string): string {
           </div>
           
           <div class="info-row">
-            <span class="info-label"><i class="bi bi-eye"></i> Last Seen</span>
+            <span class="info-label"><i class="bi bi-eye"></i> Last seen</span>
             <span class="info-value">
               <span v-if="loadingState.agent" class="skeleton-text">------------</span>
               <span v-else :class="isOnline ? 'text-success' : 'text-muted'">

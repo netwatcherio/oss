@@ -199,7 +199,7 @@ async function submit(e: Event) {
               type="password"
               autocomplete="new-password"
             />
-            <label for="nw-confirm-password">Confirm Password</label>
+            <label for="nw-confirm-password">Confirm password</label>
             <div class="invalid-feedback" v-if="state.confirmPassword && state.confirmPassword !== state.user.password">
               Passwords do not match
             </div>

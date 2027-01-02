@@ -126,7 +126,7 @@ onMounted(async () => {
           to="/workspaces/new"
           class="btn btn-primary"
         >
-          <i class="bi bi-plus-circle me-2"></i>New Workspace
+          <i class="bi bi-plus-circle me-2"></i>New workspace
         </router-link>
       </div>
     </Title>
@@ -213,10 +213,10 @@ onMounted(async () => {
       <div class="empty-icon mb-3">
         <i class="bi bi-building"></i>
       </div>
-      <h4>No Workspaces Yet</h4>
+      <h4>No workspaces yet</h4>
       <p class="text-muted mb-4">Create your first workspace to start monitoring.</p>
       <router-link to="/workspaces/new" class="btn btn-primary">
-        <i class="bi bi-plus-circle me-2"></i>Create Workspace
+        <i class="bi bi-plus-circle me-2"></i>Create workspace
       </router-link>
     </div>
   </div>

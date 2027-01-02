@@ -66,7 +66,7 @@
         <div class="finding-section">
           <div class="section-header" @click="toggleSection(finding.id, 'why')">
             <i class="bi bi-info-circle"></i>
-            <span>Why It Matters</span>
+            <span>Why it matters</span>
             <i :class="isOpen(finding.id, 'why') ? 'bi bi-chevron-up' : 'bi bi-chevron-down'" class="toggle-icon"></i>
           </div>
           <div v-if="isOpen(finding.id, 'why')" class="section-content">
@@ -80,7 +80,7 @@
         <div class="finding-section next-steps">
           <div class="section-header" @click="toggleSection(finding.id, 'steps')">
             <i class="bi bi-arrow-right-circle"></i>
-            <span>Recommended Next Steps</span>
+            <span>Recommended next steps</span>
             <i :class="isOpen(finding.id, 'steps') ? 'bi bi-chevron-up' : 'bi bi-chevron-down'" class="toggle-icon"></i>
           </div>
           <div v-if="isOpen(finding.id, 'steps')" class="section-content">

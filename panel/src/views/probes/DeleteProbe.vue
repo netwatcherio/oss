@@ -67,13 +67,13 @@ function getProbeTypeLabel(type: string): string {
   const labels: Record<string, string> = {
     PING: "Ping",
     MTR: "MTR Traceroute",
-    TRAFFICSIM: "Traffic Simulation",
-    SPEEDTEST: "Speed Test",
-    DNS: "DNS Monitor",
+    TRAFFICSIM: "Traffic simulation",
+    SPEEDTEST: "Speed test",
+    DNS: "DNS monitor",
     RPERF: "RPERF",
-    AGENT: "Agent Monitor",
-    NETINFO: "Network Info",
-    SYSINFO: "System Info"
+    AGENT: "Agent monitor",
+    NETINFO: "Network info",
+    SYSINFO: "System info"
   };
   return labels[type] || type;
 }
@@ -88,7 +88,7 @@ function getProbeTypeLabel(type: string): string {
 
     <div v-if="state.ready">
       <Title
-        title="Delete Probe"
+        title="Delete probe"
         :history="[
           { title: 'Workspaces', link: '/workspaces' },
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` },
@@ -159,7 +159,7 @@ function getProbeTypeLabel(type: string): string {
                   Deleting...
                 </span>
                 <span v-else>
-                  <i class="bi bi-trash me-1"></i>Delete Probe
+                  <i class="bi bi-trash me-1"></i>Delete probe
                 </span>
               </button>
             </div>

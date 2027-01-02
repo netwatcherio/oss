@@ -90,7 +90,7 @@ function getLocalAddresses(addresses: string[]): string[] {
       <!-- Network Information Card -->
       <div class="info-card enhanced" :class="{'loading': loadingState.networkInfo}">
         <div class="card-header">
-          <h5 class="card-title"><i class="bi bi-globe2"></i> Network Information</h5>
+          <h5 class="card-title"><i class="bi bi-globe2"></i> Network information</h5>
           <div class="connection-status" v-if="!loadingState.networkInfo">
             <span class="status-dot" :class="isOnline ? 'online' : 'offline'"></span>
             <span class="status-text">{{ isOnline ? 'Connected' : 'Offline' }}</span>
@@ -189,7 +189,7 @@ function getLocalAddresses(addresses: string[]): string[] {
         
         <div class="card-footer" v-if="agent.id">
           <router-link :to="`/workspaces/${workspaceId}/agents/${agent.id}/speedtests`" class="btn btn-sm btn-outline-primary">
-            <i class="bi bi-speedometer2"></i> Run Speedtest
+            <i class="bi bi-speedometer2"></i> Run speedtest
           </router-link>
         </div>
       </div>
@@ -197,7 +197,7 @@ function getLocalAddresses(addresses: string[]): string[] {
       <!-- Network Interfaces Card -->
       <div class="info-card enhanced" :class="{'loading': loadingState.networkInfo && loadingState.systemInfo}">
         <div class="card-header">
-          <h5 class="card-title"><i class="bi bi-ethernet"></i> Network Interfaces</h5>
+          <h5 class="card-title"><i class="bi bi-ethernet"></i> Network interfaces</h5>
           <span v-if="hasP11Interfaces" class="badge bg-success">{{ networkInfo.interfaces?.length ?? 0 }} interfaces</span>
           <span v-else-if="!loadingState.systemInfo && hasSystemData && systemInfo?.hostInfo?.mac" class="badge bg-primary">{{ Object.keys(systemInfo.hostInfo.mac).length }} detected</span>
         </div>
@@ -279,7 +279,7 @@ function getLocalAddresses(addresses: string[]): string[] {
     <!-- Routing Table -->
     <div v-if="hasP11Routes" class="card glass mt-4">
       <div class="card-header">
-        <h5><i class="bi bi-signpost-split"></i> Routing Table</h5>
+        <h5><i class="bi bi-signpost-split"></i> Routing table</h5>
         <span class="badge bg-info">{{ networkInfo.routes?.length ?? 0 }} routes</span>
       </div>
       <div class="card-content routes-content">
