@@ -130,7 +130,7 @@ The background analysis runs every five minutes per workspace and checks these r
 
 ## Alert Rules
 
-Rules are configured per-workspace via **Workspace Settings → Alert Rules**.
+Rules are configured per workspace, in the **Alert rules** section of the **Edit workspace** page.
 
 ### Rule Configuration
 

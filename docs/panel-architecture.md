@@ -471,7 +471,7 @@ Delete views use danger zone pattern:
 ```html
 <div class="card border-danger">
   <div class="card-header bg-danger text-white">
-    <h5><i class="bi bi-exclamation-triangle me-2"></i>Danger Zone</h5>
+    <h5><i class="bi bi-exclamation-triangle me-2"></i>Danger zone</h5>
   </div>
   <div class="card-body">
     <div class="alert alert-warning">Warning: This cannot be undone.</div>
@@ -552,8 +552,8 @@ Views conditionally render action buttons:
 **Guarded Views:**
 | View | Guarded Elements | Required Role |
 |------|------------------|---------------|
-| `Workspace.vue` | Edit button, Create Agent | ADMIN, USER |
-| `Agent.vue` | Edit Probes, Add Probe | USER |
+| `Workspace.vue` | Edit button, Create agent | ADMIN, USER |
+| `Agent.vue` | Edit probes, Add probe | USER |
 | `Members.vue` | Invite, Edit, Remove | ADMIN |
 
 ### Route Guards
