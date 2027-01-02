@@ -43,6 +43,7 @@ const agentStatus = useAgentStatus();
           :class="isInitializing 
             ? 'bi bi-arrow-repeat spin-animation' 
             : agentStatus.getStatusIcon(currentStatus)"
+          aria-hidden="true"
         ></i>
         {{ isInitializing ? 'Loading...' : agentStatus.getStatusLabel(currentStatus) }}
       </div>
@@ -53,7 +54,7 @@ const agentStatus = useAgentStatus();
         class="status-badge live" 
         :class="{ 'pulse': liveUpdating }"
       >
-        <i class="bi bi-broadcast"></i>
+        <i class="bi bi-broadcast" aria-hidden="true"></i>
         Live
       </div>
       <div 
@@ -61,7 +62,7 @@ const agentStatus = useAgentStatus();
         class="status-badge offline" 
         title="WebSocket disconnected - data may be stale"
       >
-        <i class="bi bi-wifi-off"></i>
+        <i class="bi bi-wifi-off" aria-hidden="true"></i>
         Disconnected
       </div>
 
@@ -71,8 +72,9 @@ const agentStatus = useAgentStatus();
         :to="`/workspaces/${agent.workspace_id}/agents/${agent.id}/voice-report`"
         class="btn btn-outline-info"
         title="Open the live Voice Quality Report"
+        aria-label="View Report"
       >
-        <i class="bi bi-file-earmark-text"></i>
+        <i class="bi bi-file-earmark-text" aria-hidden="true"></i>
         <span class="d-none d-sm-inline">&nbsp;View Report</span>
       </router-link>
       <button
@@ -80,8 +82,9 @@ const agentStatus = useAgentStatus();
         class="btn btn-outline-secondary"
         @click="emit('voiceReport')"
         title="Download Voice Quality Report (PDF)"
+        aria-label="Download report PDF"
       >
-        <i class="bi bi-file-earmark-pdf"></i>
+        <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>
         <span class="d-none d-sm-inline">&nbsp;PDF</span>
       </button>
 
@@ -91,8 +94,9 @@ const agentStatus = useAgentStatus();
         class="btn btn-outline-secondary"
         @click="emit('share')"
         title="Share this agent"
+        aria-label="Share this agent"
       >
-        <i class="bi bi-share"></i>
+        <i class="bi bi-share" aria-hidden="true"></i>
         <span class="d-none d-sm-inline">&nbsp;Share</span>
       </button>
 
@@ -101,8 +105,9 @@ const agentStatus = useAgentStatus();
         v-if="agent.id && workspace.id && permissions.canEdit.value"
         :to="`/workspaces/${agent.workspace_id}/agents/${agent.id}/probes/edit`"
         class="btn btn-outline-primary"
+        aria-label="Edit Probes"
       >
-        <i class="bi bi-pencil-square"></i>
+        <i class="bi bi-pencil-square" aria-hidden="true"></i>
         <span class="d-none d-sm-inline">&nbsp;Edit Probes</span>
       </router-link>
 
@@ -112,7 +117,7 @@ const agentStatus = useAgentStatus();
         :to="`/workspaces/${agent.workspace_id}/agents/${agent.id}/probes/new`"
         class="btn btn-primary"
       >
-        <i class="bi bi-plus-lg"></i>&nbsp;Add Probe
+        <i class="bi bi-plus-lg" aria-hidden="true"></i>&nbsp;Add Probe
       </router-link>
     </div>
   </Title>
