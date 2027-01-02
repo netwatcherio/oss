@@ -40,7 +40,7 @@ Invoke-WebRequest -Uri "https://raw.githubusercontent.com/netwatcherio/agent/ref
 Before installation, you need to create an agent in the NetWatcher panel:
 
 1. Log into your NetWatcher panel
-2. Navigate to **Agents** → **Create Agent**
+2. Navigate to **Agents** → **Create agent**
 3. Give your agent a name and select the target workspace
 4. Copy the **Agent ID** and **PIN** displayed after creation
 

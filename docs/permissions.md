@@ -182,8 +182,8 @@ const permissions = computed(() => usePermissions(state.workspace.my_role));
 ```
 
 **Guarded Views:**
-- `Workspace.vue` - Edit button (ADMIN+), Create Agent (USER+)
-- `Agent.vue` - Edit Probes (USER+), Add Probe (USER+)
+- `Workspace.vue` - Edit button (ADMIN+), Create agent (USER+)
+- `Agent.vue` - Edit probes (USER+), Add probe (USER+)
 - `Members.vue` - Invite/Edit/Remove (ADMIN+)
 
 ---
