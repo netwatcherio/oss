@@ -6,6 +6,7 @@
 //   SWEEP_LABEL=before npm run screenshots:themes
 //   … make changes …
 //   SWEEP_LABEL=after npm run screenshots:themes
+//   SWEEP_LABEL=after-mobile SWEEP_VIEWPORT=mobile npm run screenshots:themes
 //
 // Page groups:
 //   app    – signed in as E2E_EMAIL
@@ -20,6 +21,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, request, type APIRequestContext } from '@playwright/test';
 import { env, hasCredentials, missingCredentialsMessage } from './env';
+
+// SWEEP_VIEWPORT=mobile captures at phone width (touch, mobile layout)
+// instead of the 1440 desktop default.
+const MOBILE = process.env.SWEEP_VIEWPORT === 'mobile';
+const VIEWPORT = MOBILE
+  ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
+  : { viewport: { width: 1440, height: 900 } };
 
 const OUT = path.resolve(__dirname, 'theme-sweep', process.env.SWEEP_LABEL || 'latest');
 const ws = env.workspaceId;
@@ -169,7 +177,7 @@ test.describe('theme sweep', () => {
 
         const signedOut = group === 'auth' || group === 'shared';
         const context = await browser.newContext({
-          viewport: { width: 1440, height: 900 },
+          ...VIEWPORT,
           colorScheme: theme,
           ...(signedOut ? { storageState: { cookies: [], origins: [] } } : {}),
         });

@@ -298,6 +298,7 @@ defineExpose({ performLookup, searchQuery });
 
 .search-input-wrapper input {
   flex: 1;
+  min-width: 0;
   background: transparent;
   border: none;
   color: var(--nw-text);

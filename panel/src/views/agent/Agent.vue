@@ -2754,7 +2754,6 @@ onMounted(async () => {
 
 .routes-table {
   width: 100%;
-  min-width: 400px;
   font-size: 0.8125rem;
   border-collapse: collapse;
 }

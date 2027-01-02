@@ -1849,6 +1849,14 @@ watch(
     gap: 0.5rem;
 }
 
+/* Back button, brand, badge and theme toggle in one row are wider than a phone. */
+@media (max-width: 480px) {
+    .shared-header { padding: 0.75rem 1rem; }
+    .brand { gap: 0.5rem; font-size: 1.0625rem; min-width: 0; }
+    .back-btn { margin-right: 0; }
+    .badge { padding: 0.25rem 0.5rem; white-space: nowrap; }
+}
+
 .theme-toggle-btn {
     display: flex;
     align-items: center;

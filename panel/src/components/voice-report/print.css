@@ -664,6 +664,35 @@
   gap: 12px;
 }
 
+/* ---------- Small screens ----------
+ * The report is laid out as letter pages. On a phone a fixed 8.5in page
+ * either scrolls sideways or shrinks to unreadable text, so below the page
+ * width the sheets become full-width cards and wide tables scroll inside
+ * themselves. Print output is untouched: this is screen-only. */
+@media screen and (max-width: 860px) {
+  .vr-page {
+    width: auto;
+    min-height: 0;
+    margin: 12px;
+    padding: 20px 16px;
+  }
+  .vr-page + .vr-page { margin-top: 16px; }
+  .vr-toolbar { margin: 12px 12px 0; }
+  .vr-report-header { flex-wrap: wrap; gap: 8px; }
+  .vr-verdict { flex-wrap: wrap; gap: 12px; padding: 14px; }
+  /* Score ring and grade chips share the first row; the text gets its own. */
+  .vr-verdict-body { order: 1; flex: 1 0 100%; }
+  .vr-meta-grid,
+  .vr-kpi-grid,
+  .vr-threshold-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vr-two-col { grid-template-columns: minmax(0, 1fr); }
+  .vr-table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
 /* ---------- Print rules ---------- */
 @media print {
   @page {

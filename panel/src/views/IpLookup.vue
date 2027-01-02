@@ -40,9 +40,14 @@ onMounted(() => {
 
 <style scoped>
 .lookup-page {
+  width: 100%;
   max-width: 900px;
   margin: 0 auto;
   padding: 2rem;
+}
+
+@media (max-width: 576px) {
+  .lookup-page { padding: 1rem; }
 }
 
 .page-header {
