@@ -883,6 +883,14 @@
   display: block;
 }
 
+/* The rule above is for the large illustration icon, not icons inside the
+   empty state's own button. */
+.empty-state .btn i {
+  display: inline;
+  margin-bottom: 0;
+  font-size: inherit;
+}
+
 .empty-state h5 {
   color: #1f2937;
   margin-bottom: 0.5rem;

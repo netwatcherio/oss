@@ -89,7 +89,6 @@ function getProbeTypeLabel(type: string): string {
     <div v-if="state.ready">
       <Title
         title="Delete Probe"
-        subtitle="Remove this probe from the agent"
         :history="[
           { title: 'Workspaces', link: '/workspaces' },
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` },
@@ -100,11 +99,6 @@ function getProbeTypeLabel(type: string): string {
       <div class="row">
         <div class="col-12 col-lg-8">
           <div class="card border-danger">
-            <div class="card-header bg-danger text-white">
-              <h5 class="mb-0">
-                <i class="bi bi-exclamation-triangle me-2"></i>Delete Probe
-              </h5>
-            </div>
             <div class="card-body">
               <div class="alert alert-warning mb-3">
                 <i class="bi bi-info-circle me-2"></i>

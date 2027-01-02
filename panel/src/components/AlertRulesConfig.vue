@@ -377,7 +377,8 @@ onMounted(() => {
 
 <template>
   <div class="alert-rules-config">
-    <div class="d-flex justify-content-end mb-3">
+    <!-- The empty state has its own create button; don't show two. -->
+    <div v-if="state.loading || state.rules.length > 0" class="d-flex justify-content-end mb-3">
       <button class="btn btn-primary btn-sm" @click="openCreateForm">
         <i class="bi bi-plus-lg me-1"></i>Add Rule
       </button>
@@ -502,7 +503,6 @@ onMounted(() => {
               <div class="mb-3">
                 <label class="form-label">Rule Name <span class="text-danger">*</span></label>
                 <input v-model="form.name" type="text" class="form-control" placeholder="e.g., High Packet Loss Alert">
-                <div class="form-text">Give your rule a descriptive name for easy identification.</div>
               </div>
             </div>
 

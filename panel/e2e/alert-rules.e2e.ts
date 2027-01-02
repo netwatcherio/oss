@@ -20,7 +20,7 @@ test.describe('alert rules', () => {
   test('create a rule through the form and delete it via the confirm dialog', async ({ page }) => {
     name = uniqueName('alert');
     await page.goto(editPath);
-    await page.getByRole('button', { name: /Add Rule/ }).first().click();
+    await page.getByRole('button', { name: /Add Rule|Create your first rule/ }).first().click();
     await page.getByPlaceholder('e.g., High Packet Loss Alert').fill(name);
     await page.getByRole('button', { name: 'Create Rule' }).click();
 

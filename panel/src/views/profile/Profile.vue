@@ -205,7 +205,6 @@ async function changePassword() {
           <div class="card-header d-flex justify-content-between align-items-center">
             <div>
               <h5 class="mb-0"><i class="ri-user-line me-2"></i>Account Information</h5>
-              <small class="text-muted">Manage your personal details</small>
             </div>
             <button 
               v-if="!state.editing" 
@@ -270,7 +269,6 @@ async function changePassword() {
                   v-model="profileForm.name"
                   placeholder="Enter your name"
                 />
-                <small class="text-muted">This is how your name will appear across the platform</small>
               </div>
               <div class="mb-3">
                 <label class="form-label">Email Address</label>
@@ -309,7 +307,6 @@ async function changePassword() {
         <div class="card settings-card">
           <div class="card-header">
             <h5 class="mb-0"><i class="ri-lock-line me-2"></i>Security</h5>
-            <small class="text-muted">Manage your account security</small>
           </div>
           <div class="card-body">
             <div class="security-item">
@@ -538,6 +535,10 @@ async function changePassword() {
 }
 
 .info-value {
+  /* agent-shared.css styles .info-value as a monospace, left-aligned value
+     for the agent network panels; these are ordinary account details. */
+  flex: none;
+  font-family: inherit;
   font-weight: 500;
   color: var(--bs-body-color);
 }

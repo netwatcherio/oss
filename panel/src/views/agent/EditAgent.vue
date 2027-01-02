@@ -175,7 +175,6 @@ async function confirmClearProbes() {
     <div v-if="state.ready">
       <Title
         title="Edit Agent"
-        subtitle="Update agent details and configuration"
         :history="[
           { title: 'Workspaces', link: '/workspaces' },
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` },
@@ -233,7 +232,6 @@ async function confirmClearProbes() {
                   type="text"
                   :disabled="state.loading"
                 >
-                <div class="form-text">Physical or logical location of this agent</div>
               </div>
 
               <!-- Description -->
@@ -350,7 +348,7 @@ async function confirmClearProbes() {
                 :to="`/workspaces/${state.workspace.id}/agents/${state.agent.id}`" 
                 class="btn btn-outline-secondary"
               >
-                <i class="bi bi-arrow-left me-1"></i>Cancel
+                Cancel
               </router-link>
               <button 
                 class="btn btn-primary" 
@@ -431,8 +429,8 @@ async function confirmClearProbes() {
       <div class="row mt-4">
         <div class="col-12">
           <div class="card border-danger">
-            <div class="card-header bg-danger text-white">
-              <h5 class="mb-0">
+            <div class="card-header">
+              <h5 class="mb-0 text-danger">
                 <i class="bi bi-exclamation-triangle me-2"></i>Danger Zone
               </h5>
             </div>

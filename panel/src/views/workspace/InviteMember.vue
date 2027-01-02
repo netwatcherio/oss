@@ -112,7 +112,6 @@ const roleDescriptions: Partial<Record<Role, string>> = {
     <div v-if="state.ready">
       <Title 
         title="Invite Member" 
-        :subtitle="`Add a new member to ${state.workspace.name}`" 
         :history="[
           { title: 'Workspaces', link: '/workspaces' }, 
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` }, 
@@ -192,7 +191,7 @@ const roleDescriptions: Partial<Record<Role, string>> = {
                 :to="`/workspaces/${state.workspace.id}/members`" 
                 class="btn btn-outline-secondary"
               >
-                <i class="bi bi-arrow-left me-1"></i>Cancel
+                Cancel
               </router-link>
               <button 
                 class="btn btn-primary" 

@@ -61,7 +61,6 @@ async function submit() {
   <div class="container-fluid">
     <Title 
       title="New Workspace" 
-      subtitle="Create a new workspace to organize your agents" 
       :history="[{ title: 'Workspaces', link: '/workspaces' }]"
     />
     
@@ -97,7 +96,6 @@ async function submit() {
               <div class="invalid-feedback" v-if="state.touched.name && !validation.name.valid">
                 {{ validation.name.message }}
               </div>
-              <div class="form-text">Choose a descriptive name for this workspace</div>
             </div>
 
             <!-- Description -->
@@ -121,7 +119,7 @@ async function submit() {
 
           <div class="card-footer d-flex justify-content-between">
             <router-link to="/workspaces" class="btn btn-outline-secondary">
-              <i class="bi bi-arrow-left me-1"></i>Cancel
+              Cancel
             </router-link>
             <button 
               class="btn btn-primary" 
