@@ -157,11 +157,6 @@ async function copyCommand(command: string) {
       <div v-if="!state.regenerated" class="row">
         <div class="col-12 col-lg-8">
           <div class="card border-warning">
-            <div class="card-header bg-warning text-dark">
-              <h5 class="mb-0">
-                <i class="bi bi-arrow-repeat me-2"></i>Regenerate Agent Credentials
-              </h5>
-            </div>
             <div class="card-body">
               <div class="alert alert-warning mb-3">
                 <i class="bi bi-exclamation-triangle me-2"></i>
@@ -236,11 +231,6 @@ async function copyCommand(command: string) {
       <div v-else class="row">
         <div class="col-12 col-lg-8">
           <div class="card border-success">
-            <div class="card-header bg-success text-white">
-              <h5 class="mb-0">
-                <i class="bi bi-check-circle me-2"></i>Agent Regenerated Successfully
-              </h5>
-            </div>
             <div class="card-body">
               <div class="alert alert-success mb-4">
                 <i class="bi bi-shield-check me-2"></i>

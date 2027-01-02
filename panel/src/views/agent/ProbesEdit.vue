@@ -536,7 +536,7 @@ async function saveProbeSettings() {
         title="Manage Probes"
         subtitle="Configure monitoring probes for this agent"
         :history="[
-        {title: 'workspaces', link: '/workspaces'},
+        {title: 'Workspaces', link: '/workspaces'},
         {title: state.workspace.name || 'Loading...', link: `/workspaces/${state.workspace.id}`},
         {title: state.agent.name || 'Loading...', link: `/workspaces/${state.workspace.id}/agents/${state.agent.id}`}
       ]">

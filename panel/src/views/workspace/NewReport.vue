@@ -166,12 +166,11 @@ onMounted(async () => {
     <Title
         v-if="state.workspace"
         :history="[
-          { title: 'workspaces', link: '/workspaces' },
+          { title: 'Workspaces', link: '/workspaces' },
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` },
           { title: 'Reports', link: `/workspaces/${state.workspace.id}/reports` },
         ]"
         title="New Report"
-        subtitle="Configure a scheduled or on-demand report"
     />
 
     <div v-if="state.loading" class="text-center py-5">
@@ -328,7 +327,7 @@ onMounted(async () => {
           <div class="card-footer">
             <div class="d-flex justify-content-between">
               <router-link :to="`/workspaces/${state.workspace?.id}/reports`" class="btn btn-outline-secondary">
-                <i class="bi bi-arrow-left me-1"></i>Cancel
+                Cancel
               </router-link>
               <button class="btn btn-primary px-4" @click="submit" :disabled="state.saving">
                 <span v-if="state.saving"><i class="bi bi-arrow-repeat spin me-1"></i>Creating...</span>

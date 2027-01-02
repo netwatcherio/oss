@@ -868,11 +868,10 @@ onMounted(async () => {
   <div class="container-fluid">
     <Title
         :history="[
-          {title: 'workspaces', link: '/workspaces'},
+          {title: 'Workspaces', link: '/workspaces'},
           {title: state.workspace.name, link: `/workspaces/${state.workspace.id}`},
           {title: state.agent.name, link: `/workspaces/${state.workspace.id}/agents/${state.agent.id}`}
         ]"
-        :subtitle="`create a new probe for agent '${state.agent.name}'`"
         title="New Probe">
     </Title>
 
@@ -913,7 +912,7 @@ onMounted(async () => {
 
         <!-- Probe Type Selection Card -->
         <div class="card mb-4">
-          <div class="card-header bg-primary text-white">
+          <div class="card-header">
             <h5 class="mb-0"><i class="bi bi-list-check me-2"></i>Select Probe Type</h5>
           </div>
           <div class="card-body">
@@ -1623,7 +1622,7 @@ onMounted(async () => {
               <router-link
                   :to="`/workspaces/${state.workspace.id}/agents/${state.agent.id}`"
                   class="btn btn-outline-secondary">
-                <i class="bi bi-arrow-left me-2"></i>Cancel
+                Cancel
               </router-link>
               <button
                   class="btn btn-primary btn-lg px-5"

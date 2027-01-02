@@ -111,7 +111,6 @@ async function submit() {
     <div v-if="state.ready">
       <Title 
         title="Create Agent" 
-        subtitle="Add a new monitoring agent to this workspace" 
         :history="[
           { title: 'Workspaces', link: '/workspaces' }, 
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` }
@@ -148,7 +147,6 @@ async function submit() {
                 <div class="invalid-feedback" v-if="state.touched.name && !validation.name.valid">
                   {{ validation.name.message }}
                 </div>
-                <div class="form-text">Choose a descriptive name to identify this agent</div>
               </div>
 
               <!-- Location -->
@@ -162,7 +160,6 @@ async function submit() {
                   type="text"
                   :disabled="state.loading"
                 >
-                <div class="form-text">Optional physical or logical location</div>
               </div>
 
               <!-- Description -->
@@ -181,12 +178,6 @@ async function submit() {
               <!-- Error display -->
               <div v-if="state.error" class="alert alert-danger mb-3">
                 <i class="bi bi-x-circle me-2"></i>{{ state.error }}
-              </div>
-
-              <!-- Info box -->
-              <div class="alert alert-info mb-0">
-                <i class="bi bi-info-circle me-2"></i>
-                After creating the agent, you'll receive a PIN to connect the agent software.
               </div>
             </div>
 
@@ -227,7 +218,7 @@ async function submit() {
                 :to="`/workspaces/${state.workspace.id}`" 
                 class="btn btn-outline-secondary"
               >
-                <i class="bi bi-arrow-left me-1"></i>Cancel
+                Cancel
               </router-link>
               <button 
                 class="btn btn-primary" 

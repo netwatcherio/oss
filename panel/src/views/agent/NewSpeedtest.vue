@@ -270,7 +270,6 @@ async function submit() {
           {title: state.agent.name || 'Loading...', link: `/workspaces/${state.site.id}/agents/${state.agent.id}`}, 
           {title: 'Speedtests', link: `/workspaces/${state.site.id}/agents/${state.agent.id}/speedtests`}
         ]"
-        :subtitle="`Configure and run a network speed test`"
         title="New Speedtest">
       <div class="status-indicator">
         <i class="bi bi-speedometer2"></i>

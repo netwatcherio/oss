@@ -81,7 +81,6 @@ async function submit() {
     <div v-if="state.ready">
       <Title
         title="Remove Member"
-        subtitle="Remove a member from this workspace"
         :history="[
           { title: 'Workspaces', link: '/workspaces' },
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` },
@@ -92,11 +91,6 @@ async function submit() {
       <div class="row">
         <div class="col-12 col-lg-8">
           <div class="card border-danger">
-            <div class="card-header bg-danger text-white">
-              <h5 class="mb-0">
-                <i class="bi bi-person-x me-2"></i>Remove Member
-              </h5>
-            </div>
             <div class="card-body">
               <!-- Owner warning -->
               <div v-if="isOwner" class="alert alert-danger mb-3">
@@ -153,7 +147,7 @@ async function submit() {
                 @click="cancel"
                 :disabled="state.loading"
               >
-                <i class="bi bi-arrow-left me-1"></i>Cancel
+                Cancel
               </button>
               <button 
                 class="btn btn-danger" 

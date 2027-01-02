@@ -64,7 +64,6 @@ async function submit() {
     <div v-if="state.ready">
       <Title
         title="Delete Workspace"
-        subtitle="Permanently remove this workspace"
         :history="[
           { title: 'Workspaces', link: '/workspaces' },
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` },
@@ -75,11 +74,6 @@ async function submit() {
       <div class="row">
         <div class="col-12 col-lg-8">
           <div class="card border-danger">
-            <div class="card-header bg-danger text-white">
-              <h5 class="mb-0">
-                <i class="bi bi-exclamation-triangle me-2"></i>Danger Zone
-              </h5>
-            </div>
             <div class="card-body">
               <div class="alert alert-warning mb-3">
                 <i class="bi bi-info-circle me-2"></i>

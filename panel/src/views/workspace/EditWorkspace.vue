@@ -91,7 +91,6 @@ async function submit() {
     <div v-if="state.ready">
       <Title
         title="Edit Workspace"
-        subtitle="Update workspace settings"
         :history="[
           { title: 'Workspaces', link: '/workspaces' },
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` }
@@ -154,7 +153,7 @@ async function submit() {
                 :to="`/workspaces/${state.workspace.id}`" 
                 class="btn btn-outline-secondary"
               >
-                <i class="bi bi-arrow-left me-1"></i>Cancel
+                Cancel
               </router-link>
               <button 
                 class="btn btn-primary" 

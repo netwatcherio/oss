@@ -173,7 +173,7 @@ const roleDescriptions: Partial<Record<Role, string>> = {
                 :to="`/workspaces/${state.workspace.id}/members`" 
                 class="btn btn-outline-secondary"
               >
-                <i class="bi bi-arrow-left me-1"></i>Cancel
+                Cancel
               </router-link>
               <button 
                 class="btn btn-primary" 

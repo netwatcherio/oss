@@ -128,7 +128,7 @@ onMounted(async () => {
     <Title
         v-if="state.workspace"
         :history="[
-          { title: 'workspaces', link: '/workspaces' },
+          { title: 'Workspaces', link: '/workspaces' },
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` },
         ]"
         title="Reports"
