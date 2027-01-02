@@ -181,7 +181,7 @@ onMounted(loadData);
     <!-- Filter Tabs -->
     <div class="card mb-3">
       <div class="card-body py-2">
-        <div class="btn-group" role="group">
+        <div class="btn-group alert-filter" role="group">
           <button 
             type="button" 
             class="btn" 
@@ -331,6 +331,16 @@ onMounted(loadData);
 </template>
 
 <style scoped>
+/* Four labelled filters are wider than a phone at the default button size. */
+@media (max-width: 480px) {
+  .alert-filter { display: flex; }
+  .alert-filter .btn {
+    flex: 1 1 auto;
+    padding-inline: 0.375rem;
+    font-size: 0.8125rem;
+  }
+}
+
 .stat-card {
   background: var(--nw-surface);
   border-radius: 0.75rem;
