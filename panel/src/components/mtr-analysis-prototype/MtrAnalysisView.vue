@@ -7,7 +7,7 @@
           <i class="bi bi-diagram-3-fill"></i>
         </div>
         <div class="header-info">
-          <h2 class="header-title">MTR Path Analysis</h2>
+          <h2 class="header-title">MTR path analysis</h2>
           <div class="header-meta">
             <span class="meta-item">
               <i class="bi bi-geo-alt-fill"></i>
@@ -40,11 +40,11 @@
       <div class="e2e-stats">
         <div class="stat-card" :class="getLossClass(data.signals.end_to_end.loss_pct)">
           <span class="stat-value">{{ data.signals.end_to_end.loss_pct }}%</span>
-          <span class="stat-label">E2E Loss</span>
+          <span class="stat-label">E2E loss</span>
         </div>
         <div class="stat-card" :class="getLatencyClass(data.signals.end_to_end.rtt_avg_ms)">
           <span class="stat-value">{{ data.signals.end_to_end.rtt_avg_ms.toFixed(1) }}ms</span>
-          <span class="stat-label">E2E Latency</span>
+          <span class="stat-label">E2E latency</span>
         </div>
         <div class="stat-card" :class="getJitterClass(data.signals.end_to_end.jitter_indicator)">
           <span class="stat-value">{{ data.signals.end_to_end.jitter_indicator.toUpperCase() }}</span>
@@ -296,9 +296,7 @@ function getJitterClass(jitter: string): string {
 
 .stat-label {
   font-size: 0.65rem;
-  text-transform: uppercase;
   color: var(--bs-secondary-color);
-  letter-spacing: 0.5px;
 }
 
 .stat-success { border-color: var(--bs-success); }

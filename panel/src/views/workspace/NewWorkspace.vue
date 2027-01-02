@@ -60,7 +60,7 @@ async function submit() {
 <template>
   <div class="container-fluid">
     <Title 
-      title="New Workspace" 
+      title="New workspace" 
       :history="[{ title: 'Workspaces', link: '/workspaces' }]"
     />
     
@@ -69,14 +69,14 @@ async function submit() {
         <div class="card">
           <div class="card-header">
             <h5 class="mb-0">
-              <i class="bi bi-folder-plus me-2"></i>Workspace Details
+              <i class="bi bi-folder-plus me-2"></i>Workspace details
             </h5>
           </div>
           <div class="card-body">
             <!-- Workspace Name -->
             <div class="mb-3">
               <label class="form-label" for="workspaceName">
-                Workspace Name <span class="text-danger">*</span>
+                Workspace name <span class="text-danger">*</span>
               </label>
               <input 
                 id="workspaceName" 
@@ -131,7 +131,7 @@ async function submit() {
                 Creating...
               </span>
               <span v-else>
-                <i class="bi bi-plus-lg me-1"></i>Create Workspace
+                <i class="bi bi-plus-lg me-1"></i>Create workspace
               </span>
             </button>
           </div>
@@ -143,14 +143,14 @@ async function submit() {
         <div class="card bg-light">
           <div class="card-body">
             <h6 class="card-title">
-              <i class="bi bi-lightbulb me-2"></i>What is a Workspace?
+              <i class="bi bi-lightbulb me-2"></i>What is a workspace?
             </h6>
             <p class="card-text small text-muted">
               Workspaces help you organize your monitoring agents and probes. 
               Each workspace can have its own team members with different access levels.
             </p>
             <h6 class="card-title mt-3">
-              <i class="bi bi-people me-2"></i>Team Access
+              <i class="bi bi-people me-2"></i>Team access
             </h6>
             <p class="card-text small text-muted mb-0">
               After creating a workspace, you can invite team members and assign roles:

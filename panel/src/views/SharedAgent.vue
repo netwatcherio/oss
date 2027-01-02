@@ -284,7 +284,7 @@ onUnmounted(() => {
                     <div class="brand">
                         <i class="bi bi-eye"></i>
                         <span class="brand-text">NetWatcher</span>
-                        <span class="badge">Shared View</span>
+                        <span class="badge">Shared view</span>
                     </div>
                     <div class="header-actions">
                         <button class="theme-toggle-btn" @click="toggleTheme" :title="currentTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'" :aria-label="currentTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'">
@@ -306,14 +306,14 @@ onUnmounted(() => {
                 <!-- Error State -->
                 <div v-else-if="error" class="error-state">
                     <i class="bi bi-exclamation-triangle"></i>
-                    <h2>Unable to Access</h2>
+                    <h2>Unable to access</h2>
                     <p>{{ error }}</p>
                 </div>
                 
                 <!-- Expired State -->
                 <div v-else-if="expired" class="expired-state">
                     <i class="bi bi-clock-history"></i>
-                    <h2>Link Expired</h2>
+                    <h2>Link expired</h2>
                     <p>This share link expired on {{ expiresAt ? formatDate(expiresAt) : 'an unknown date' }}.</p>
                     <p class="subtext">Contact the link owner to request a new share link.</p>
                 </div>
@@ -322,7 +322,7 @@ onUnmounted(() => {
                 <div v-else-if="requiresPassword" class="password-state">
                     <div class="password-card">
                         <i class="bi bi-lock"></i>
-                        <h2>Password Protected</h2>
+                        <h2>Password protected</h2>
                         <p>This share link requires a password to access.</p>
                         
                         <form @submit.prevent="submitPassword" class="password-form">
@@ -339,7 +339,7 @@ onUnmounted(() => {
                             />
                             <button type="submit" class="password-btn" :disabled="!passwordInput">
                                 <i class="bi bi-unlock"></i>
-                                Access Agent
+                                Access agent
                             </button>
                         </form>
                     </div>
@@ -386,12 +386,12 @@ onUnmounted(() => {
                             <div class="info-value">{{ agent.version || 'N/A' }}</div>
                         </div>
                         <div class="info-card">
-                            <div class="info-label">Last Seen</div>
+                            <div class="info-label">Last seen</div>
                             <div class="info-value">{{ agent.last_seen_at ? since(agent.last_seen_at, true) : 'Never' }}</div>
                         </div>
                         <div class="info-card">
                             <div class="info-label">Status</div>
-                            <div class="info-value">{{ agent.initialized ? 'Initialized' : 'Pending Setup' }}</div>
+                            <div class="info-value">{{ agent.initialized ? 'Initialized' : 'Pending setup' }}</div>
                         </div>
                     </div>
                     
@@ -399,7 +399,7 @@ onUnmounted(() => {
                     <div class="probes-section">
                         <h2>
                             <i class="bi bi-diagram-3"></i>
-                            Active Probes
+                            Active probes
                             <span class="probe-count">{{ probes.length }}</span>
                         </h2>
                         
@@ -429,7 +429,7 @@ onUnmounted(() => {
                                         <h6 class="probe-title">
                                             <span v-if="g.kind==='host'">{{ g.label }}</span>
                                             <span v-else-if="g.kind==='agent'">{{ agentNames[g.id] || `Agent #${g.id}` }}</span>
-                                            <span v-else>Local Probes</span>
+                                            <span v-else>Local probes</span>
                                         </h6>
                                         
                                         <div class="probe-types">
@@ -485,7 +485,7 @@ onUnmounted(() => {
                     <div v-if="reverseGroups.length > 0" class="probes-section reverse-probes-section">
                         <h2>
                             <i class="bi bi-link-45deg"></i>
-                            Probes Targeting This Agent
+                            Probes targeting this agent
                             <span class="probe-count">{{ reverseGroups.length }}</span>
                         </h2>
                         <p class="section-subtitle">
@@ -521,8 +521,8 @@ onUnmounted(() => {
                                         <div class="probe-stats">
                                             <div class="probe-stat">
                                                 <i :class="g.reverseOwner?.bidirectional ? 'bi bi-arrow-left-right' : 'bi bi-arrow-right'"></i>
-                                                <span v-if="g.reverseOwner?.bidirectional">Bidirectional — return-path tests run automatically</span>
-                                                <span v-else>One-way — this agent is not running return-path tests</span>
+                                                <span v-if="g.reverseOwner?.bidirectional">Bidirectional: return-path tests run automatically</span>
+                                                <span v-else>One-way: this agent is not running return-path tests</span>
                                             </div>
                                         </div>
                                     </div>
@@ -535,7 +535,7 @@ onUnmounted(() => {
                     <div v-if="hasDnsProbes" class="dns-section">
                         <h2>
                             <i class="bi bi-globe2"></i>
-                            DNS Monitoring
+                            DNS monitoring
                         </h2>
                         <router-link :to="{ name: 'sharedDNS', params: { token } }" class="dns-card">
                             <div class="dns-card-content">
@@ -543,7 +543,7 @@ onUnmounted(() => {
                                     <i class="bi bi-globe2"></i>
                                 </div>
                                 <div class="dns-card-info">
-                                    <h6>DNS Dashboard</h6>
+                                    <h6>DNS dashboard</h6>
                                     <p>View DNS probe results, response times, and resolver status</p>
                                 </div>
                                 <i class="bi bi-chevron-right dns-card-arrow"></i>
@@ -876,8 +876,6 @@ onUnmounted(() => {
 .info-label {
     font-size: 0.75rem;
     color: var(--bs-secondary-color);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
     margin-bottom: 0.375rem;
 }
 
@@ -946,8 +944,6 @@ onUnmounted(() => {
     display: block;
     font-size: 0.7rem;
     font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
     color: var(--bs-secondary);
 }
 

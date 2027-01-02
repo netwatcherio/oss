@@ -1,14 +1,14 @@
 <template>
   <div class="network-map-container">
     <div class="controls">
-      <button @click="resetView" class="control-btn">Reset View</button>
+      <button @click="resetView" class="control-btn">Reset view</button>
       <button @click="toggleLayout" class="control-btn">
         {{ layoutMode === 'force' ? 'Hierarchical' : 'Force' }} Layout
       </button>
       <select v-model="colorMode" class="control-select">
-        <option value="combined">Combined Metrics</option>
-        <option value="latency">Latency Only</option>
-        <option value="packetLoss">Packet Loss Only</option>
+        <option value="combined">Combined metrics</option>
+        <option value="latency">Latency only</option>
+        <option value="packetLoss">Packet loss only</option>
       </select>
     </div>
     <div ref="containerRef" class="network-map"></div>
@@ -266,7 +266,7 @@ class NetworkVisualization {
       .attr('class', 'network-title')
       .style('font-size', '20px')
       .style('font-weight', 'bold')
-      .text('Network Topology');
+      .text('Network topology');
   }
 
   private createVisualization() {
@@ -391,7 +391,7 @@ class NetworkVisualization {
   }
 
   private showTooltip(event: MouseEvent, d: Node) {
-    let title = d.hostname || 'Unknown Host';
+    let title = d.hostname || 'Unknown host';
     if (d.isUnknown) {
       title = `Unknown Host (Hop ${d.hopNumber})`;
     }

@@ -77,7 +77,7 @@ function logout() {
             <i class="bi bi-envelope-exclamation"></i>
           </div>
 
-          <h2 class="auth-title mt-3 mb-2">Verify Your Email</h2>
+          <h2 class="auth-title mt-3 mb-2">Verify your email</h2>
 
           <p class="text-muted mb-1">
             To continue using NetWatcher, please verify your email address.
@@ -100,7 +100,7 @@ function logout() {
             </template>
             <template v-else>
               <i class="bi bi-envelope me-2"></i>
-              Resend Verification Email
+              Resend verification email
             </template>
           </button>
 
@@ -120,7 +120,7 @@ function logout() {
 
           <p class="text-muted small mb-2">
             Already verified?
-            <a href="/" class="fw-medium">Go to Dashboard</a>
+            <a href="/" class="fw-medium">Go to dashboard</a>
           </p>
 
           <a href="#" class="auth-link" @click.prevent="logout">

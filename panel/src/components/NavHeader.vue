@@ -73,7 +73,7 @@ function logout() {
 // Navigation items for mobile menu
 const navItems = computed(() => [
   { to: '/workspaces', icon: 'bi-grid', label: 'Workspaces' },
-  { to: '/lookup', icon: 'bi-search', label: 'IP Lookup' },
+  { to: '/lookup', icon: 'bi-search', label: 'IP lookup' },
   { to: '/workspaces/alerts', icon: 'bi-bell', label: 'Alerts', badge: alertCount.value },
   ...(isSiteAdmin.value ? [{ to: '/admin', icon: 'bi-shield-lock', label: 'Admin' }] : []),
 ]);
@@ -96,7 +96,7 @@ const navItems = computed(() => [
         </button>
 
         <!-- IP Lookup -->
-        <router-link to="/lookup" class="nav-icon-btn" title="IP/WHOIS Lookup" aria-label="IP/WHOIS Lookup">
+        <router-link to="/lookup" class="nav-icon-btn" title="IP/WHOIS lookup" aria-label="IP/WHOIS lookup">
           <i class="bi bi-search"></i>
         </router-link>
 
@@ -107,7 +107,7 @@ const navItems = computed(() => [
         </router-link>
 
         <!-- Admin Panel (site admins only) -->
-        <router-link v-if="isSiteAdmin" to="/admin" class="nav-icon-btn admin-btn" title="Admin Panel" aria-label="Admin Panel">
+        <router-link v-if="isSiteAdmin" to="/admin" class="nav-icon-btn admin-btn" title="Admin panel" aria-label="Admin panel">
           <i class="bi bi-shield-lock"></i>
         </router-link>
 
@@ -204,7 +204,7 @@ const navItems = computed(() => [
           <div class="mobile-actions">
             <button class="mobile-action-btn" @click="toggleTheme">
               <i :class="currentTheme === 'dark' ? 'bi bi-sun' : 'bi bi-moon'"></i>
-              <span>{{ currentTheme === 'dark' ? 'Light Mode' : 'Dark Mode' }}</span>
+              <span>{{ currentTheme === 'dark' ? 'Light mode' : 'Dark mode' }}</span>
             </button>
             
             <router-link to="/profile" class="mobile-action-btn" @click="closeMobileMenu">

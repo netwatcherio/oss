@@ -522,7 +522,7 @@ function createChartOptions(
       data: buildSeriesData(d => d.maxRTT)
     },
     {
-      name: 'Jitter Avg',
+      name: 'Jitter avg',
       type: 'line',
       data: buildSeriesData(d => d.jitterAvg || 0)
     },
@@ -532,12 +532,12 @@ function createChartOptions(
       data: buildSeriesData(d => d.jitterP95 || 0)
     },
     {
-      name: 'Packet Loss',
+      name: 'Packet loss',
       type: 'area',
       data: buildSeriesData(lossPercent)
     },
     {
-      name: 'Out of Sequence',
+      name: 'Out of sequence',
       type: 'scatter',
       data: processedData.map(d => ({ x: new Date(d.reportTime).getTime(), y: d.outOfSequence }))
     }
@@ -801,7 +801,7 @@ function createChartOptions(
         // Main latency axis: scaled to the KEY metrics only. Max RTT lives on
         // its own independent axis below so a single outlier spike (e.g.
         // 15000ms) can't blow up the scale everything else is read against.
-        seriesName: ['Avg RTT', 'Median RTT', 'P95 RTT', 'P99 RTT', 'Min RTT', 'Jitter Avg', 'Jitter P95'],
+        seriesName: ['Avg RTT', 'Median RTT', 'P95 RTT', 'P99 RTT', 'Min RTT', 'Jitter avg', 'Jitter P95'],
         title: {
           text: 'Latency / Jitter (ms)',
           style: {
@@ -838,10 +838,10 @@ function createChartOptions(
         }
       },
       {
-        seriesName: ['Packet Loss'],
+        seriesName: ['Packet loss'],
         opposite: true,
         title: {
-          text: 'Packet Loss (%)',
+          text: 'Packet loss (%)',
           style: {
             color: colors.foreColor,
             fontSize: '14px',
@@ -860,7 +860,7 @@ function createChartOptions(
         }
       },
       {
-        seriesName: ['Out of Sequence'],
+        seriesName: ['Out of sequence'],
         opposite: true,
         show: false,
         min: 0,
@@ -1121,8 +1121,6 @@ function createChartOptions(
 :deep(.tooltip-section-title) {
   font-size: 0.7rem;
   color: var(--nw-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   margin-bottom: 0.5rem;
   font-weight: 600;
 }

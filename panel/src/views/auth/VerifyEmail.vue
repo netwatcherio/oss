@@ -49,7 +49,7 @@ onMounted(async () => {
   <AuthLayout>
     <div class="card">
       <div class="card-body">
-        <h2 class="auth-title mb-3">Email Verification</h2>
+        <h2 class="auth-title mb-3">Email verification</h2>
 
         <!-- Loading -->
         <div v-if="state.loading" class="status-content">
@@ -62,12 +62,12 @@ onMounted(async () => {
           <div class="status-icon success-icon">
             <i class="bi bi-check-circle"></i>
           </div>
-          <h4 class="mt-3">Email Verified!</h4>
+          <h4 class="mt-3">Email verified!</h4>
           <p class="text-muted mb-4">
             Your email address has been verified successfully. You now have full access to NetWatcher.
           </p>
           <router-link to="/" class="btn btn-primary">
-            Go to Dashboard
+            Go to dashboard
           </router-link>
         </div>
 
@@ -76,11 +76,11 @@ onMounted(async () => {
           <div class="status-icon error-icon">
             <i class="bi" :class="state.expired ? 'bi-clock-history' : 'bi-x-circle'"></i>
           </div>
-          <h4 class="mt-3">{{ state.expired ? 'Link Expired' : 'Verification Failed' }}</h4>
+          <h4 class="mt-3">{{ state.expired ? 'Link expired' : 'Verification failed' }}</h4>
           <p class="text-muted mb-4">{{ state.errorMessage }}</p>
           <div class="d-flex gap-2 justify-content-center">
             <router-link to="/auth/login" class="btn btn-outline-secondary">
-              Back to Login
+              Back to login
             </router-link>
           </div>
         </div>

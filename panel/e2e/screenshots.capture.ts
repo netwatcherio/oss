@@ -30,7 +30,7 @@ interface Shot {
 const SHOTS: Shot[] = [
   { name: 'workspace-agents', url: `/workspaces/${ws}`, waitFor: '.agents-grid' },
   { name: 'workspace-agents-light', url: `/workspaces/${ws}`, theme: 'light', waitFor: '.agents-grid' },
-  { name: 'workspace-matrix', url: `/workspaces/${ws}?view=matrix`, waitFor: 'text=Connectivity Matrix', settle: 2500 },
+  { name: 'workspace-matrix', url: `/workspaces/${ws}?view=matrix`, waitFor: 'text=Connectivity matrix', settle: 2500 },
   { name: 'workspace-network-map', url: `/workspaces/${ws}?view=network`, waitFor: 'svg', settle: 4000 },
   { name: 'workspace-health', url: `/workspaces/${ws}?view=status`, settle: 4000 },
   { name: 'workspace-routes', url: `/workspaces/${ws}?view=routes`, settle: 5000 },

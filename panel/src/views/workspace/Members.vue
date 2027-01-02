@@ -100,7 +100,7 @@ function getRoleBadgeClass(role: string): string {
           :to="`/workspaces/${state.workspace.id}/members/invite`" 
           class="btn btn-primary"
         >
-          <i class="bi bi-person-plus me-1"></i>Invite Member
+          <i class="bi bi-person-plus me-1"></i>Invite member
         </router-link>
       </Title>
 
@@ -110,7 +110,7 @@ function getRoleBadgeClass(role: string): string {
           <div class="card">
             <div class="card-header d-flex justify-content-between align-items-center">
               <h5 class="mb-0">
-                <i class="bi bi-people me-2"></i>Workspace Members
+                <i class="bi bi-people me-2"></i>Workspace members
               </h5>
               <span class="badge bg-primary">{{ memberCount }}</span>
             </div>
@@ -193,7 +193,7 @@ function getRoleBadgeClass(role: string): string {
           <div class="card bg-light">
             <div class="card-body">
               <h6 class="card-title">
-                <i class="bi bi-pie-chart me-2"></i>Role Summary
+                <i class="bi bi-pie-chart me-2"></i>Role summary
               </h6>
               <ul class="list-unstyled mb-0">
                 <li class="d-flex justify-content-between mb-1">

@@ -380,7 +380,7 @@ onMounted(() => {
     <!-- The empty state has its own create button; don't show two. -->
     <div v-if="state.loading || state.rules.length > 0" class="d-flex justify-content-end mb-3">
       <button class="btn btn-primary btn-sm" @click="openCreateForm">
-        <i class="bi bi-plus-lg me-1"></i>Add Rule
+        <i class="bi bi-plus-lg me-1"></i>Add rule
       </button>
     </div>
 
@@ -489,7 +489,7 @@ onMounted(() => {
           <div class="modal-header">
             <h6 class="modal-title">
               <i :class="state.editingRule ? 'bi bi-pencil-square' : 'bi bi-plus-circle'" class="me-2"></i>
-              {{ state.editingRule ? 'Edit' : 'Create' }} Alert Rule
+              {{ state.editingRule ? 'Edit' : 'Create' }} Alert rule
             </h6>
             <button class="btn-close btn-close-white" @click="closeForm"></button>
           </div>
@@ -498,10 +498,10 @@ onMounted(() => {
             <div class="form-section">
               <div class="form-section-header">
                 <i class="bi bi-tag"></i>
-                <span>Rule Identity</span>
+                <span>Rule identity</span>
               </div>
               <div class="mb-3">
-                <label class="form-label">Rule Name <span class="text-danger">*</span></label>
+                <label class="form-label">Rule name <span class="text-danger">*</span></label>
                 <input v-model="form.name" type="text" class="form-control" placeholder="e.g., High Packet Loss Alert">
               </div>
             </div>
@@ -510,7 +510,7 @@ onMounted(() => {
             <div class="form-section">
               <div class="form-section-header">
                 <i class="bi bi-sliders"></i>
-                <span>Trigger Condition</span>
+                <span>Trigger condition</span>
               </div>
               
               <div class="condition-box primary">
@@ -582,7 +582,7 @@ onMounted(() => {
                   <div class="condition-box secondary">
                     <div class="row g-2">
                       <div class="col-5">
-                        <label class="form-label small text-muted">Second Metric</label>
+                        <label class="form-label small text-muted">Second metric</label>
                         <select v-model="form.metric2" class="form-select form-select-sm">
                           <option v-for="m in compoundMetrics" :key="m.value" :value="m.value">{{ m.label }}</option>
                         </select>
@@ -611,7 +611,7 @@ onMounted(() => {
             <div v-if="scopeKind !== 'workspace'" class="form-section" data-testid="rule-scope">
               <div class="form-section-header">
                 <i class="bi bi-bullseye"></i>
-                <span>Applies To</span>
+                <span>Applies to</span>
               </div>
               <div class="scope-modes" role="radiogroup" aria-label="What the rule applies to">
                 <button
@@ -650,7 +650,7 @@ onMounted(() => {
             <div class="form-section">
               <div class="form-section-header">
                 <i class="bi bi-hourglass-split"></i>
-                <span>Repeat Alerts</span>
+                <span>Repeat alerts</span>
               </div>
               <label class="form-label" for="rule-cooldown">Shortest time between alerts for the same {{ scopeKind === 'path' ? 'path' : scopeKind === 'agent' ? 'agent' : 'finding' }}</label>
               <div class="input-group cooldown-input">
@@ -664,7 +664,7 @@ onMounted(() => {
             <div class="form-section">
               <div class="form-section-header">
                 <i class="bi bi-shield-exclamation"></i>
-                <span>Severity Level</span>
+                <span>Severity level</span>
               </div>
               <div class="severity-cards">
                 <div 
@@ -706,7 +706,7 @@ onMounted(() => {
             <div class="form-section">
               <div class="form-section-header">
                 <i class="bi bi-megaphone"></i>
-                <span>Notification Channels</span>
+                <span>Notification channels</span>
               </div>
               <div class="notification-channels">
                 <div class="channel-card" :class="{ active: true, disabled: true }">
@@ -799,7 +799,7 @@ onMounted(() => {
             <button class="btn btn-primary" @click="saveRule" :disabled="!isFormValid || state.saving">
               <span v-if="state.saving" class="spinner-border spinner-border-sm me-1"></span>
               <i v-else :class="state.editingRule ? 'bi bi-check-lg' : 'bi bi-plus-lg'" class="me-1"></i>
-              {{ state.editingRule ? 'Update Rule' : 'Create Rule' }}
+              {{ state.editingRule ? 'Update rule' : 'Create rule' }}
             </button>
           </div>
         </div>

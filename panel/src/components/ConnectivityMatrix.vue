@@ -490,7 +490,7 @@ const hasVisibleGrid = computed(() => onlineRows.value.length > 0 && visibleTarg
 function reverseTitle(cell: GridCell): string {
   if (!cell.reverseStatus) return ''
   const base = `Return path (${cell.target.name} → source): ${STATUS_LABEL[cell.reverseStatus]}`
-  return cell.asymmetric ? `${base} — asymmetric: directions differ` : base
+  return cell.asymmetric ? `${base}. The two directions differ` : base
 }
 
 // Crosshair hover: one delegated listener instead of one per cell
@@ -536,7 +536,7 @@ usePolling(fetchMatrix, 30000)
       <div class="title-block">
         <h3 class="matrix-title">
           <i class="bi bi-grid-3x3"></i>
-          Connectivity Matrix
+          Connectivity matrix
         </h3>
         <span v-if="matrixData" class="matrix-subtitle nw-num">
           {{ onlineSources.length }} sources · {{ visibleTargets.length }} targets · {{ totalLinks }} links
@@ -615,14 +615,14 @@ usePolling(fetchMatrix, 30000)
     <!-- Empty State: no agents at all -->
     <div v-else-if="!matrixData || matrixData.source_agents.length === 0" class="empty-state">
       <i class="bi bi-grid-3x3"></i>
-      <h5>No Agents</h5>
+      <h5>No agents</h5>
       <p>Add agents to this workspace to see connectivity status.</p>
     </div>
 
     <!-- Empty State: no probe data -->
     <div v-else-if="matrixData.entries.length === 0" class="empty-state">
       <i class="bi bi-grid-3x3"></i>
-      <h5>No Connectivity Data</h5>
+      <h5>No connectivity data</h5>
       <p>Configure MTR, PING, or TrafficSim probes to see connectivity status.</p>
     </div>
 
@@ -765,7 +765,7 @@ usePolling(fetchMatrix, 30000)
                 'row-hover': hoverRow === row.source.id,
                 'col-hover': hoverCol === cell.target.id,
               }"
-              :title="cell.entry || cell.isSelf ? undefined : 'Agent offline — no recent data'"
+              :title="cell.entry || cell.isSelf ? undefined : 'Agent offline, no recent data'"
               @click="handleCellClick(cell.entry, $event)"
             >
               <MatrixCell v-if="!cell.isSelf" :entry="cell.entry" :compact="viewMode === 'compact'" />
@@ -848,7 +848,7 @@ usePolling(fetchMatrix, 30000)
             :to="`/workspaces/${workspaceId}/agents/${selectedCell.entry.source_agent_id}`"
             class="btn btn-sm btn-outline-secondary"
           >
-            View Agent
+            View agent
           </router-link>
         </div>
       </div>
@@ -870,7 +870,7 @@ usePolling(fetchMatrix, 30000)
               <span v-if="targetAgentMatch" class="target-type-label agent-match">
                 <i class="bi bi-link-45deg"></i> Agent: {{ targetAgentMatch.name }}
               </span>
-              <span v-else class="target-type-label">{{ selectedTarget.target.type === 'agent' ? 'Agent Target' : 'External Destination' }}</span>
+              <span v-else class="target-type-label">{{ selectedTarget.target.type === 'agent' ? 'Agent target' : 'External destination' }}</span>
             </div>
           </div>
           <button class="close-btn" @click="closePopover">
@@ -913,7 +913,7 @@ usePolling(fetchMatrix, 30000)
             :to="`/workspaces/${workspaceId}/agents/${getAgentIdFromTarget(selectedTarget.target)}`"
             class="btn btn-sm btn-primary"
           >
-            <i class="bi bi-arrow-right"></i> View Agent
+            <i class="bi bi-arrow-right"></i> View agent
           </router-link>
         </div>
       </div>
@@ -929,7 +929,7 @@ usePolling(fetchMatrix, 30000)
             <i class="bi bi-server"></i>
             <div class="target-details">
               <span class="target-name">{{ selectedSource.source.name }}</span>
-              <span class="target-type-label">Source Agent</span>
+              <span class="target-type-label">Source agent</span>
             </div>
           </div>
           <button class="close-btn" @click="closePopover">
@@ -987,7 +987,7 @@ usePolling(fetchMatrix, 30000)
             :to="`/workspaces/${workspaceId}/agents/${selectedSource.source.id}`"
             class="btn btn-sm btn-primary"
           >
-            <i class="bi bi-arrow-right"></i> View Agent
+            <i class="bi bi-arrow-right"></i> View agent
           </router-link>
         </div>
       </div>
@@ -1341,8 +1341,6 @@ usePolling(fetchMatrix, 30000)
   font-size: 0.66rem;
   color: var(--nw-text-muted);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
@@ -1846,8 +1844,6 @@ usePolling(fetchMatrix, 30000)
 .target-type-label {
   font-size: 0.68rem;
   color: var(--nw-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
 }
 
 .target-type-label.agent-match {
@@ -1970,8 +1966,6 @@ usePolling(fetchMatrix, 30000)
   margin-bottom: 0.4rem;
   font-size: 0.7rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
   color: var(--nw-text-muted);
 }
 

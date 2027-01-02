@@ -49,8 +49,8 @@ const initials = computed(() => {
 // Format role for display
 const displayRole = computed(() => {
   const role = session?.user?.role
-  if (role === 'SITE_ADMIN') return 'Site Administrator'
-  return 'Standard User'
+  if (role === 'SITE_ADMIN') return 'Site administrator'
+  return 'Standard user'
 })
 
 const isSiteAdmin = computed(() => {
@@ -185,10 +185,10 @@ async function changePassword() {
                 <i class="ri-checkbox-circle-line me-1"></i> Verified
               </span>
               <span v-else class="badge badge-unverified">
-                <i class="ri-error-warning-line me-1"></i> Not Verified
+                <i class="ri-error-warning-line me-1"></i> Not verified
               </span>
               <span v-if="isSiteAdmin" class="badge badge-admin">
-                <i class="ri-shield-star-line me-1"></i> Site Admin
+                <i class="ri-shield-star-line me-1"></i> Site admin
               </span>
             </div>
           </div>
@@ -204,7 +204,7 @@ async function changePassword() {
         <div class="card settings-card">
           <div class="card-header d-flex justify-content-between align-items-center">
             <div>
-              <h5 class="mb-0"><i class="ri-user-line me-2"></i>Account Information</h5>
+              <h5 class="mb-0"><i class="ri-user-line me-2"></i>Account information</h5>
             </div>
             <button 
               v-if="!state.editing" 
@@ -220,35 +220,35 @@ async function changePassword() {
               <div class="info-row">
                 <div class="info-label">
                   <i class="ri-user-3-line"></i>
-                  Display Name
+                  Display name
                 </div>
                 <div class="info-value">{{ displayName }}</div>
               </div>
               <div class="info-row">
                 <div class="info-label">
                   <i class="ri-mail-line"></i>
-                  Email Address
+                  Email address
                 </div>
                 <div class="info-value">{{ session?.user?.email }}</div>
               </div>
               <div class="info-row">
                 <div class="info-label">
                   <i class="ri-shield-check-line"></i>
-                  Account Status
+                  Account status
                 </div>
                 <div class="info-value">
                   <span v-if="session?.user?.verified" class="status-active">
                     <i class="ri-checkbox-circle-fill"></i> Active
                   </span>
                   <span v-else class="status-pending">
-                    <i class="ri-time-line"></i> Pending Verification
+                    <i class="ri-time-line"></i> Pending verification
                   </span>
                 </div>
               </div>
               <div class="info-row">
                 <div class="info-label">
                   <i class="ri-user-star-line"></i>
-                  Account Type
+                  Account type
                 </div>
                 <div class="info-value">
                   <span v-if="isSiteAdmin" class="text-primary">
@@ -262,7 +262,7 @@ async function changePassword() {
             <!-- Edit Mode -->
             <form v-else @submit.prevent="updateProfile">
               <div class="mb-3">
-                <label class="form-label">Display Name</label>
+                <label class="form-label">Display name</label>
                 <input 
                   type="text" 
                   class="form-control" 
@@ -271,7 +271,7 @@ async function changePassword() {
                 />
               </div>
               <div class="mb-3">
-                <label class="form-label">Email Address</label>
+                <label class="form-label">Email address</label>
                 <input 
                   type="email" 
                   class="form-control" 
@@ -292,7 +292,7 @@ async function changePassword() {
                     Saving...
                   </span>
                   <span v-else>
-                    <i class="ri-save-line me-1"></i> Save Changes
+                    <i class="ri-save-line me-1"></i> Save changes
                   </span>
                 </button>
                 <button type="button" class="btn btn-outline-secondary" @click="cancelEditing" :disabled="state.saving">
@@ -320,7 +320,7 @@ async function changePassword() {
                 </div>
               </div>
               <button class="btn btn-sm btn-outline-secondary" @click="openPasswordModal">
-                Change Password
+                Change password
               </button>
             </div>
           </div>
@@ -336,7 +336,7 @@ async function changePassword() {
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
         <div class="modal-header">
-          <h5 class="modal-title"><i class="ri-lock-password-line me-2"></i>Change Password</h5>
+          <h5 class="modal-title"><i class="ri-lock-password-line me-2"></i>Change password</h5>
           <button type="button" class="btn-close" @click="closePasswordModal"></button>
         </div>
         <form @submit.prevent="changePassword">
@@ -346,7 +346,7 @@ async function changePassword() {
             </div>
             <div v-else>
               <div class="mb-3">
-                <label class="form-label">Current Password</label>
+                <label class="form-label">Current password</label>
                 <input 
                   type="password" 
                   class="form-control" 
@@ -356,7 +356,7 @@ async function changePassword() {
                 />
               </div>
               <div class="mb-3">
-                <label class="form-label">New Password</label>
+                <label class="form-label">New password</label>
                 <input 
                   type="password" 
                   class="form-control" 
@@ -366,7 +366,7 @@ async function changePassword() {
                 />
               </div>
               <div class="mb-3">
-                <label class="form-label">Confirm New Password</label>
+                <label class="form-label">Confirm new password</label>
                 <input 
                   type="password" 
                   class="form-control" 
@@ -389,7 +389,7 @@ async function changePassword() {
                 <span class="spinner-border spinner-border-sm me-2"></span>
                 Saving...
               </span>
-              <span v-else>Change Password</span>
+              <span v-else>Change password</span>
             </button>
           </div>
         </form>

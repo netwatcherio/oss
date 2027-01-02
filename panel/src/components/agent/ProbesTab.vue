@@ -80,7 +80,7 @@ function getStatusIcon(status?: string): string {
 }
 
 // ── Detailed analysis modal ────────────────────────────────────────────
-// ProbeHealthPopup's footer "View Detailed Analysis" emits `view-detail` but
+// ProbeHealthPopup's footer "View detailed analysis" emits `view-detail` but
 // doesn't carry the probe ID, so we track which group's popup was opened
 // last and surface that here when the modal opens.
 const detailProbeId = ref<number | string | null>(null);
@@ -178,7 +178,7 @@ function closeDetail() {
                     <h6 class="probe-title">
                       <span v-if="g.kind==='host'">{{ g.label }}</span>
                       <span v-else-if="g.kind==='agent'">{{ agentNames[Number(g.id)] || `Agent #${g.id}` }}</span>
-                      <span v-else>Local on Agent {{ g.id }}</span>
+                      <span v-else>Local on agent {{ g.id }}</span>
                     </h6>
 
                     <div class="probe-types">
@@ -225,7 +225,7 @@ function closeDetail() {
                 </router-link>
 
                 <!-- AI Analysis Button -->
-                <button class="ai-analysis-btn" @click.prevent="show" title="AI Analysis" aria-label="AI Analysis">
+                <button class="ai-analysis-btn" @click.prevent="show" title="AI analysis" aria-label="AI analysis">
                   <i class="bi bi-robot"></i>
                 </button>
               </div>
@@ -236,14 +236,14 @@ function closeDetail() {
 
       <div v-else-if="!loadingProbes" class="empty-state">
         <i class="bi bi-diagram-2"></i>
-        <h5>No Probes Configured</h5>
+        <h5>No probes configured</h5>
         <p>Create your first probe to start monitoring</p>
         <router-link
           v-if="agentId && workspaceId"
           :to="`/workspaces/${workspaceId}/agents/${agentId}/probes/new`"
           class="btn btn-primary"
         >
-          <i class="bi bi-plus-lg"></i> Create Probe
+          <i class="bi bi-plus-lg"></i> Create probe
         </router-link>
       </div>
     </div>
@@ -325,7 +325,7 @@ function closeDetail() {
       </div>
     </div>
 
-    <!-- Detailed AI Analysis modal — opened from the popup's "View Detailed Analysis" footer. -->
+    <!-- Detailed AI Analysis modal — opened from the popup's "View detailed analysis" footer. -->
     <Teleport to="body">
       <Transition name="modal-fade">
         <div
@@ -335,7 +335,7 @@ function closeDetail() {
         >
           <div class="analysis-modal-container">
             <div class="analysis-modal-header">
-              <h3><i class="bi bi-cpu"></i> AI Analysis</h3>
+              <h3><i class="bi bi-cpu"></i> AI analysis</h3>
               <span class="analysis-modal-subtitle">{{ detailProbeLabel }}</span>
               <button class="close-btn" @click="closeDetail">
                 <i class="bi bi-x-lg"></i>

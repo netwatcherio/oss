@@ -169,7 +169,7 @@ onMounted(() => {
     <div class="modal-backdrop" @click.self="emit('close')">
         <div class="modal-container">
             <div class="modal-header">
-                <h3><i class="bi bi-link-45deg"></i> Share Agent</h3>
+                <h3><i class="bi bi-link-45deg"></i> Share agent</h3>
                 <button class="close-btn" @click="emit('close')">
                     <i class="bi bi-x-lg"></i>
                 </button>
@@ -186,7 +186,7 @@ onMounted(() => {
                 
                 <!-- Generated Link -->
                 <div v-if="generatedLink" class="generated-link-section">
-                    <label>Share Link</label>
+                    <label>Share link</label>
                     <div class="link-input-group">
                         <input type="text" readonly :value="generatedLink" class="link-input" />
                         <button class="copy-btn" @click="copyLink" :class="{ copied: copiedLink }">
@@ -202,10 +202,10 @@ onMounted(() => {
                 
                 <!-- Create New Link Form -->
                 <div class="create-section">
-                    <h4>Create New Share Link</h4>
+                    <h4>Create new share link</h4>
                     
                     <div class="form-group">
-                        <label>Expires In</label>
+                        <label>Expires in</label>
                         <div class="expiry-options">
                             <button 
                                 v-for="opt in expiryOptions" 
@@ -253,13 +253,13 @@ onMounted(() => {
                     >
                         <i v-if="creating" class="bi bi-arrow-repeat spin"></i>
                         <i v-else class="bi bi-plus-circle"></i>
-                        {{ creating ? 'Creating...' : 'Create Share Link' }}
+                        {{ creating ? 'Creating...' : 'Create share link' }}
                     </button>
                 </div>
                 
                 <!-- Existing Links -->
                 <div class="existing-links-section" v-if="shareLinks.length > 0">
-                    <h4>Active Share Links</h4>
+                    <h4>Active share links</h4>
                     
                     <div class="share-links-list">
                         <div 
@@ -422,8 +422,6 @@ onMounted(() => {
     display: block;
     font-size: 0.75rem;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
     color: var(--bs-primary);
     margin-bottom: 0.5rem;
 }

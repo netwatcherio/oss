@@ -61,12 +61,12 @@ const configRows = computed(() => {
   const target = t
     ? `${t.host ?? t.name ?? '—'}${t.host ? ` (${t.host})` : ''} : ${t.host?.split(':').pop() ?? '—'}/udp`
     : '—'
-  const profile = m.test?.type ? `${m.test.type} — ${m.test.codec ?? 'G.711'}` : '—'
+  const profile = m.test?.type ? `${m.test.type}, ${m.test.codec ?? 'G.711'}` : '—'
   const payload = m.test?.payload_size ? `${m.test.payload_size} every ${m.test.interval} (${(m.test.packets_sent ?? 0).toLocaleString()} packets over ${m.test.duration})` : '—'
   return [
     ['Report ID', m.report_id],
     ['Generated', new Date(m.generated_at).toUTCString()],
-    ['Agent', source ? `${source.name} (${source.ip ?? '—'}) — ${source.location ?? ''}` : '—'],
+    ['Agent', source ? `${source.name} (${source.ip ?? '—'})${source.location ? ', ' + source.location : ''}` : '—'],
     ['Target', target],
     ['Simulation profile', profile],
     ['Payload / interval', payload],
@@ -84,7 +84,7 @@ const configRows = computed(() => {
 
   <div v-for="entry in traces" :key="entry.key" class="vr-section">
     <div class="vr-section-title">
-      Traceroute / MTR — <span class="vr-mono">{{ entry.label }}</span>
+      Traceroute / MTR: <span class="vr-mono">{{ entry.label }}</span>
     </div>
     <table class="vr-table">
       <thead>

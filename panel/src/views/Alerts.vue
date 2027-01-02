@@ -150,7 +150,7 @@ onMounted(loadData);
           </div>
           <div class="stat-content">
             <h3 class="stat-value">{{ activeCount }}</h3>
-            <p class="stat-label">Active Alerts</p>
+            <p class="stat-label">Active alerts</p>
           </div>
         </div>
       </div>
@@ -396,9 +396,7 @@ onMounted(loadData);
 .table th {
   background-color: var(--nw-surface-sunken);
   font-weight: 600;
-  text-transform: uppercase;
   font-size: 0.75rem;
-  letter-spacing: 0.05em;
   border-bottom: 2px solid var(--nw-border);
 }
 

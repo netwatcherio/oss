@@ -3,7 +3,7 @@
     <div class="map-header">
       <h3 class="map-title">
         <i class="bi bi-diagram-3"></i>
-        Network Topology Map
+        Network topology map
         <span v-if="isLive" class="live-badge" :class="{ pulse: isPulsing }">
           <i class="bi bi-broadcast"></i> Live
         </span>
@@ -11,7 +11,7 @@
           <span class="stat" title="Agents"><i class="bi bi-hdd-network"></i> {{ graphStats.agentCount }}</span>
           <span class="stat" title="Hops"><i class="bi bi-arrow-down-up"></i> {{ graphStats.hopCount }}</span>
           <span class="stat" title="Destinations"><i class="bi bi-geo-alt"></i> {{ graphStats.destCount }}</span>
-          <span class="stat" title="Avg Latency"><i class="bi bi-clock"></i> {{ graphStats.avgLatency.toFixed(0) }}ms</span>
+          <span class="stat" title="Avg latency"><i class="bi bi-clock"></i> {{ graphStats.avgLatency.toFixed(0) }}ms</span>
         </span>
       </h3>
       <div class="controls">
@@ -19,13 +19,13 @@
           <i class="bi bi-arrow-clockwise" :class="{ 'spin': loading }"></i>
           Refresh
         </button>
-        <button @click="zoomIn" class="control-btn" title="Zoom In (+)" aria-label="Zoom In (+)">
+        <button @click="zoomIn" class="control-btn" title="Zoom in (+)" aria-label="Zoom in (+)">
           <i class="bi bi-plus-lg"></i>
         </button>
-        <button @click="zoomOut" class="control-btn" title="Zoom Out (-)" aria-label="Zoom Out (-)">
+        <button @click="zoomOut" class="control-btn" title="Zoom out (-)" aria-label="Zoom out (-)">
           <i class="bi bi-dash-lg"></i>
         </button>
-        <button @click="fitToScreen" class="control-btn" title="Fit to Screen (F)" aria-label="Fit to Screen (F)">
+        <button @click="fitToScreen" class="control-btn" title="Fit to screen (F)" aria-label="Fit to screen (F)">
           <i class="bi bi-arrows-fullscreen"></i>
         </button>
         <button @click="toggleFullscreen" class="control-btn" title="Fullscreen (Shift+F)" aria-label="Fullscreen (Shift+F)">
@@ -41,7 +41,7 @@
           PNG
         </button>
         <div class="control-divider"></div>
-        <button @click="resetView" class="control-btn" title="Reset Zoom" aria-label="Reset Zoom">
+        <button @click="resetView" class="control-btn" title="Reset zoom" aria-label="Reset zoom">
           <i class="bi bi-aspect-ratio"></i>
         </button>
         <div class="layout-toggle">
@@ -68,15 +68,15 @@
           </button>
         </div>
         <select v-model="colorMode" class="control-select">
-          <option value="combined">Combined Metrics</option>
-          <option value="latency">Latency Only</option>
-          <option value="packetLoss">Packet Loss Only</option>
+          <option value="combined">Combined metrics</option>
+          <option value="latency">Latency only</option>
+          <option value="packetLoss">Packet loss only</option>
         </select>
         <select v-model="selectedLookback" class="control-select" @change="refreshData">
-          <option :value="60">Last Hour</option>
-          <option :value="360">Last 6 Hours</option>
-          <option :value="720">Last 12 Hours</option>
-          <option :value="1440">Last 24 Hours</option>
+          <option :value="60">Last hour</option>
+          <option :value="360">Last 6 hours</option>
+          <option :value="720">Last 12 hours</option>
+          <option :value="1440">Last 24 hours</option>
         </select>
       </div>
     </div>
@@ -88,7 +88,7 @@
     
     <div v-else-if="!mapData || mapData.nodes.length === 0" class="empty-state">
       <i class="bi bi-diagram-3"></i>
-      <h5>No Network Data Available</h5>
+      <h5>No network data available</h5>
       <p>Ensure agents have active MTR or PING probes configured.</p>
     </div>
     
@@ -156,12 +156,12 @@
         <div class="panel-header-row">
           <h5 class="panel-title">
             <i class="bi bi-geo-alt"></i>
-            Destination Overview
+            Destination overview
             <span class="dest-count">({{ filteredDestinations.length }} of {{ mapData.destinations.length }})</span>
           </h5>
           <div class="dest-filters">
             <select v-model="statusFilter" class="dest-status-filter">
-              <option value="all">All Status</option>
+              <option value="all">All status</option>
               <option value="healthy">Healthy</option>
               <option value="degraded">Degraded</option>
               <option value="critical">Critical</option>
@@ -341,13 +341,13 @@
           <span class="value">#{{ selectedNode.hop_number }}</span>
         </div>
         <div class="detail-row">
-          <span class="label">Avg Latency:</span>
+          <span class="label">Avg latency:</span>
           <span class="value" :class="getLatencyClass(selectedNode.avg_latency)">
             {{ selectedNode.avg_latency?.toFixed(2) || '0' }} ms
           </span>
         </div>
         <div class="detail-row">
-          <span class="label">Packet Loss:</span>
+          <span class="label">Packet loss:</span>
           <span class="value" :class="getPacketLossClass(selectedNode.packet_loss)">
             {{ selectedNode.packet_loss?.toFixed(1) || '0' }}%
           </span>
@@ -800,7 +800,7 @@ const probeTypeTitle = (pt: string): string => {
     case 'MTR':
       return 'MTR enabled (traceroute + packet loss)';
     case 'PING':
-      return 'PING enabled (ICMP latency — may be blocked upstream)';
+      return 'PING enabled (ICMP latency, may be blocked upstream)';
     case 'TRAFFICSIM':
       return 'TrafficSim enabled (continuous packet stream)';
     default:
@@ -2453,8 +2453,6 @@ interface D3Link extends d3.SimulationLinkDatum<D3Node> {
   font-weight: 600;
   color: var(--bs-secondary-color);
   margin-bottom: 8px;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
 }
 
 .section-title i {
@@ -2835,8 +2833,6 @@ interface D3Link extends d3.SimulationLinkDatum<D3Node> {
   color: var(--bs-secondary-color);
   font-weight: 500;
   font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
 .destinations-table tbody tr {
@@ -2951,8 +2947,6 @@ interface D3Link extends d3.SimulationLinkDatum<D3Node> {
   padding: 8px 12px;
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
   color: var(--bs-secondary-color);
   border-bottom: 1px solid var(--bs-border-color);
   margin-bottom: 8px;

@@ -105,11 +105,11 @@
               <span class="value">{{ whoisData.parsed.organization }}</span>
             </div>
             <div class="info-item" v-if="whoisData.parsed?.netname">
-              <span class="label">Network Name</span>
+              <span class="label">Network name</span>
               <span class="value">{{ whoisData.parsed.netname }}</span>
             </div>
             <div class="info-item" v-if="whoisData.parsed?.netrange">
-              <span class="label">Network Range</span>
+              <span class="label">Network range</span>
               <span class="value mono">{{ whoisData.parsed.netrange }}</span>
             </div>
             <div class="info-item" v-if="whoisData.parsed?.country">
@@ -121,7 +121,7 @@
               <span class="value">{{ whoisData.parsed.registrar }}</span>
             </div>
             <div class="info-item" v-if="whoisData.parsed?.abuse_email">
-              <span class="label">Abuse Contact</span>
+              <span class="label">Abuse contact</span>
               <span class="value">
                 <a :href="`mailto:${whoisData.parsed.abuse_email}`">{{ whoisData.parsed.abuse_email }}</a>
               </span>
@@ -139,7 +139,7 @@
           <!-- Raw WHOIS Toggle -->
           <div class="raw-toggle" @click="showRawWhois = !showRawWhois">
             <i :class="showRawWhois ? 'bi bi-chevron-up' : 'bi bi-chevron-down'"></i>
-            {{ showRawWhois ? 'Hide' : 'Show' }} Raw WHOIS Output
+            {{ showRawWhois ? 'Hide' : 'Show' }} Raw WHOIS output
           </div>
           <div v-if="showRawWhois" class="raw-whois">
             <button class="copy-btn" @click="copyRawWhois">
@@ -154,7 +154,7 @@
       <div v-if="result.errors && (result.errors.geoip || result.errors.whois)" class="result-section errors-section">
         <div class="section-header error-header">
           <i class="bi bi-exclamation-triangle"></i>
-          <span>Lookup Issues</span>
+          <span>Lookup issues</span>
         </div>
         <div class="errors-content">
           <div v-if="result.errors.geoip" class="error-item">
@@ -462,8 +462,6 @@ defineExpose({ performLookup, searchQuery });
 .info-item .label {
   font-size: 0.75rem;
   color: var(--nw-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .info-item .value {

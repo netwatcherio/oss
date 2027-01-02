@@ -21,11 +21,11 @@ test.describe('reports', () => {
   test('create via the form, cancel delete, then delete with confirmation', async ({ page }) => {
     name = uniqueName('report');
     await page.goto(reportsPath);
-    await page.getByRole('button', { name: /New Report/ }).click();
+    await page.getByRole('button', { name: /New report/ }).click();
     await expect(page).toHaveURL(new RegExp(`${reportsPath}/new$`));
 
-    await page.getByPlaceholder('Weekly Network Summary').fill(name);
-    await page.getByRole('button', { name: /Create Report/ }).click();
+    await page.getByPlaceholder('Weekly network summary').fill(name);
+    await page.getByRole('button', { name: /Create report/ }).click();
     await expect(page).toHaveURL(new RegExp(`${reportsPath}$`));
 
     const row = page.getByRole('row').filter({ hasText: name });

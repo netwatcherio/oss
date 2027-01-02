@@ -127,7 +127,7 @@ const directionNote = computed(() => {
   if (flagged.length === 0) {
     return 'Both directions are within normal variance of each other.'
   }
-  return `Directional variance detected on ${flagged.map((row) => row.name).join(', ')} — asymmetric degradation usually points at one path (e.g. upstream saturation or a policer in one direction).`
+  return `Directional variance detected on ${flagged.map((row) => row.name).join(', ')}. Asymmetric degradation usually points at one path (e.g. upstream saturation or a policer in one direction).`
 })
 </script>
 

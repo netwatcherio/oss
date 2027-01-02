@@ -242,7 +242,7 @@ async function submit() {
 
     if (state.customServerEnable) {
       serverId = state.customServer.trim();
-      serverName = 'Custom Server';
+      serverName = 'Custom server';
     } else if (state.selected) {
       serverId = state.selected.value;
       serverName = state.selected.text;
@@ -270,10 +270,10 @@ async function submit() {
           {title: state.agent.name || 'Loading...', link: `/workspaces/${state.site.id}/agents/${state.agent.id}`}, 
           {title: 'Speedtests', link: `/workspaces/${state.site.id}/agents/${state.agent.id}/speedtests`}
         ]"
-        title="New Speedtest">
+        title="New speedtest">
       <div class="status-indicator">
         <i class="bi bi-speedometer2"></i>
-        Ready to Test
+        Ready to test
       </div>
     </Title>
 
@@ -292,7 +292,7 @@ async function submit() {
         <div class="section-header">
           <h5 class="section-title">
             <i class="bi bi-server"></i>
-            Select Test Server
+            Select test server
           </h5>
           <span class="server-count" v-if="state.options.length > 0">
             {{ state.options.length }} servers available
@@ -371,7 +371,7 @@ async function submit() {
         <div class="section-header">
           <h5 class="section-title">
             <i class="bi bi-gear"></i>
-            Custom Server Configuration
+            Custom server configuration
           </h5>
         </div>
 
@@ -384,7 +384,7 @@ async function submit() {
               type="checkbox"
             >
             <label class="form-check-label" for="customServerEnable">
-              Use Custom Server ID
+              Use custom server ID
               <span class="text-muted">Override automatic server selection</span>
             </label>
           </div>
@@ -427,11 +427,11 @@ async function submit() {
         >
           <span v-if="!state.submitting">
             <i class="bi bi-play-fill"></i>
-            Run Speedtest
+            Run speedtest
           </span>
           <span v-else>
             <span class="spinner-border spinner-border-sm me-2" role="status"></span>
-            Starting Test...
+            Starting test...
           </span>
         </button>
       </div>

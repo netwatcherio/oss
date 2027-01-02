@@ -9,7 +9,7 @@
         </div>
         <div class="stat-item">
           <span class="stat-value">{{ uniqueRoutes }}</span>
-          <span class="stat-label">Unique Routes</span>
+          <span class="stat-label">Unique routes</span>
         </div>
         <div class="stat-item" v-if="issueCount > 0" :class="{ warning: true }">
           <span class="stat-value">{{ issueCount }}</span>
@@ -17,7 +17,7 @@
         </div>
         <div class="stat-item" v-if="routeChangeCount > 0" :class="{ info: true }">
           <span class="stat-value">{{ routeChangeCount }}</span>
-          <span class="stat-label">Route Changes</span>
+          <span class="stat-label">Route changes</span>
         </div>
         <div class="stat-item" :class="getStabilityClass(routeStability)">
           <span class="stat-value">{{ routeStability }}%</span>
@@ -27,7 +27,7 @@
       
       <!-- View All Button -->
       <button v-if="props.mtrData.length > 0" class="btn btn-sm btn-outline-primary" @click="emit('show-all-traces')">
-        <i class="bi bi-list-ul me-1"></i>View All Traces
+        <i class="bi bi-list-ul me-1"></i>View all traces
       </button>
     </div>
 
@@ -67,15 +67,15 @@
           <div class="route-metrics">
             <div class="metric" :class="getLatencyClass(group.avgLatency)">
               <span class="metric-value">{{ group.avgLatency.toFixed(1) }}ms</span>
-              <span class="metric-label">Avg Latency</span>
+              <span class="metric-label">Avg latency</span>
             </div>
             <div class="metric" :class="getLossClass(group.maxLoss)">
               <span class="metric-value">{{ group.maxLoss.toFixed(1) }}%</span>
-              <span class="metric-label">Max Loss</span>
+              <span class="metric-label">Max loss</span>
             </div>
             <div class="metric time">
               <span class="metric-value">{{ formatTimeRange(group) }}</span>
-              <span class="metric-label">Time Range</span>
+              <span class="metric-label">Time range</span>
             </div>
           </div>
           
@@ -88,7 +88,7 @@
           <div v-if="group.isRouteChange && group.changedFromHops" class="route-diff">
             <div class="diff-header">
               <i class="bi bi-arrow-repeat me-2"></i>
-              <strong>Route Change Detected</strong>
+              <strong>Route change detected</strong>
               <span v-if="group.routeChangeAt" class="diff-time">
                 <i class="bi bi-clock ms-3 me-1"></i>
                 {{ formatRouteChangeTime(group.routeChangeAt) }}
@@ -96,7 +96,7 @@
             </div>
             <div class="diff-content">
               <div class="diff-column diff-old">
-                <div class="diff-label">Previous Route</div>
+                <div class="diff-label">Previous route</div>
                 <div class="diff-hops">
                   <div 
                     v-for="(ip, idx) in group.changedFromHops" 
@@ -114,7 +114,7 @@
                 <i class="bi bi-arrow-right-circle-fill"></i>
               </div>
               <div class="diff-column diff-new">
-                <div class="diff-label">Current Route</div>
+                <div class="diff-label">Current route</div>
                 <div class="diff-hops">
                   <div 
                     v-for="(ip, idx) in group.hopIps" 
@@ -521,7 +521,6 @@ const getStabilityClass = (stability: number): string => {
 .stat-label {
   font-size: 0.7rem;
   color: var(--bs-secondary-color);
-  text-transform: uppercase;
 }
 
 .no-data {
@@ -638,7 +637,6 @@ const getStabilityClass = (stability: number): string => {
 .metric-label {
   font-size: 0.65rem;
   color: var(--bs-secondary-color);
-  text-transform: uppercase;
 }
 
 .metric.good .metric-value { color: var(--bs-success); }
@@ -731,7 +729,6 @@ const getStabilityClass = (stability: number): string => {
 
 .diff-label {
   font-size: 0.7rem;
-  text-transform: uppercase;
   color: var(--bs-secondary-color);
   margin-bottom: 0.5rem;
   font-weight: 600;

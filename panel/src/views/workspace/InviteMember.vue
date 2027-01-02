@@ -111,7 +111,7 @@ const roleDescriptions: Partial<Record<Role, string>> = {
 
     <div v-if="state.ready">
       <Title 
-        title="Invite Member" 
+        title="Invite member" 
         :history="[
           { title: 'Workspaces', link: '/workspaces' }, 
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` }, 
@@ -124,7 +124,7 @@ const roleDescriptions: Partial<Record<Role, string>> = {
           <div class="card">
             <div class="card-header">
               <h5 class="mb-0">
-                <i class="bi bi-person-plus me-2"></i>Invite Details
+                <i class="bi bi-person-plus me-2"></i>Invite details
               </h5>
             </div>
             <div class="card-body">
@@ -132,7 +132,7 @@ const roleDescriptions: Partial<Record<Role, string>> = {
                 <!-- Email -->
                 <div class="col-12 col-md-8 mb-3">
                   <label class="form-label" for="memberEmail">
-                    Email Address <span class="text-danger">*</span>
+                    Email address <span class="text-danger">*</span>
                   </label>
                   <input 
                     id="memberEmail" 
@@ -203,7 +203,7 @@ const roleDescriptions: Partial<Record<Role, string>> = {
                   Sending...
                 </span>
                 <span v-else>
-                  <i class="bi bi-envelope me-1"></i>Send Invitation
+                  <i class="bi bi-envelope me-1"></i>Send invitation
                 </span>
               </button>
             </div>
@@ -215,7 +215,7 @@ const roleDescriptions: Partial<Record<Role, string>> = {
           <div class="card bg-light">
             <div class="card-body">
               <h6 class="card-title">
-                <i class="bi bi-shield-check me-2"></i>Role Permissions
+                <i class="bi bi-shield-check me-2"></i>Role permissions
               </h6>
               <ul class="list-unstyled small mb-0">
                 <li class="mb-2">

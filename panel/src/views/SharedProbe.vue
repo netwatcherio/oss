@@ -146,7 +146,7 @@ const activeTrafficSimData = computed(() => {
 // MTR Modal state (matching Probe.vue)
 const showMtrModal = ref(false);
 const selectedNode = ref<{ id: string; hostname?: string; ip?: string; hopNumber: number } | null>(null);
-const showAllTraces = ref(false);  // For "View All Traces" modal
+const showAllTraces = ref(false);  // For "View all traces" modal
 
 const onNodeSelect = (node: any) => {
     selectedNode.value = node;
@@ -159,7 +159,7 @@ const closeMtrModal = () => {
     showAllTraces.value = false;
 };
 
-// Handler for MtrSummary's "View All Traces" button
+// Handler for MtrSummary's "View all traces" button
 const onShowAllTraces = () => {
     selectedNode.value = null;  // Clear node to show all traces
     showAllTraces.value = true;
@@ -1388,7 +1388,7 @@ watch(
                     </button>
                     <i class="bi bi-eye"></i>
                     <span>netwatcher.io</span>
-                    <span class="badge">Shared View</span>
+                    <span class="badge">Shared view</span>
                 </div>
                 <div class="header-actions">
                     <button class="theme-toggle-btn" @click="toggleTheme" :title="currentTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'" :aria-label="currentTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'">
@@ -1410,7 +1410,7 @@ watch(
                 <i class="bi bi-exclamation-triangle"></i>
                 <p>{{ error }}</p>
                 <button @click="goBack" class="back-link">
-                    <i class="bi bi-arrow-left"></i> Back to Agent
+                    <i class="bi bi-arrow-left"></i> Back to agent
                 </button>
             </div>
             
@@ -1420,7 +1420,7 @@ watch(
                     <div class="password-icon">
                         <i class="bi bi-lock"></i>
                     </div>
-                    <h2>Password Required</h2>
+                    <h2>Password required</h2>
                     <p>This shared page is password protected.</p>
                     
                     <form @submit.prevent="submitPassword" class="password-form">
@@ -1491,12 +1491,12 @@ watch(
                             :enable-time-picker="true"
                             :multi-calendars="true"
                             :preset-dates="[
-                                { label: 'Last Hour', value: [new Date(Date.now() - 60*60*1000), new Date()] },
-                                { label: 'Last 3 Hours', value: [new Date(Date.now() - 3*60*60*1000), new Date()] },
-                                { label: 'Last 6 Hours', value: [new Date(Date.now() - 6*60*60*1000), new Date()] },
-                                { label: 'Last 24 Hours', value: [new Date(Date.now() - 24*60*60*1000), new Date()] },
-                                { label: 'Last 7 Days', value: [new Date(Date.now() - 7*24*60*60*1000), new Date()] },
-                                { label: 'Last 30 Days', value: [new Date(Date.now() - 30*24*60*60*1000), new Date()] }
+                                { label: 'Last hour', value: [new Date(Date.now() - 60*60*1000), new Date()] },
+                                { label: 'Last 3 hours', value: [new Date(Date.now() - 3*60*60*1000), new Date()] },
+                                { label: 'Last 6 hours', value: [new Date(Date.now() - 6*60*60*1000), new Date()] },
+                                { label: 'Last 24 hours', value: [new Date(Date.now() - 24*60*60*1000), new Date()] },
+                                { label: 'Last 7 days', value: [new Date(Date.now() - 7*24*60*60*1000), new Date()] },
+                                { label: 'Last 30 days', value: [new Date(Date.now() - 30*24*60*60*1000), new Date()] }
                             ]"
                             format="MMM dd, yyyy HH:mm"
                             preview-format="MMM dd, yyyy HH:mm"
@@ -1613,7 +1613,7 @@ watch(
 
                     <!-- MOS Graph (Voice Quality - derived from TrafficSim) -->
                     <div v-if="activeTrafficSimData.length > 0" class="data-section">
-                        <h2><i class="bi bi-telephone"></i> Voice Quality (MOS)</h2>
+                        <h2><i class="bi bi-telephone"></i> Voice quality (MOS)</h2>
                         <div class="graph-container position-relative">
                             <div v-if="state.loadingTrafficSim" class="graph-loading-overlay" aria-live="polite">
                                 <div class="spinner-border text-primary" role="status">
@@ -1700,7 +1700,7 @@ watch(
                             <template v-else>
                                 <!-- Network Map Visualization -->
                                 <div class="network-map-container">
-                                    <h3 class="subsection-title"><i class="bi bi-bezier2"></i> Network Path</h3>
+                                    <h3 class="subsection-title"><i class="bi bi-bezier2"></i> Network path</h3>
                                     <NetworkMap
                                         :mtrResults="transformMtrDataMulti(activeMtrData)"
                                         @node-select="onNodeSelect"
@@ -1719,7 +1719,7 @@ watch(
                                 <!-- Paginated MTR Results -->
                                 <div class="mtr-results">
                                     <div class="mtr-results-header">
-                                        <h3>Recent Traces</h3>
+                                        <h3>Recent traces</h3>
                                         <span class="mtr-count">{{ getPaginatedMtrResults(activeMtrData, mtrPage).total }} total</span>
                                     </div>
 
@@ -2261,7 +2261,6 @@ watch(
 .stat-label {
     font-size: 0.75rem;
     color: var(--nw-text-muted);
-    text-transform: uppercase;
     margin-bottom: 0.25rem;
 }
 

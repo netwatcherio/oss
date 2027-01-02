@@ -287,7 +287,7 @@ onUnmounted(() => {
           :to="`/workspaces/${state.workspace.id}/agents/new`" 
           class="btn btn-primary"
         >
-          <i class="bi bi-plus-lg"></i>&nbsp;Create Agent
+          <i class="bi bi-plus-lg"></i>&nbsp;Create agent
         </router-link>
       </div>
     </Title>
@@ -365,7 +365,7 @@ onUnmounted(() => {
           <option value="status">Status</option>
           <option value="name">Name</option>
           <option value="location">Location</option>
-          <option value="updated">Last Updated</option>
+          <option value="updated">Last updated</option>
         </select>
       </div>
     </div>

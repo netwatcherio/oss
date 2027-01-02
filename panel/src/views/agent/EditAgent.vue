@@ -174,7 +174,7 @@ async function confirmClearProbes() {
 
     <div v-if="state.ready">
       <Title
-        title="Edit Agent"
+        title="Edit agent"
         :history="[
           { title: 'Workspaces', link: '/workspaces' },
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` },
@@ -194,14 +194,14 @@ async function confirmClearProbes() {
           <div class="card">
             <div class="card-header">
               <h5 class="mb-0">
-                <i class="bi bi-cpu me-2"></i>Agent Details
+                <i class="bi bi-cpu me-2"></i>Agent details
               </h5>
             </div>
             <div class="card-body">
               <!-- Agent Name -->
               <div class="mb-3">
                 <label class="form-label" for="agentName">
-                  Agent Name <span class="text-danger">*</span>
+                  Agent name <span class="text-danger">*</span>
                 </label>
                 <input 
                   id="agentName" 
@@ -252,7 +252,7 @@ async function confirmClearProbes() {
               <!-- Public IP Override -->
               <div class="mb-3">
                 <label class="form-label" for="agentPublicIP">
-                  Public IP Override
+                  Public IP override
                   <span class="badge bg-secondary ms-1">Advanced</span>
                 </label>
                 <input 
@@ -272,7 +272,7 @@ async function confirmClearProbes() {
 
               <!-- TrafficSim Server Configuration -->
               <h6 class="mb-3">
-                <i class="bi bi-speedometer2 me-2"></i>TrafficSim Server
+                <i class="bi bi-speedometer2 me-2"></i>TrafficSim server
                 <span class="badge bg-info ms-1">Optional</span>
               </h6>
 
@@ -287,7 +287,7 @@ async function confirmClearProbes() {
                     :disabled="state.loading || trafficsimLockedByIncomingProbes"
                   >
                   <label class="form-check-label" for="trafficsimEnabled">
-                    Enable TrafficSim Server
+                    Enable TrafficSim server
                   </label>
                 </div>
                 <div class="form-text">Run a TrafficSim server on this agent for inter-agent traffic simulation testing.</div>
@@ -310,7 +310,7 @@ async function confirmClearProbes() {
 
               <div v-if="state.agent.trafficsim_enabled" class="row mb-3">
                 <div class="col-8">
-                  <label class="form-label" for="trafficsimHost">Listen Host</label>
+                  <label class="form-label" for="trafficsimHost">Listen host</label>
                   <input
                     id="trafficsimHost"
                     class="form-control"
@@ -360,7 +360,7 @@ async function confirmClearProbes() {
                   Saving...
                 </span>
                 <span v-else>
-                  <i class="bi bi-check-lg me-1"></i>Save Changes
+                  <i class="bi bi-check-lg me-1"></i>Save changes
                 </span>
               </button>
             </div>
@@ -372,7 +372,7 @@ async function confirmClearProbes() {
           <div class="card bg-light">
             <div class="card-body">
               <h6 class="card-title">
-                <i class="bi bi-info-circle me-2"></i>Agent Info
+                <i class="bi bi-info-circle me-2"></i>Agent info
               </h6>
               <table class="table table-sm table-borderless mb-0">
                 <tbody>
@@ -389,7 +389,7 @@ async function confirmClearProbes() {
                     <td>{{ new Date(state.agent.created_at).toLocaleDateString() }}</td>
                   </tr>
                   <tr v-if="state.agent.updated_at">
-                    <td class="text-muted">Last Seen</td>
+                    <td class="text-muted">Last seen</td>
                     <td>{{ new Date(state.agent.updated_at).toLocaleString() }}</td>
                   </tr>
                 </tbody>
@@ -400,7 +400,7 @@ async function confirmClearProbes() {
           <div class="card bg-light mt-3">
             <div class="card-body">
               <h6 class="card-title">
-                <i class="bi bi-globe me-2"></i>Public IP Override
+                <i class="bi bi-globe me-2"></i>Public IP override
               </h6>
               <p class="card-text small text-muted mb-0">
                 When other agents target this agent (e.g., for PING or MTR probes), 
@@ -413,7 +413,7 @@ async function confirmClearProbes() {
           <div class="card bg-light mt-3">
             <div class="card-body">
               <h6 class="card-title">
-                <i class="bi bi-speedometer2 me-2"></i>TrafficSim Server
+                <i class="bi bi-speedometer2 me-2"></i>TrafficSim server
               </h6>
               <p class="card-text small text-muted mb-0">
                 Enable a TrafficSim server to allow other agents to measure 
@@ -431,13 +431,13 @@ async function confirmClearProbes() {
           <div class="card border-danger">
             <div class="card-header">
               <h5 class="mb-0 text-danger">
-                <i class="bi bi-exclamation-triangle me-2"></i>Danger Zone
+                <i class="bi bi-exclamation-triangle me-2"></i>Danger zone
               </h5>
             </div>
             <div class="card-body">
               <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
                 <div>
-                  <h6 class="mb-1">Clear All Configured Probes</h6>
+                  <h6 class="mb-1">Clear all configured probes</h6>
                   <p class="text-muted small mb-0">
                     Removes every probe owned by this agent. The agent stays
                     online and reachable; you can reconfigure probes from
@@ -451,7 +451,7 @@ async function confirmClearProbes() {
                   :disabled="state.loading"
                   @click="openClearProbesModal"
                 >
-                  <i class="bi bi-eraser me-1"></i>Clear All Probes
+                  <i class="bi bi-eraser me-1"></i>Clear all probes
                 </button>
               </div>
             </div>
@@ -474,7 +474,7 @@ async function confirmClearProbes() {
                 <i class="bi bi-eraser"></i>
               </div>
               <div>
-                <h5 class="modal-title">Clear All Configured Probes</h5>
+                <h5 class="modal-title">Clear all configured probes</h5>
                 <p class="modal-subtitle">
                   Wipe every probe owned by
                   <strong>{{ state.agent.name }}</strong>
@@ -534,7 +534,7 @@ async function confirmClearProbes() {
                 Clearing...
               </span>
               <span v-else>
-                <i class="bi bi-eraser me-1"></i>Clear All Probes
+                <i class="bi bi-eraser me-1"></i>Clear all probes
               </span>
             </button>
           </div>

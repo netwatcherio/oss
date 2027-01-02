@@ -368,13 +368,13 @@ function canDeleteProbe(probe: Probe): boolean {
 function getAgentName(id: number): string {
   if (!id || id == 0) return 'Unknown';
   const agent = state.agents.find(a => a.id == id);
-  return agent?.name || 'Unknown Agent';
+  return agent?.name || 'Unknown agent';
 }
 /*
 function getGroupName(id: string): string {
   if (!id || id === '000000000000000000000000') return 'Unknown';
   const group = state.agentGroups.find(g => g.id === id);
-  return group?.name || 'Unknown Group';
+  return group?.name || 'Unknown group';
 }*/
 
 // Computed properties
@@ -533,7 +533,7 @@ async function saveProbeSettings() {
 <template>
   <div class="container-fluid">
     <Title
-        title="Manage Probes"
+        title="Manage probes"
         subtitle="Configure monitoring probes for this agent"
         :history="[
         {title: 'Workspaces', link: '/workspaces'},
@@ -542,10 +542,10 @@ async function saveProbeSettings() {
       ]">
       <div class="d-flex gap-2">
         <button @click="openCopyModal" class="btn btn-outline-secondary" :class="{'disabled': state.loading || generalProbes.length === 0}">
-          <i class="bi bi-copy"></i>&nbsp;Copy to Agents
+          <i class="bi bi-copy"></i>&nbsp;Copy to agents
         </button>
         <router-link :to="`/workspaces/${state.workspace.id}/agents/${state.agent.id}/probes/new`" class="btn btn-primary" :class="{'disabled': state.loading}">
-          <i class="bi bi-plus-lg"></i>&nbsp;Add Probe
+          <i class="bi bi-plus-lg"></i>&nbsp;Add probe
         </router-link>
       </div>
     </Title>
@@ -569,7 +569,7 @@ async function saveProbeSettings() {
 
           <div class="type-filter">
             <select v-model="state.selectedType" class="form-select" :disabled="state.loading">
-              <option value="all">All Types</option>
+              <option value="all">All types</option>
               <option v-for="type in probeTypes.slice(1)" :key="type" :value="type">
                 {{ type }}
               </option>
@@ -580,23 +580,23 @@ async function saveProbeSettings() {
         <div class="stats-row">
           <div class="stat-chip" :class="{'loading': state.loading}">
             <i class="bi bi-box"></i>
-            <span v-if="state.loading" class="skeleton-text">-- Total</span>
-            <span v-else>{{ filteredProbes.length }} Total Probes</span>
+            <span v-if="state.loading" class="skeleton-text">-- total</span>
+            <span v-else>{{ filteredProbes.length }} total probes</span>
           </div>
           <div class="stat-chip" :class="{'loading': state.loading}">
             <i class="bi bi-gear"></i>
-            <span v-if="state.loading" class="skeleton-text">-- Built-in</span>
-            <span v-else>{{ builtInProbes.length }} Built-in</span>
+            <span v-if="state.loading" class="skeleton-text">-- built-in</span>
+            <span v-else>{{ builtInProbes.length }} built-in</span>
           </div>
           <div class="stat-chip" :class="{'loading': state.loading}">
             <i class="bi bi-server"></i>
-            <span v-if="state.loading" class="skeleton-text">-- Servers</span>
-            <span v-else>{{ serverProbes.length }} Servers</span>
+            <span v-if="state.loading" class="skeleton-text">-- servers</span>
+            <span v-else>{{ serverProbes.length }} servers</span>
           </div>
           <div class="stat-chip" :class="{'loading': state.loading}">
             <i class="bi bi-boxes"></i>
-            <span v-if="state.loading" class="skeleton-text">-- General</span>
-            <span v-else>{{ generalProbes.length }} General</span>
+            <span v-if="state.loading" class="skeleton-text">-- general</span>
+            <span v-else>{{ generalProbes.length }} general</span>
           </div>
         </div>
       </div>
@@ -651,10 +651,10 @@ async function saveProbeSettings() {
       <div v-else-if="state.probes.length === 0" class="empty-state-card">
         <div class="empty-state">
           <i class="bi bi-box"></i>
-          <h5>No Probes Configured</h5>
+          <h5>No probes configured</h5>
           <p>Add probes to start monitoring this agent's performance and connectivity.</p>
           <router-link :to="`/probe/${state.agent.id}/new`" class="btn btn-primary">
-            <i class="bi bi-plus-lg"></i> Add First Probe
+            <i class="bi bi-plus-lg"></i> Add first probe
           </router-link>
         </div>
       </div>
@@ -663,10 +663,10 @@ async function saveProbeSettings() {
       <div v-else-if="filteredProbes.length === 0" class="empty-state-card">
         <div class="empty-state">
           <i class="bi bi-search"></i>
-          <h5>No Probes Found</h5>
+          <h5>No probes found</h5>
           <p>Try adjusting your search or filter criteria.</p>
           <button @click="state.searchQuery = ''; state.selectedType = 'all'" class="btn btn-outline-primary">
-            Clear Filters
+            Clear filters
           </button>
         </div>
       </div>
@@ -705,7 +705,7 @@ async function saveProbeSettings() {
         <div v-if="serverProbes.length > 0" class="probe-section">
           <h6 class="section-title">
             <i class="bi bi-server"></i>
-            Servers & Collectors
+            Servers & collectors
             <span class="section-count">{{ serverProbes.length }}</span>
           </h6>
           <div class="probes-grid">
@@ -790,7 +790,7 @@ async function saveProbeSettings() {
         <div v-if="state.reverseProbes.length > 0" class="probe-section reverse-probes-section">
           <h6 class="section-title">
             <i class="bi bi-link-45deg"></i>
-            Probes Targeting This Agent
+            Probes targeting this agent
             <span class="section-count">{{ state.reverseProbes.length }}</span>
           </h6>
           <p class="section-subtitle text-muted">
@@ -904,7 +904,7 @@ async function saveProbeSettings() {
                 <!-- Count (PING, MTR) -->
                 <div class="setting-row" v-if="['PING', 'MTR'].includes(state.selectedProbe.type)">
                   <label class="setting-label" for="editCount">
-                    <i class="bi bi-hash me-1"></i>Packet Count
+                    <i class="bi bi-hash me-1"></i>Packet count
                   </label>
                   <div class="setting-input">
                     <input
@@ -929,10 +929,10 @@ async function saveProbeSettings() {
                   >
                     <i v-if="state.savingSettings" class="bi bi-arrow-repeat spin-animation me-1"></i>
                     <i v-else class="bi bi-check-lg me-1"></i>
-                    {{ state.savingSettings ? 'Saving...' : 'Save Settings' }}
+                    {{ state.savingSettings ? 'Saving...' : 'Save settings' }}
                   </button>
                   <small v-if="state.settingsSaveSuccess" class="text-success ms-2">
-                    <i class="bi bi-check-circle me-1"></i>Settings updated — agent will apply on next cycle
+                    <i class="bi bi-check-circle me-1"></i>Settings updated. The agent applies them on its next cycle.
                   </small>
                 </div>
               </div>
@@ -960,10 +960,10 @@ async function saveProbeSettings() {
 
               <!-- DNS Configuration (only for DNS probes) -->
               <div v-if="state.selectedProbe.type === 'DNS' && state.selectedProbe.metadata" class="detail-section">
-                <h6 class="detail-label">DNS Configuration</h6>
+                <h6 class="detail-label">DNS configuration</h6>
                 <div class="detail-grid">
                   <div class="detail-item" v-if="(state.selectedProbe.metadata as any).record_type">
-                    <span class="detail-key">Record Type</span>
+                    <span class="detail-key">Record type</span>
                     <span class="detail-value mono">{{ (state.selectedProbe.metadata as any).record_type }}</span>
                   </div>
                   <div class="detail-item" v-if="(state.selectedProbe.metadata as any).dns_server">
@@ -980,7 +980,7 @@ async function saveProbeSettings() {
               <!-- TrafficSim/VoIP Configuration (for AGENT probes - applies to child TRAFFICSIM probes) -->
               <div v-if="state.selectedProbe.type === 'AGENT' && state.selectedProbe.metadata" class="detail-section">
                 <h6 class="detail-label">
-                  <i class="bi bi-broadcast me-2"></i>Traffic Simulation Settings
+                  <i class="bi bi-broadcast me-2"></i>Traffic simulation settings
                 </h6>
                 <div class="detail-grid" v-if="(state.selectedProbe.metadata as any).trafficsim">
                   <div class="detail-item">
@@ -1051,20 +1051,20 @@ async function saveProbeSettings() {
 
             <!-- Interface Binding (editable) -->
             <div v-if="state.selectedProbe && !isBuiltInProbe(state.selectedProbe)" class="detail-section">
-              <h6 class="detail-label">Network Interface</h6>
+              <h6 class="detail-label">Network interface</h6>
               <div class="interface-edit-row">
                 <select
                     v-model="state.editingInterface"
                     class="form-select form-select-sm"
                     :disabled="state.savingInterface"
                 >
-                  <option value="">Default (OS Auto)</option>
+                  <option value="">Default (OS auto)</option>
                   <option
                       v-for="iface in state.availableInterfaces"
                       :key="iface.name"
                       :value="iface.name"
                   >
-                    {{ iface.name }} — {{ iface.ipv4?.[0]?.split('/')[0] || 'No IP' }}
+                    {{ iface.name }} ({{ iface.ipv4?.[0]?.split('/')[0] || 'No IP' }})
                     <template v-if="iface.is_default"> (default)</template>
                   </option>
                 </select>
@@ -1078,7 +1078,7 @@ async function saveProbeSettings() {
                 </button>
               </div>
               <small v-if="state.interfaceSaveSuccess" class="text-success">
-                <i class="bi bi-check-circle me-1"></i>Interface binding updated — agent will apply on next cycle
+                <i class="bi bi-check-circle me-1"></i>Interface binding updated. The agent applies it on its next cycle.
               </small>
               <small v-else-if="state.availableInterfaces.length === 0" class="text-warning">
                 <i class="bi bi-info-circle me-1"></i>No interfaces detected
@@ -1117,7 +1117,7 @@ async function saveProbeSettings() {
                 :to="`/workspaces/${state.workspace.id}/agents/${state.agent.id}/probes/${state.selectedProbe.id}/delete`"
                 class="btn btn-outline-danger"
             >
-              <i class="bi bi-trash"></i> Delete Probe
+              <i class="bi bi-trash"></i> Delete probe
             </router-link>
             <button class="btn btn-secondary" @click="closeProbeModal">Close</button>
           </div>
@@ -1135,7 +1135,7 @@ async function saveProbeSettings() {
                 <i class="bi bi-copy"></i>
               </div>
               <div>
-                <h5 class="modal-title">Copy Probes to Other Agents</h5>
+                <h5 class="modal-title">Copy probes to other agents</h5>
                 <p class="modal-subtitle">Select probes and destination agents</p>
               </div>
             </div>
@@ -1173,7 +1173,7 @@ async function saveProbeSettings() {
               <div class="selection-section">
                 <h6 class="section-label">
                   <i class="bi bi-box"></i>
-                  Select Probes to Copy
+                  Select probes to copy
                   <span class="badge bg-secondary">{{ state.copySelectedProbes.length }}</span>
                 </h6>
                 <div class="selection-list">
@@ -1204,7 +1204,7 @@ async function saveProbeSettings() {
               <div class="selection-section">
                 <h6 class="section-label">
                   <i class="bi bi-cpu"></i>
-                  Select Destination Agents
+                  Select destination agents
                   <span class="badge bg-secondary">{{ state.copyDestAgents.length }}</span>
                 </h6>
                 <div class="selection-list">
@@ -2099,8 +2099,6 @@ async function saveProbeSettings() {
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--nw-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   margin: 0 0 0.5rem 0;
 }
 
@@ -2657,8 +2655,6 @@ async function saveProbeSettings() {
   display: inline;
   font-size: 0.7rem;
   font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--bs-secondary);
   margin-right: 0.35rem;
 }

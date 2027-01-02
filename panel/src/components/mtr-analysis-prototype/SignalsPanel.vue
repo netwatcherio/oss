@@ -4,7 +4,7 @@
     <div class="signal-section">
       <div class="section-header">
         <i class="bi bi-broadcast"></i>
-        <span>ICMP Artifacts</span>
+        <span>ICMP artifacts</span>
         <span class="section-badge info">{{ icmpArtifactsCount }} detected</span>
       </div>
       <div class="section-content">
@@ -13,7 +13,7 @@
           <div v-if="signals.icmp_artifacts.rate_limit_suspected_hops.length" class="artifact-card">
             <div class="artifact-header">
               <i class="bi bi-speedometer"></i>
-              <span>Rate Limited Hops</span>
+              <span>Rate limited hops</span>
             </div>
             <div class="artifact-hops">
               <span 
@@ -34,7 +34,7 @@
           <div v-if="signals.icmp_artifacts.non_propagating_loss_hops.length" class="artifact-card">
             <div class="artifact-header">
               <i class="bi bi-arrow-bar-down"></i>
-              <span>Non-Propagating Loss</span>
+              <span>Non-propagating loss</span>
             </div>
             <div class="artifact-hops">
               <span 
@@ -55,7 +55,7 @@
           <div v-if="signals.icmp_artifacts.timeout_only_segments.length" class="artifact-card">
             <div class="artifact-header">
               <i class="bi bi-clock-history"></i>
-              <span>Timeout Segments</span>
+              <span>Timeout segments</span>
             </div>
             <div v-for="(seg, idx) in signals.icmp_artifacts.timeout_only_segments" :key="idx" class="timeout-segment">
               <div class="segment-range">
@@ -74,7 +74,7 @@
     <div v-if="signals.latency_anomalies.length" class="signal-section">
       <div class="section-header">
         <i class="bi bi-graph-up"></i>
-        <span>Latency Anomalies</span>
+        <span>Latency anomalies</span>
         <span class="section-badge warning">{{ signals.latency_anomalies.length }}</span>
       </div>
       <div class="section-content">
@@ -104,7 +104,7 @@
     <div v-if="signals.jitter_anomalies.length" class="signal-section">
       <div class="section-header">
         <i class="bi bi-activity"></i>
-        <span>Jitter Anomalies</span>
+        <span>Jitter anomalies</span>
         <span class="section-badge warning">{{ signals.jitter_anomalies.length }}</span>
       </div>
       <div class="section-content">
@@ -133,7 +133,7 @@
     <div v-if="signals.path_policy_flags.length" class="signal-section">
       <div class="section-header">
         <i class="bi bi-signpost-split"></i>
-        <span>Path Policy Flags</span>
+        <span>Path policy flags</span>
         <span class="section-badge danger">{{ signals.path_policy_flags.length }}</span>
       </div>
       <div class="section-content">
@@ -456,9 +456,7 @@ function formatPolicyFlag(flag: string): string {
 .policy-label {
   font-size: 0.7rem;
   font-weight: 600;
-  text-transform: uppercase;
   color: var(--bs-secondary-color);
-  letter-spacing: 0.5px;
 }
 
 .policy-row p {

@@ -30,12 +30,12 @@ describe('alert metric catalogue', () => {
 
 describe('describeCondition', () => {
   it('reads a comparison with its unit', () => {
-    expect(describeCondition('packet_loss', 'gt', 2)).toBe('Packet Loss > 2%')
+    expect(describeCondition('packet_loss', 'gt', 2)).toBe('Packet loss > 2%')
     expect(describeCondition('path_silent', 'gt', 10)).toBe('Path Stopped Reporting > 10 min')
     expect(describeCondition('mos', 'lt', 3.6)).toBe('Call Quality (MOS, 1-5) < 3.6')
   })
   it('names an event without a made-up comparison', () => {
-    expect(describeCondition('route_change', 'gt', 0)).toBe('Route Change')
+    expect(describeCondition('route_change', 'gt', 0)).toBe('Route change')
   })
   it('falls back to the raw metric name', () => {
     expect(describeCondition('something_new', 'gte', 3)).toBe('something_new ≥ 3')

@@ -69,7 +69,7 @@ async function submit() {
     
     <div v-if="state.ready">
       <Title
-        title="Delete Agent"
+        title="Delete agent"
         :history="[
           { title: 'Workspaces', link: '/workspaces' },
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` },
@@ -118,7 +118,7 @@ async function submit() {
                   Deleting...
                 </span>
                 <span v-else>
-                  <i class="bi bi-trash me-1"></i>Delete Agent
+                  <i class="bi bi-trash me-1"></i>Delete agent
                 </span>
               </button>
             </div>

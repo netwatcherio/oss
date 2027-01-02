@@ -207,7 +207,7 @@ onUnmounted(() => {
   <div class="globe-card">
     <div class="globe-header">
       <div class="title-block">
-        <h3 class="globe-title"><i class="bi bi-globe2"></i> Network Globe</h3>
+        <h3 class="globe-title"><i class="bi bi-globe2"></i> Network globe</h3>
         <span v-if="model" class="globe-sub nw-num">
           {{ model.nodes.length }} placed agents · {{ model.links.length }} agent links
           <template v-if="issueLinks"> · <span class="sub-issues">{{ issueLinks }} with issues</span></template>
@@ -647,8 +647,6 @@ onUnmounted(() => {
 .sub-head {
   font-size: 0.66rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--nw-text-muted);
   margin: 0.6rem 0 0.3rem;
 }
@@ -681,8 +679,6 @@ onUnmounted(() => {
   align-items: center;
   font-size: 0.7rem;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--nw-text-muted);
   margin-bottom: 0.35rem;
 }

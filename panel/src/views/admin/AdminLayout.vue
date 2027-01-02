@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 // Shell for every /admin page: one set of section links instead of a
-// "Back to Admin" round trip between sections.
+// "Back to admin" round trip between sections.
 import { nextTick, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import PageContainer from '@/components/PageContainer.vue';

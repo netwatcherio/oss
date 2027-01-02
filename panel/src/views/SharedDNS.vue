@@ -287,7 +287,7 @@ onUnmounted(() => {
                     <div class="brand">
                         <i class="bi bi-eye"></i>
                         <span class="brand-text">NetWatcher</span>
-                        <span class="badge">Shared View</span>
+                        <span class="badge">Shared view</span>
                     </div>
                     <div class="header-actions">
                         <button class="theme-toggle-btn" @click="toggleTheme" :title="currentTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'" :aria-label="currentTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'">
@@ -303,7 +303,7 @@ onUnmounted(() => {
                 <!-- Back button -->
                 <button class="back-btn" @click="goBack">
                     <i class="bi bi-arrow-left"></i>
-                    Back to Agent
+                    Back to agent
                 </button>
 
                 <!-- Loading State -->
@@ -315,7 +315,7 @@ onUnmounted(() => {
                 <!-- Error State -->
                 <div v-else-if="error" class="error-state">
                     <i class="bi bi-exclamation-triangle"></i>
-                    <h2>Unable to Access</h2>
+                    <h2>Unable to access</h2>
                     <p>{{ error }}</p>
                 </div>
                 
@@ -323,7 +323,7 @@ onUnmounted(() => {
                 <div v-else-if="requiresPassword" class="password-state">
                     <div class="password-card">
                         <i class="bi bi-lock"></i>
-                        <h2>Password Protected</h2>
+                        <h2>Password protected</h2>
                         <p>This share link requires a password to access.</p>
                         <form @submit.prevent="submitPassword" class="password-form">
                             <div v-if="passwordError" class="password-error">
@@ -333,7 +333,7 @@ onUnmounted(() => {
                             <input type="password" v-model="passwordInput" placeholder="Enter password" class="password-input" autofocus />
                             <button type="submit" class="password-btn" :disabled="!passwordInput">
                                 <i class="bi bi-unlock"></i>
-                                Access DNS Data
+                                Access DNS data
                             </button>
                         </form>
                     </div>
@@ -342,7 +342,7 @@ onUnmounted(() => {
                 <!-- DNS Content -->
                 <div v-else class="dns-content">
                     <div class="dns-page-header">
-                        <h1><i class="bi bi-globe2"></i> DNS Monitoring</h1>
+                        <h1><i class="bi bi-globe2"></i> DNS monitoring</h1>
                     </div>
 
                     <!-- Summary Header -->
@@ -392,7 +392,7 @@ onUnmounted(() => {
                     <!-- Empty State -->
                     <div v-if="!hostGroups.length && !loading" class="dns-empty">
                         <i class="bi bi-globe2"></i>
-                        <h4>No DNS Data</h4>
+                        <h4>No DNS data</h4>
                         <p>No DNS probes are configured for this agent, or no data has been collected yet.</p>
                     </div>
 
@@ -415,12 +415,12 @@ onUnmounted(() => {
                                 <table class="server-table">
                                     <thead>
                                         <tr>
-                                            <th>DNS Server</th>
+                                            <th>DNS server</th>
                                             <th>Type</th>
                                             <th>Status</th>
                                             <th>Latency</th>
                                             <th>Answer</th>
-                                            <th>Last Check</th>
+                                            <th>Last check</th>
                                             <th></th>
                                         </tr>
                                     </thead>
@@ -473,7 +473,7 @@ onUnmounted(() => {
                                                     <div class="history-panel">
                                                         <div class="history-title">
                                                             <i class="bi bi-clock-history"></i>
-                                                            History — {{ srv.server }}
+                                                            History: {{ srv.server }}
                                                             <span class="history-count">({{ srv.history.length }} results)</span>
                                                         </div>
                                                         <table class="history-table">
@@ -746,7 +746,7 @@ onUnmounted(() => {
 
 .stat-text { display: flex; flex-direction: column; line-height: 1.2; }
 .stat-value { font-weight: 700; font-size: 1.1rem; }
-.stat-label { font-size: 0.72rem; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.03em; }
+.stat-label { font-size: 0.72rem; opacity: 0.7; }
 
 .dns-summary-actions {
     margin-left: auto;
@@ -845,8 +845,6 @@ onUnmounted(() => {
     padding: 0.5rem 0.75rem;
     text-align: left;
     font-size: 0.68rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     opacity: 0.5;
     font-weight: 600;
     border-bottom: 1px solid var(--bs-border-color);
@@ -963,8 +961,6 @@ onUnmounted(() => {
     padding: 0.5rem 0.75rem;
     font-size: 0.72rem;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     opacity: 0.6;
     display: flex;
     align-items: center;
@@ -982,8 +978,6 @@ onUnmounted(() => {
     padding: 0.35rem 0.75rem;
     text-align: left;
     font-size: 0.65rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     opacity: 0.4;
     font-weight: 600;
 }

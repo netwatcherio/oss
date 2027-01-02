@@ -90,7 +90,7 @@ async function submit() {
 
     <div v-if="state.ready">
       <Title
-        title="Edit Workspace"
+        title="Edit workspace"
         :history="[
           { title: 'Workspaces', link: '/workspaces' },
           { title: state.workspace.name, link: `/workspaces/${state.workspace.id}` }
@@ -102,14 +102,14 @@ async function submit() {
           <div class="card">
             <div class="card-header">
               <h5 class="mb-0">
-                <i class="bi bi-folder me-2"></i>Workspace Settings
+                <i class="bi bi-folder me-2"></i>Workspace settings
               </h5>
             </div>
             <div class="card-body">
               <!-- Workspace Name -->
               <div class="mb-3">
                 <label class="form-label" for="workspaceName">
-                  Workspace Name <span class="text-danger">*</span>
+                  Workspace name <span class="text-danger">*</span>
                 </label>
                 <input 
                   id="workspaceName" 
@@ -165,7 +165,7 @@ async function submit() {
                   Saving...
                 </span>
                 <span v-else>
-                  <i class="bi bi-check-lg me-1"></i>Save Changes
+                  <i class="bi bi-check-lg me-1"></i>Save changes
                 </span>
               </button>
             </div>
@@ -175,7 +175,7 @@ async function submit() {
           <div class="card mt-3">
             <div class="card-header">
               <h5 class="mb-0">
-                <i class="bi bi-bell me-2"></i>Alert Rules
+                <i class="bi bi-bell me-2"></i>Alert rules
               </h5>
             </div>
             <div class="card-body">
@@ -189,7 +189,7 @@ async function submit() {
           <div class="card bg-light">
             <div class="card-body">
               <h6 class="card-title">
-                <i class="bi bi-info-circle me-2"></i>Workspace Info
+                <i class="bi bi-info-circle me-2"></i>Workspace info
               </h6>
               <table class="table table-sm table-borderless mb-0">
                 <tbody>
@@ -209,7 +209,7 @@ async function submit() {
           <div class="card border-warning mt-3">
             <div class="card-body">
               <h6 class="card-title text-warning">
-                <i class="bi bi-exclamation-triangle me-2"></i>Danger Zone
+                <i class="bi bi-exclamation-triangle me-2"></i>Danger zone
               </h6>
               <p class="card-text small text-muted">
                 Need to delete this workspace? This action cannot be undone.
@@ -218,7 +218,7 @@ async function submit() {
                 :to="`/workspaces/${state.workspace.id}/delete`" 
                 class="btn btn-outline-danger btn-sm"
               >
-                <i class="bi bi-trash me-1"></i>Delete Workspace
+                <i class="bi bi-trash me-1"></i>Delete workspace
               </router-link>
             </div>
           </div>

@@ -243,7 +243,7 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
           <span v-if="loadingState.systemInfo" class="skeleton-text">--</span>
           <span v-else>{{ cpuUsagePercent }}<small>%</small></span>
         </div>
-        <div class="stat-label">CPU Usage</div>
+        <div class="stat-label">CPU usage</div>
         <div class="stat-breakdown" v-if="!loadingState.systemInfo && hasSystemData">
           <span>User: {{ (systemData?.cpu?.user * 100).toFixed(0) }}%</span>
           <span>Sys: {{ (systemData?.cpu?.system * 100).toFixed(0) }}%</span>
@@ -293,7 +293,7 @@ function bytesToString(bytes: number, si: boolean = true, dp: number = 2): strin
           <span v-if="loadingState.systemInfo" class="skeleton-text">--</span>
           <span v-else>{{ memoryUsagePercent }}<small>%</small></span>
         </div>
-        <div class="stat-label">Memory Usage</div>
+        <div class="stat-label">Memory usage</div>
         <div class="stat-breakdown" v-if="!loadingState.systemInfo && hasSystemData">
           <span>{{ bytesToString(systemInfo?.memoryInfo?.used_bytes || 0) }}</span>
           <span>of {{ bytesToString(systemInfo?.memoryInfo?.total_bytes || 0) }}</span>

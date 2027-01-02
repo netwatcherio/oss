@@ -98,7 +98,7 @@ const roleDescriptions: Partial<Record<Role, string>> = {
 
     <div v-if="state.ready">
       <Title
-        title="Edit Member"
+        title="Edit member"
         :subtitle="`Change role for ${state.member.email}`"
         :history="[
           { title: 'Workspaces', link: '/workspaces' },
@@ -112,7 +112,7 @@ const roleDescriptions: Partial<Record<Role, string>> = {
           <div class="card">
             <div class="card-header">
               <h5 class="mb-0">
-                <i class="bi bi-person-gear me-2"></i>Member Settings
+                <i class="bi bi-person-gear me-2"></i>Member settings
               </h5>
             </div>
             <div class="card-body">
@@ -185,7 +185,7 @@ const roleDescriptions: Partial<Record<Role, string>> = {
                   Saving...
                 </span>
                 <span v-else>
-                  <i class="bi bi-check-lg me-1"></i>Save Changes
+                  <i class="bi bi-check-lg me-1"></i>Save changes
                 </span>
               </button>
             </div>
@@ -197,7 +197,7 @@ const roleDescriptions: Partial<Record<Role, string>> = {
           <div class="card bg-light">
             <div class="card-body">
               <h6 class="card-title">
-                <i class="bi bi-shield-check me-2"></i>Role Permissions
+                <i class="bi bi-shield-check me-2"></i>Role permissions
               </h6>
               <ul class="list-unstyled small mb-0">
                 <li class="mb-2">
@@ -223,7 +223,7 @@ const roleDescriptions: Partial<Record<Role, string>> = {
           <div class="card border-danger mt-3" v-if="!isOwner">
             <div class="card-body">
               <h6 class="card-title text-danger">
-                <i class="bi bi-person-x me-2"></i>Remove Member
+                <i class="bi bi-person-x me-2"></i>Remove member
               </h6>
               <p class="card-text small text-muted">
                 Need to remove this member from the workspace?
@@ -232,7 +232,7 @@ const roleDescriptions: Partial<Record<Role, string>> = {
                 :to="`/workspaces/${state.workspace.id}/members/remove/${state.member.id}`" 
                 class="btn btn-outline-danger btn-sm"
               >
-                <i class="bi bi-trash me-1"></i>Remove Member
+                <i class="bi bi-trash me-1"></i>Remove member
               </router-link>
             </div>
           </div>
