@@ -15,9 +15,9 @@ const props = defineProps<{
         <div>
           <i v-if="props.icon" :class="props.icon"></i>
         </div>
-        <div class="d-flex flex-column justify-content-center">
+        <div class="d-flex flex-column justify-content-center gap-1">
           <div class="label-c4 label-o2 label-w500" ><span v-html="props.title"></span></div>
-          <div class="label-c6 label-o4 label-w400">{{ props.subtitle }}</div>
+          <div v-if="props.subtitle" class="label-c6 label-o4 label-w400">{{ props.subtitle }}</div>
 
         </div>
       </div>
